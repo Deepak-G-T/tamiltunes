@@ -21,6 +21,7 @@ class InMemoryDb {
     this.artists = new Map();
     this.playlists = new Map();
     this.playlistSongs = new Map();
+    this.playlistImports = [];
     this.favorites = new Map();
     this._historyItems = [];
     this._auditLogs = [];
@@ -368,6 +369,36 @@ class InMemoryDb {
     deleteMany: async ({ where }) => {
       this._historyItems = this._historyItems.filter((h) => h.userId !== where.userId);
       return { count: 1 };
+    }
+  };
+
+  playlistImport = {
+    count: async ({ where } = {}) => {
+      let list = this.playlistImports;
+      if (where?.userId) list = list.filter((x) => x.userId === where.userId);
+      if (where?.createdAt?.gte) {
+        const minDate = new Date(where.createdAt.gte).getTime();
+        list = list.filter((x) => new Date(x.createdAt).getTime() >= minDate);
+      }
+      return list.length;
+    },
+    create: async ({ data }) => {
+      const item = {
+        id: 'imp_' + Math.random().toString(36).substring(2, 11),
+        createdAt: new Date(),
+        totalSongs: 0,
+        matched: 0,
+        uncertain: 0,
+        notFound: 0,
+        ...data,
+      };
+      this.playlistImports.push(item);
+      return { ...item };
+    },
+    findMany: async ({ where } = {}) => {
+      let list = this.playlistImports;
+      if (where?.userId) list = list.filter((x) => x.userId === where.userId);
+      return list.map((x) => ({ ...x }));
     }
   };
 }

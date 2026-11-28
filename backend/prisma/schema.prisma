@@ -51,6 +51,7 @@ model User {
   followers        Follow[]  @relation("Followed")
   following        Follow[]  @relation("Follower")
   auditLogs        AuditLog[]
+  playlistImports  PlaylistImport[]
 
   @@map("users")
   @@index([lastSeenAt], map: "users_last_seen_at_idx")
@@ -373,3 +374,23 @@ model VideoMatch {
   @@index([checkedAt])
   @@map("video_matches")
 }
+
+/// Playlist import history (counts only). Records aggregate numbers of matched, uncertain and not found tracks.
+/// Never stores song titles, artists, or external text. Used to enforce the daily import limit and display import stats.
+model PlaylistImport {
+  id         String   @id @default(uuid())
+  userId     String   @map("user_id")
+  totalSongs Int      @default(0) @map("total_songs")
+  matched    Int      @default(0)
+  uncertain  Int      @default(0)
+  notFound   Int      @default(0) @map("not_found")
+  source     String   // "text" | "csv" | "spotify-json"
+  playlistId String?  @map("playlist_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("playlist_imports")
+}
+
