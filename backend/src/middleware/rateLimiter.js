@@ -101,6 +101,13 @@ export const playlistBulkLimiter = perUser({
   message: 'Too many playlists created, please slow down.',
 });
 
+// Playlist imports (rate ceiling per account)
+export const playlistImportLimiter = perUser({
+  windowMs: 60 * 1000,
+  max: 30,
+  message: 'Too many import requests, please slow down.',
+});
+
 // The home page is assembled from cached data, but still: a modest per-address ceiling
 export const homeLimiter = perUser({
   windowMs: 60 * 1000,
