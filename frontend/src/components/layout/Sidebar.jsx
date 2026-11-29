@@ -11,7 +11,8 @@ import {
   Library,
   Music2,
   ShieldAlert,
-  ShieldCheck
+  ShieldCheck,
+  Upload
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
@@ -23,7 +24,7 @@ const Tile = ({ className = '', children }) => (
   </div>
 );
 
-const Sidebar = ({ onOpenCreatePlaylist }) => {
+const Sidebar = ({ onOpenCreatePlaylist, onOpenImportPlaylist }) => {
   const { user, isAuthenticated } = useAuth();
   const [playlists, setPlaylists] = useState([]);
   const [hasMorePlaylists, setHasMorePlaylists] = useState(false);
@@ -105,14 +106,24 @@ const Sidebar = ({ onOpenCreatePlaylist }) => {
             <span className="text-sm font-bold">Your Library</span>
           </div>
           {isAuthenticated && (
-            <button
-              onClick={onOpenCreatePlaylist}
-              title="Create Playlist"
-              aria-label="Create playlist"
-              className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-surface-3 transition-colors"
-            >
-              <Plus className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={onOpenImportPlaylist}
+                title="Import Playlist"
+                aria-label="Import playlist"
+                className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-surface-3 transition-colors"
+              >
+                <Upload className="w-4 h-4" />
+              </button>
+              <button
+                onClick={onOpenCreatePlaylist}
+                title="Create Playlist"
+                aria-label="Create playlist"
+                className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-surface-3 transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            </div>
           )}
         </div>
 

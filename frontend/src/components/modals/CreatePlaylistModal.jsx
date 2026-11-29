@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { X, ListMusic, Loader2 } from 'lucide-react';
 import api from '../../services/api';
 
-const CreatePlaylistModal = ({ isOpen, onClose, onCreated }) => {
+const CreatePlaylistModal = ({ isOpen, onClose, onCreated, onOpenImport }) => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
@@ -91,22 +91,36 @@ const CreatePlaylistModal = ({ isOpen, onClose, onCreated }) => {
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2.5 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-xs font-semibold text-zinc-400 hover:text-white transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-5 py-2 rounded-lg bg-brand-500 hover:bg-brand-400 text-black text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-600/30 transition-all disabled:opacity-50"
-            >
-              {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>Create Playlist</span>
-            </button>
+          <div className="flex items-center justify-between gap-2.5 pt-2">
+            {onOpenImport ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenImport();
+                }}
+                className="text-xs text-brand-400 hover:text-brand-300 font-semibold text-left"
+              >
+                Import from text or file →
+              </button>
+            ) : <div />}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 text-xs font-semibold text-zinc-400 hover:text-white transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="px-5 py-2 rounded-lg bg-brand-500 hover:bg-brand-400 text-black text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-600/30 transition-all disabled:opacity-50"
+              >
+                {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Create Playlist</span>
+              </button>
+            </div>
           </div>
         </form>
       </div>

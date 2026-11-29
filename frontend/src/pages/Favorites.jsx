@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Heart, Play, Pause, Trash2, Clock, Loader2, Music2 } from 'lucide-react';
+import { Heart, Play, Pause, Trash2, Clock, Loader2, Music2, Upload } from 'lucide-react';
 import CoverImage from '../components/common/CoverImage';
 import Equalizer from '../components/common/Equalizer';
+import PlaylistImportModal from '../components/modals/PlaylistImportModal';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
@@ -26,6 +27,7 @@ const Favorites = () => {
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [offset, setOffset] = useState(0);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const LIMIT = 50;
 
   const fetchFavorites = (newOffset = 0, isAppend = false) => {
@@ -144,19 +146,32 @@ const Favorites = () => {
             {total || favorites.length} saved Tamil songs
           </p>
 
-          {favorites.length > 0 && (
-            <div className="pt-2">
+          <div className="pt-2 flex items-center justify-center md:justify-start gap-2.5 flex-wrap">
+            {favorites.length > 0 && (
               <button
                 onClick={handlePlayAll}
-                className="px-8 py-3 rounded-full bg-brand-500 hover:bg-brand-400 text-black text-sm font-bold flex items-center gap-2 shadow-lg shadow-brand-600/30 hover:scale-105 active:scale-95 transition-all mx-auto md:mx-0"
+                className="px-8 py-3 rounded-full bg-brand-500 hover:bg-brand-400 text-black text-sm font-bold flex items-center gap-2 shadow-lg shadow-brand-600/30 hover:scale-105 active:scale-95 transition-all"
               >
                 <Play className="w-4 h-4 fill-black" />
                 <span>Play All Favourites</span>
               </button>
-            </div>
-          )}
+            )}
+            <button
+              onClick={() => setImportModalOpen(true)}
+              className="px-5 py-3 rounded-full bg-zinc-800 hover:bg-zinc-700 text-white text-sm font-semibold flex items-center gap-2 hover:scale-105 active:scale-95 transition-all"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Import Playlist</span>
+            </button>
+          </div>
         </div>
       </div>
+
+      <PlaylistImportModal
+        isOpen={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImported={(p) => navigate(`/playlist/${p.id}`)}
+      />
 
       {/* Songs Table */}
       <div className="space-y-1">
