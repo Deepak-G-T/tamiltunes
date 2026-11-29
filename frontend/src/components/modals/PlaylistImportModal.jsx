@@ -295,13 +295,10 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
     if (missing.length === 0) return;
 
-    const blob = new Blob([missing.join('\n')], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url;
+    a.href = `data:text/plain;charset=utf-8,${encodeURIComponent(missing.join('\n'))}`;
     a.download = `not_found_songs_${Date.now()}.txt`;
     a.click();
-    URL.revokeObjectURL(url);
   };
 
   // Step 4: Commit import

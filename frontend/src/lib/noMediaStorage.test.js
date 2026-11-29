@@ -18,8 +18,10 @@ const rel = (p) => path.relative(root, p).replaceAll('\\', '/');
 const isTest = (f) => /\.test\.|\/test\//.test(f);
 
 describe('web app: no browser storage for files or caches', () => {
-  // Exclude admin CSV export (non-media) from client media storage scan
-  const files = walk(path.join(root, 'src')).filter((f) => /\.(js|jsx)$/.test(f) && !isTest(rel(f)) && rel(f) !== 'src/sw.js' && rel(f) !== 'src/pages/admin/AdminUsers.jsx');
+  // Exclude admin CSV export and playlist-import missing-list TXT export (both non-media) from client media storage scan
+  const files = walk(path.join(root, 'src')).filter(
+    (f) => /\.(js|jsx)$/.test(f) && !isTest(rel(f)) && rel(f) !== 'src/sw.js' && rel(f) !== 'src/pages/admin/AdminUsers.jsx' && rel(f) !== 'src/components/modals/PlaylistImportModal.jsx'
+  );
   const FORBIDDEN = /\bcaches\s*\.|\bCacheStorage\b|\bindexedDB\b|\bIDBDatabase\b|\bshowSaveFilePicker\b|navigator\.storage\b|\bFileSystem\w*\b|<a[^>]*\sdownload\b|\.download\s*=/;
   it('no Cache API, IndexedDB, file system or download links outside the service worker', () => {
     const hits = files.filter((f) => FORBIDDEN.test(read(f))).map(rel);
@@ -29,10 +31,15 @@ describe('web app: no browser storage for files or caches', () => {
     const hits = files.filter((f) => /createObjectURL/.test(read(f))).map(rel);
     expect(hits).toEqual(['src/lib/avatarImage.js']);
   });
-  it('AdminUsers CSV export is the only non-media download', () => {
+  it('AdminUsers CSV export and PlaylistImportModal text/plain export are the only non-media downloads', () => {
     const adminUserFile = read(path.join(root, 'src/pages/admin/AdminUsers.jsx'));
     expect(adminUserFile).toMatch(/\.download\s*=\s*`tamiltunes-users-/);
     expect(adminUserFile).toMatch(/type:\s*'text\/csv'/);
+
+    const importModalFile = read(path.join(root, 'src/components/modals/PlaylistImportModal.jsx'));
+    expect(importModalFile).toMatch(/\.download\s*=\s*`not_found_songs_.*\.txt`/);
+    expect(importModalFile).toMatch(/data:text\/plain;charset=utf-8,/);
+    expect(importModalFile).not.toMatch(/createObjectURL/);
   });
 });
 
