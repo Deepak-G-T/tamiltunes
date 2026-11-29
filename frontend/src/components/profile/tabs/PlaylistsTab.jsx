@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ListMusic, Plus, Pencil, Trash2, Lock, Globe, Check, X } from 'lucide-react';
+import { ListMusic, Plus, Pencil, Trash2, Lock, Globe, Check, X, Upload } from 'lucide-react';
 import ListShell from './ListShell';
 import SafeImage from '../../common/SafeImage';
+import PlaylistImportModal from '../../modals/PlaylistImportModal';
 import { usePagedList } from '../../../hooks/usePagedList';
 import { usersApi, playlistsApi } from '../../../lib/communityApi';
 
@@ -13,6 +14,7 @@ const PlaylistsTab = ({ username, isSelf, onCountChange }) => {
   const [draft, setDraft] = useState('');
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
+  const [importing, setImporting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [error, setError] = useState('');
 
@@ -74,12 +76,26 @@ const PlaylistsTab = ({ username, isSelf, onCountChange }) => {
               <button type="button" onClick={() => setCreating(false)} aria-label="Cancel" className="press p-2 rounded-full bg-white/10"><X className="w-4 h-4" /></button>
             </form>
           ) : (
-            <button type="button" onClick={() => setCreating(true)} className="press inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-sm font-semibold text-white">
-              <Plus className="w-4 h-4" /> New playlist
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button type="button" onClick={() => setCreating(true)} className="press inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-sm font-semibold text-white">
+                <Plus className="w-4 h-4" /> New playlist
+              </button>
+              <button type="button" onClick={() => setImporting(true)} className="press inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-sm font-semibold text-white">
+                <Upload className="w-4 h-4" /> Import playlist
+              </button>
+            </div>
           )}
         </div>
       )}
+      <PlaylistImportModal
+        isOpen={importing}
+        onClose={() => setImporting(false)}
+        onImported={(p) => {
+          list.setItems((prev) => [{ id: p.id, name: p.name, description: null, isPublic: p.isPublic, songCount: 0, cover: null, createdAt: p.createdAt }, ...prev]);
+          list.setTotal((t) => t + 1);
+          onCountChange?.(1);
+        }}
+      />
       {error && <p role="alert" className="text-xs text-rose-400 mb-2">{error}</p>}
       <ListShell list={list} label="playlists" emptyIcon={ListMusic} emptyTitle={isSelf ? 'No playlists yet' : 'No public playlists'}
         emptyText={isSelf ? 'Create one to collect your favourite songs.' : 'Playlists shared publicly will appear here.'}>

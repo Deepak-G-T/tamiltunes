@@ -15,11 +15,13 @@ import MusicPlayer from '../player/MusicPlayer';
 import MiniPlayer from '../player/MiniPlayer';
 import CreatePlaylistModal from '../modals/CreatePlaylistModal';
 import AddToPlaylistModal from '../modals/AddToPlaylistModal';
+import PlaylistImportModal from '../modals/PlaylistImportModal';
 
 const MainLayout = () => {
   const location = useLocation();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
+  const [importPlaylistOpen, setImportPlaylistOpen] = useState(false);
   const [addToPlaylistSong, setAddToPlaylistSong] = useState(null);
   const [isServerWaking, setIsServerWaking] = useState(false);
 
@@ -37,7 +39,10 @@ const MainLayout = () => {
       <div className="flex flex-1 min-h-0 md:p-2 md:gap-2">
       {/* Desktop Sidebar */}
       <div className="hidden md:flex flex-shrink-0 h-full w-[280px] lg:w-[320px]">
-        <Sidebar onOpenCreatePlaylist={() => setCreatePlaylistOpen(true)} />
+        <Sidebar
+          onOpenCreatePlaylist={() => setCreatePlaylistOpen(true)}
+          onOpenImportPlaylist={() => setImportPlaylistOpen(true)}
+        />
       </div>
 
       {/* Mobile Drawer Sidebar */}
@@ -52,6 +57,10 @@ const MainLayout = () => {
               onOpenCreatePlaylist={() => {
                 setMobileSidebarOpen(false);
                 setCreatePlaylistOpen(true);
+              }}
+              onOpenImportPlaylist={() => {
+                setMobileSidebarOpen(false);
+                setImportPlaylistOpen(true);
               }}
             />
           </div>
@@ -117,7 +126,14 @@ const MainLayout = () => {
       <CreatePlaylistModal
         isOpen={createPlaylistOpen}
         onClose={() => setCreatePlaylistOpen(false)}
+        onOpenImport={() => setImportPlaylistOpen(true)}
         onCreated={() => {}}
+      />
+
+      <PlaylistImportModal
+        isOpen={importPlaylistOpen}
+        onClose={() => setImportPlaylistOpen(false)}
+        onImported={() => {}}
       />
 
       <AddToPlaylistModal
