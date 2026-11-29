@@ -138,7 +138,7 @@ const errorItem = { title: 'Broken Song', artist: 'Unknown' };
 const matchErrResult = await matchOneSong(errorItem, failingSearch);
 assert.equal(matchErrResult.status, 'error');
 assert.equal(matchErrResult.error, "couldn't check - retry");
-console.log('✓ matchOneSong: upstream failure marks row "could\'t check - retry"');
+console.log('✓ matchOneSong: upstream failure marks row "couldn\'t check - retry"');
 
 // 9. Concurrency & Lookup Caching
 let callCount = 0;
@@ -218,6 +218,21 @@ import app from '../src/app.js';
 import { initDb, db } from '../src/prisma/client.js';
 import { config } from '../src/config/env.js';
 
+function assertSafeTestDatabase(databaseUrl) {
+  if (!databaseUrl || process.env.ALLOW_PROD_TEST === '1') return;
+  let dbName = '';
+  try {
+    dbName = new URL(databaseUrl).pathname.replace(/^\//, '').toLowerCase();
+  } catch {
+    dbName = String(databaseUrl).split('?')[0].split('/').pop()?.toLowerCase() || '';
+  }
+  if (dbName.includes('live') || dbName.includes('prod')) {
+    console.error(`Refusing to run playlist-import test against "${dbName}" (contains "live" or "prod"). Set ALLOW_PROD_TEST=1 to override.`);
+    process.exit(1);
+  }
+}
+
+assertSafeTestDatabase(process.env.DATABASE_URL);
 await initDb();
 const port = 5025;
 const server = app.listen(port);
@@ -240,10 +255,14 @@ const call = async (method, path, { token, body } = {}) => {
 
 const tag = Math.random().toString(36).slice(2, 7);
 const rUser = await call('POST', '/auth/register', {
-  body: { name: `Import Tester`, email: `import_${tag}@example.com`, password: 'password123' },
+  body: { name: `TEST Import Tester`, email: `test_import_${tag}@tamiltunes.test`, password: 'password123' },
 });
 assert.equal(rUser.status, 201);
 const userToken = rUser.json.token;
+const createdUserId = rUser.json.user.id;
+let createdPlaylistId = null;
+const testSong1 = { id: `test_import_s1_${tag}`, title: 'Song One', artist: 'Artist One', album: 'Album One', duration: 180, isPlayable: true };
+const testSong2 = { id: `test_import_s2_${tag}`, title: 'Song Two', artist: 'Artist Two', album: 'Album Two', duration: 200, isPlayable: true };
 
 try {
   // 1. Unauthenticated calls must return 401
@@ -288,15 +307,13 @@ try {
 
   // 4. /import/commit with token
   // Seed a couple of valid songs in db for commit verification
-  const testSong1 = { id: `ts1_${tag}`, title: 'Song One', artist: 'Artist One', album: 'Album One', duration: 180, isPlayable: true };
-  const testSong2 = { id: `ts2_${tag}`, title: 'Song Two', artist: 'Artist Two', album: 'Album Two', duration: 200, isPlayable: true };
   await db.song.upsert({ where: { id: testSong1.id }, create: testSong1, update: {} });
   await db.song.upsert({ where: { id: testSong2.id }, create: testSong2, update: {} });
 
   const commitRes = await call('POST', '/playlists/import/commit', {
     token: userToken,
     body: {
-      name: '  My Fresh Imported Playlist   ',
+      name: `  TEST Playlist Import ${tag}   `,
       isPublic: true,
       source: 'text',
       songIds: [testSong1.id, testSong2.id, testSong1.id], // duplicate included
@@ -304,7 +321,8 @@ try {
     },
   });
   assert.equal(commitRes.status, 201);
-  assert.equal(commitRes.json.playlist.name, 'My Fresh Imported Playlist', 'Trims playlist name');
+  createdPlaylistId = commitRes.json.playlist.id;
+  assert.equal(commitRes.json.playlist.name, `TEST Playlist Import ${tag}`, 'Trims playlist name');
   assert.equal(commitRes.json.added, 2, 'Canonical duplicate dropped, exactly 2 songs added');
 
   // Verify playlist exists in user playlists
@@ -312,14 +330,30 @@ try {
   assert.ok(myPlaylists.json.playlists.some((p) => p.id === commitRes.json.playlist.id));
 
   // Verify import history was recorded in database
-  const countAfter = await getDailyImportCount(rUser.json.user.id, db);
+  const countAfter = await getDailyImportCount(createdUserId, db);
   assert.equal(countAfter, 1, 'Daily import history recorded in database');
   console.log('✓ POST /playlists/import/commit: validates catalog, deduplicates canonicals, creates playlist, records counts');
 
 } finally {
+  // Clean up only the test rows created by this run
+  if (createdPlaylistId) {
+    await db.playlist.delete({ where: { id: createdPlaylistId } }).catch(() => {});
+  }
+  if (typeof db.playlistImport?.deleteMany === 'function') {
+    await db.playlistImport.deleteMany({ where: { userId: createdUserId } }).catch(() => {});
+  }
+  await db.user.delete({ where: { id: createdUserId } }).catch(() => {});
+  if (typeof db.song?.deleteMany === 'function') {
+    await db.song.deleteMany({ where: { id: { in: [testSong1.id, testSong2.id] } } }).catch(() => {});
+  } else {
+    db.songs?.delete(testSong1.id);
+    db.songs?.delete(testSong2.id);
+  }
   config.requireLogin = origRequireLogin;
   server.close();
+  await db.$disconnect?.();
 }
 
 console.log('--- ALL PLAYLIST IMPORT TESTS PASSED ---');
+process.exit(0);
 
