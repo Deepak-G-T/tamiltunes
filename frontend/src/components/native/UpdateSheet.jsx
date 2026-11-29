@@ -7,6 +7,7 @@ import { formatBytes, updateErrorMessage } from '../../lib/appUpdate';
 /** The "new version" sheet: changelog, Update now / Later, a progress bar while the APK downloads, then Android's installer opens. */
 const UpdateSheetInner = ({ open, onClose, info, installedName }) => {
   const [phase, setPhase] = useState('idle'); // idle | downloading | downloaded | error
+  const [installerOpened, setInstallerOpened] = useState(false);
   const [progress, setProgress] = useState({ received: 0, total: 0 });
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
@@ -21,10 +22,15 @@ const UpdateSheetInner = ({ open, onClose, info, installedName }) => {
   const install = async () => {
     try {
       await installUpdate();
+      setInstallerOpened(true);
       setNote("Android's installer is open. If you cancelled it, tap Install again.");
       setPhase('downloaded');
     } catch (e) {
       setPhase('downloaded');
+      if (e?.code === 'cancelled') {
+        setError('');
+        return;
+      }
       setError(updateErrorMessage(e.code));
     }
   };
@@ -40,6 +46,11 @@ const UpdateSheetInner = ({ open, onClose, info, installedName }) => {
       }
       await install();
     } catch (e) {
+      if (e?.code === 'cancelled') {
+        setPhase((p) => (p === 'downloaded' ? 'downloaded' : 'idle'));
+        setError('');
+        return;
+      }
       setPhase('error');
       setError(updateErrorMessage(e.code));
     } finally {
@@ -56,7 +67,7 @@ const UpdateSheetInner = ({ open, onClose, info, installedName }) => {
           <button type="button" onClick={start} disabled={phase === 'downloading'} data-testid="update-now"
             className="press flex-1 py-3 rounded-full bg-brand-500 text-black text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-60">
             {phase === 'downloading' ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Download className="w-4 h-4" aria-hidden="true" />}
-            {phase === 'downloaded' ? 'Install now' : phase === 'downloading' ? 'Downloading…' : 'Update now'}
+            {phase === 'downloading' ? 'Downloading…' : installerOpened ? 'Install again' : phase === 'downloaded' ? 'Install now' : 'Update now'}
           </button>
         </div>
       )}>
