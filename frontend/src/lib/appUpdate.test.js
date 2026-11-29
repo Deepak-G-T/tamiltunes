@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { UPDATE_REPO, UPDATE_HOSTS, AUTO_CHECK_MS, versionJsonUrl, apkUrl, isAllowedStartUrl, isAllowedHop, compareVersionCode, versionCodeFromTag, parseVersionInfo, updateErrorMessage, shouldAutoCheck, describeLastChecked, formatBytes } from './appUpdate';
+import { extractChangelogForVersion } from '../../scripts/read-user-changelog.mjs';
 
 const OK = { versionName: '1.0.1', versionCode: 10001, sha256: 'a'.repeat(64), size: 8800000, changelog: ['Fix one', 'Fix two'] };
 
@@ -120,4 +121,12 @@ describe('text helpers', () => {
     expect(describeLastChecked(now - 3 * 3600_000, now)).toBe('Last checked 3 h ago');
   });
   it('sizes', () => { expect(formatBytes(8_800_000)).toBe('8.4 MB'); expect(formatBytes(2048)).toBe('2 KB'); expect(formatBytes(12)).toBe('12 B'); });
+});
+
+describe('user changelog extractor', () => {
+  it('reads plain user notes from CHANGELOG_USER.md and fails when an entry is missing', () => {
+    const sample = '# Release Notes\n\n## 1.0.37\n- First note\n- Second note\n\n## 1.0.36\n- Older note\n';
+    expect(extractChangelogForVersion(sample, '1.0.37')).toBe('- First note\n- Second note\n');
+    expect(() => extractChangelogForVersion(sample, '1.0.99')).toThrow(/No release notes found/);
+  });
 });
