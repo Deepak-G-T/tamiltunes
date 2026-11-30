@@ -30,7 +30,7 @@ const PlaylistDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { currentSong, isPlaying, playSong, togglePlay } = useAudio();
-  const { isAuthenticated } = useAuth();
+  const { user } = useAuth();
 
   const [playlist, setPlaylist] = useState(null);
   const coverRgb = useCoverColor(playlist?.songs?.[0]?.song?.image || playlist?.image, playlist?.id);
@@ -106,7 +106,7 @@ const PlaylistDetail = () => {
   };
 
   const handleRemoveSong = async (songId, e) => {
-    e.stopPropagation();
+    e?.stopPropagation?.();
     try {
       const { data } = await api.delete(`/playlists/${id}/songs/${songId}`);
       if (data.success) {
@@ -144,6 +144,7 @@ const PlaylistDetail = () => {
   }
 
   const songsList = (playlist.songs || []).map((item) => item.song || item);
+  const isOwner = Boolean(user?.id && (playlist.userId === user.id || playlist.user?.id === user.id));
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
@@ -295,14 +296,16 @@ const PlaylistDetail = () => {
                 </div>
 
                 <div className="col-span-5 sm:col-span-2 flex items-center justify-end gap-3 text-xs text-zinc-400">
-                  <button
-                    onClick={(e) => handleRemoveSong(song.id, e)}
-                    title="Remove from playlist"
-                    className="opacity-0 group-hover:opacity-100 hover:text-rose-400 transition-opacity p-1"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                  <SongMoreButton song={song} />
+                  {isOwner && (
+                    <button
+                      onClick={(e) => handleRemoveSong(song.id, e)}
+                      title="Remove from playlist"
+                      className="opacity-0 group-hover:opacity-100 hover:text-rose-400 transition-opacity p-1"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                  <SongMoreButton song={song} onRemoveFromPlaylist={isOwner ? () => handleRemoveSong(song.id) : undefined} />
                   <span className="font-mono text-[11px] tabular-nums">
                     {formatDuration(song.duration)}
                   </span>
