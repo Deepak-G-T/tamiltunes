@@ -5,7 +5,7 @@
  * and canonical deduplication.
  */
 
-import { titleSimilarity, isCompilation, primaryArtist, withCanonical } from '../related/identity.js';
+import { titleSimilarity, isCompilation, primaryArtist, clusterSongs } from '../related/identity.js';
 import { musicService } from '../music/providerManager.js';
 
 export const HIGH_CONFIDENCE_THRESHOLD = 0.85;
@@ -42,11 +42,26 @@ export function _resetLookups() {
   userLookups.clear();
 }
 
-/** Helper: checks if candidate shares artist with input query */
+const DERIVATIVE_RE = /\b(?:remix|lo-?fi|slowed|reverb|sped\s*up|unplugged|acoustic|karaoke|instrumental|8d|mashup|cover|reprise|live|ringtone)\b/i;
+
+function isDerivativeVersion(song) {
+  const text = `${song?.title || ''} ${song?.album || ''}`;
+  return DERIVATIVE_RE.test(text);
+}
+
+/** Helper: checks if candidate shares any artist with input query */
 export function checkArtistOverlap(inputArtist, candidate) {
   if (!inputArtist || !candidate) return false;
-  const inNorm = inputArtist.toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (!inNorm) return false;
+  const parts = String(inputArtist)
+    .split(/[,;&/|]+|\b(?:feat\.?|ft\.?|with|and)\b/i)
+    .map((p) => p.toLowerCase().replace(/[^a-z0-9]/g, ''))
+    .filter((p) => p.length > 2);
+  const words = String(inputArtist)
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 3);
+  const tokens = [...new Set([...parts, ...words])];
+  if (tokens.length === 0) return false;
 
   const candidateArtists = [
     candidate.artist,
@@ -55,48 +70,46 @@ export function checkArtistOverlap(inputArtist, candidate) {
     primaryArtist(candidate),
   ].flat().filter(Boolean).map((a) => String(a).toLowerCase().replace(/[^a-z0-9]/g, ''));
 
-  for (const cand of candidateArtists) {
-    if (!cand) continue;
-    if (cand.includes(inNorm) || inNorm.includes(cand)) return true;
-    // Check individual tokens
-    const tokens = inNorm.split(/\s+/).filter((t) => t.length > 3);
-    if (tokens.some((t) => cand.includes(t))) return true;
-  }
-  return false;
+  return candidateArtists.some((cand) =>
+    cand && tokens.some((t) => cand.includes(t) || t.includes(cand))
+  );
 }
 
-/** Scores a candidate against input query item */
+/** Scores a candidate against input query item, preferring original album releases */
 export function scoreCandidate(item, candidate) {
   if (!item || !candidate || !candidate.title) return 0;
 
   // Tanglish phonetic similarity (0..1)
-  const titleSim = titleSimilarity({ title: item.title }, candidate);
-  let score = titleSim;
+  let rawScore = titleSimilarity({ title: item.title }, candidate);
 
   const hasArtist = Boolean(item.artist && item.artist.trim().length > 0);
   if (hasArtist) {
-    const matchesArtist = checkArtistOverlap(item.artist, candidate);
-    if (matchesArtist) {
-      score = Math.min(1.0, score + 0.15);
-    } else {
-      score = Math.max(0.0, score - 0.25);
-    }
-  } else {
-    // Title-only query constraint: never accept title-only low-confidence match silently.
-    // Cap score at 0.70 max so it is always marked as uncertain and requires user review!
-    score = Math.min(0.70, score);
+    rawScore += checkArtistOverlap(item.artist, candidate) ? 0.15 : -0.25;
   }
 
-  // De-prioritize compilations over original movie soundtrack releases
-  if (isCompilation(candidate)) {
-    score = Math.max(0.0, score - 0.15);
-  } else if (item.album && candidate.album) {
-    const inAlb = item.album.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const candAlb = candidate.album.toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (inAlb && candAlb && (inAlb.includes(candAlb) || candAlb.includes(inAlb))) {
-      score = Math.min(1.0, score + 0.10);
-    }
+  // Album preference: match requested album, otherwise prefer original soundtrack over compilations/variants
+  const candAlbumRaw = candidate.album || candidate.movie || '';
+  const inAlb = item.album ? item.album.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+  const candAlb = candAlbumRaw.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const albumMatched = Boolean(inAlb && candAlb && (inAlb.includes(candAlb) || candAlb.includes(inAlb)));
+
+  if (inAlb && candAlb) {
+    rawScore += albumMatched ? 0.15 : -0.10;
   }
+
+  if (isCompilation(candidate) && !albumMatched) {
+    rawScore -= 0.20;
+  }
+
+  const queryAskedForDerivative = DERIVATIVE_RE.test(`${item.title || ''} ${item.album || ''}`);
+  if (!queryAskedForDerivative && isDerivativeVersion(candidate)) {
+    rawScore -= 0.20;
+  }
+
+  // Title-only query constraint: never accept title-only low-confidence match silently.
+  // Cap score at 0.70 max so it is always marked as uncertain and requires user review!
+  let score = hasArtist ? Math.min(1.0, rawScore) : Math.min(0.70, rawScore);
+  score = Math.max(0.0, score);
 
   return Math.round(score * 100) / 100;
 }
@@ -117,7 +130,8 @@ function formatCandidate(song, score) {
 
 /** Matches a single item against the catalogue */
 export async function matchOneSong(item, searchFn = (q) => musicService.search(q, 'songs'), cache = new Map()) {
-  const query = [item.title, item.artist].filter(Boolean).join(' ').trim();
+  const firstArtist = String(item.artist || '').split(/[,;&/|]+/)[0].trim();
+  const query = [item.title, firstArtist].filter(Boolean).join(' ').trim();
   if (!query) {
     return {
       status: 'not_found',
@@ -133,11 +147,14 @@ export async function matchOneSong(item, searchFn = (q) => musicService.search(q
   const performSearch = async () => {
     let raw = await searchFn(query);
     let songs = Array.isArray(raw) ? raw : (raw?.songs || []);
-    if ((!songs || songs.length === 0) && item.artist && item.title) {
+    if ((!songs || songs.length === 0) && firstArtist && item.title) {
       const fallbackRaw = await searchFn(item.title);
       songs = Array.isArray(fallbackRaw) ? fallbackRaw : (fallbackRaw?.songs || []);
     }
-    return withCanonical(songs || []);
+    const list = songs || [];
+    const { canonicalOf } = clusterSongs(list);
+    // Keep all versions until after scoreCandidate compares album and original vs remix/compilation
+    return list.map((s) => (s ? { ...s, canonicalId: canonicalOf.get(s.id) || s.id } : s)).filter(Boolean);
   };
 
   try {

@@ -122,7 +122,15 @@ const scoreOriginal = scoreCandidate(itemLeo, candLeoOriginal);
 const scoreComp = scoreCandidate(itemLeo, candLeoCompilation);
 assert.ok(scoreOriginal >= 0.85, `Expected high confidence for exact match, got ${scoreOriginal}`);
 assert.ok(scoreOriginal > scoreComp, 'Original movie soundtrack must score higher than compilation');
-console.log('✓ scoreCandidate: Tanglish title + artist match scores high; original beats compilation');
+
+// Multi-artist + exact album + original vs remix/lofi/wrong-album
+const itemMultiArtistAlbum = { title: 'Arabic Kuthu', artist: 'Anirudh Ravichander, Jonita Gandhi', album: 'Beast' };
+const candBeastOriginal = { id: 'b1', title: 'Arabic Kuthu', artist: 'Anirudh Ravichander', album: 'Beast (Original Motion Picture Soundtrack)' };
+const candBeastLofi = { id: 'b2', title: 'Arabic Kuthu - Lofi Flip', artist: 'Anirudh Ravichander', album: 'Beast' };
+const candWrongAlbum = { id: 'b3', title: 'Arabic Kuthu', artist: 'Anirudh Ravichander', album: '2022 Tamil Party Hits' };
+const matchedBeast = await matchOneSong(itemMultiArtistAlbum, async () => [candWrongAlbum, candBeastLofi, candBeastOriginal]);
+assert.equal(matchedBeast.selected?.id, 'b1', 'Must pick original requested album over compilation and lofi');
+console.log('✓ scoreCandidate: Tanglish title + multi-artist + album match; original beats compilation and remix/lofi');
 
 // 7. Title-Only Constraint
 const itemTitleOnly = { title: 'Naa Ready', artist: '' };
