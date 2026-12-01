@@ -394,3 +394,17 @@ model PlaylistImport {
   @@map("playlist_imports")
 }
 
+/// Anonymous counts of song search queries users marked as "Can't find a song?".
+/// Stores only the query text and aggregate count — never user IDs, IPs, or personal data.
+model MissingSongQuery {
+  id              String   @id @default(uuid())
+  normalizedQuery String   @unique @map("normalized_query")
+  displayQuery    String   @map("display_query")
+  count           Int      @default(1)
+  lastReportedAt  DateTime @default(now()) @map("last_reported_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@index([count(sort: Desc)])
+  @@map("missing_song_queries")
+}
+

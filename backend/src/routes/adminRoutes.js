@@ -48,4 +48,7 @@ router.post('/2fa/setup', adminCtrl.setup2FA);
 router.post('/2fa/verify', adminCtrl.verify2FA);
 router.post('/2fa/disable', adminCtrl.disable2FA);
 
+// 10. Missing song queries (counts only)
+router.get('/missing-songs', adminCtrl.listMissingSongQueries);
+
 export default router;

@@ -935,3 +935,15 @@ export const disable2FA = async (req, res, next) => {
     next(err);
   }
 };
+
+export const listMissingSongQueries = async (req, res, next) => {
+  try {
+    const items = await db.missingSongQuery.findMany({
+      orderBy: { count: 'desc' },
+      take: 50,
+    });
+    res.json({ success: true, items });
+  } catch (err) {
+    next(err);
+  }
+};
