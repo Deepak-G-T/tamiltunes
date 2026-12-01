@@ -100,4 +100,9 @@ describe('versions and canonical groups', () => {
     const b = S('s2', 'Nenjae Yezhu', 'Yuvan Shankar Raja', 'Arrambam', 240);
     expect(isSameSong(a, b)).toBe(false);
   });
+  it('still matches reversed artist name order like Rahman, A.R. vs A.R. Rahman', () => {
+    const a = S('s1', 'Munbe Vaa', 'Rahman, A.R.', 'Sillunu Oru Kaadhal', 360);
+    const b = S('s2', 'Munbe Vaa', 'A.R. Rahman', 'Sillunu Oru Kaadhal', 360);
+    expect(isSameSong(a, b)).toBe(true);
+  });
 });
