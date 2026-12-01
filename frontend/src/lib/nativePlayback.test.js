@@ -36,7 +36,7 @@ describe('background playback handover safeguards', () => {
     expect(NEAR_END_SECONDS).toBe(8);
     expect(TRANSITION_WATCHDOG_MS).toBe(20000);
   });
-  it('native plugin patch includes transition wake lock hold, safety watchdog and audio focus handling', () => {
+  it('native plugin patch includes transition wake lock hold, safety watchdog, heartbeat, and audio focus handling', () => {
     const patch = fs.readFileSync(path.join(root, 'patches/capacitor-music-controls-plugin+8.0.0.patch'), 'utf8');
     expect(patch).toMatch(/startTransition/);
     expect(patch).toMatch(/isTransitioning/);
@@ -44,6 +44,13 @@ describe('background playback handover safeguards', () => {
     expect(patch).toMatch(/endTrackTransition/);
     expect(patch).toMatch(/clearForeground/);
     expect(patch).toMatch(/safeTimeout/);
+    expect(patch).toMatch(/requestAudioFocus/);
+    expect(patch).toMatch(/abandonAudioFocus/);
+    expect(patch).toMatch(/onAudioFocusChange/);
+    expect(patch).toMatch(/AudioFocusRequest/);
+    expect(patch).toMatch(/lastHeartbeatMs/);
+    expect(patch).toMatch(/tamiltunes:audio_playback/);
+    expect(patch).toMatch(/transientFocusLoss\s*=\s*wasPlaying/);
   });
 });
 

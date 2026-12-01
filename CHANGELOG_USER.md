@@ -2,7 +2,7 @@
 
 ## 1.0.39
 - Fixed playback stopping or skipping songs when the screen is locked
-- Lock-screen controls now update immediately with the right song and audio focus
+- Music now pauses properly for calls and other apps, and lock-screen controls update immediately
 - Added "Copy playback log" in Settings for easier troubleshooting
 
 ## 1.0.38
