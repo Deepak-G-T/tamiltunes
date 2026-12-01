@@ -108,7 +108,7 @@ export const commitImport = async (req, res, next) => {
     const uniqueIds = [...new Set(songIds)];
 
     // 1. Resolve and verify every songId exists in the catalog (never trust client metadata)
-    const resolvedMap = await resolveSongs(uniqueIds, resolveIo);
+    const resolvedMap = await resolveSongs(uniqueIds, { ...resolveIo, maxLookups: uniqueIds.length });
     const validSongsInOrder = [];
     for (const id of songIds) {
       if (resolvedMap[id]) {

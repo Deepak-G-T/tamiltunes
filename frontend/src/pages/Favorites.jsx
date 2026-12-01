@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Heart, Play, Pause, Trash2, Clock, Loader2, Music2, Upload } from 'lucide-react';
+import { Heart, Play, Pause, Trash2, Clock, Loader2, Music2, Upload, ListMusic } from 'lucide-react';
 import CoverImage from '../components/common/CoverImage';
 import Equalizer from '../components/common/Equalizer';
 import PlaylistImportModal from '../components/modals/PlaylistImportModal';
@@ -22,6 +22,7 @@ const Favorites = () => {
   const navigate = useNavigate();
 
   const [favorites, setFavorites] = useState([]);
+  const [playlists, setPlaylists] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [total, setTotal] = useState(0);
@@ -71,6 +72,15 @@ const Favorites = () => {
 
   useEffect(() => {
     fetchFavorites(0, false);
+    if (isAuthenticated) {
+      api.get('/playlists', { params: { limit: 100 } })
+        .then(({ data }) => {
+          if (data?.success) setPlaylists(data.items || data.playlists || []);
+        })
+        .catch(() => {});
+    } else {
+      setPlaylists([]);
+    }
   }, [isAuthenticated]);
 
   const handleLoadMore = () => {
@@ -172,6 +182,41 @@ const Favorites = () => {
         onClose={() => setImportModalOpen(false)}
         onImported={(p) => navigate(`/playlist/${p.id}`)}
       />
+
+      {/* Your Playlists (visible on mobile/app as well as desktop) */}
+      {playlists.length > 0 && (
+        <section className="space-y-3" aria-label="Your Playlists">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-bold text-white">Your Playlists</h2>
+            <span className="text-xs text-zinc-400">{playlists.length}</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+            {playlists.map((pl) => {
+              const count = pl._count?.songs ?? pl.songCount ?? pl.songs?.length ?? 0;
+              return (
+                <button
+                  key={pl.id}
+                  type="button"
+                  onClick={() => navigate(`/playlist/${pl.id}`)}
+                  className="flex items-center gap-3 p-2.5 rounded-lg bg-zinc-900/70 hover:bg-zinc-800/80 border border-white/5 text-left transition-colors"
+                >
+                  <div className="w-11 h-11 rounded bg-zinc-800 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                    {pl.cover ? (
+                      <CoverImage src={pl.cover} alt={pl.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <ListMusic className="w-5 h-5 text-brand-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-white truncate">{pl.name}</p>
+                    <p className="text-[11px] text-zinc-400">{count} {count === 1 ? 'song' : 'songs'}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Songs Table */}
       <div className="space-y-1">

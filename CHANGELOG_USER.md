@@ -1,5 +1,9 @@
 # TamilTunes Release Notes
 
+## 1.0.43
+- Library now shows Your Playlists alongside Liked Songs
+- Playlist import now saves all matched songs (up to 500) instead of capping at 40
+
 ## 1.0.42
 - Fixed the next song pausing in the background due to audio focus conflict
 
