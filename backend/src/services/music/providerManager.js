@@ -241,7 +241,7 @@ export class MusicProviderManager {
 
     // 1. Query active provider
     try {
-      const liveData = await this.activeProvider.search(query, type);
+      const liveData = await this.activeProvider.search(query, type, options);
       if (liveData) {
         result.songs = (liveData.songs || []).filter((s) => s.streamUrl && isOfficialFilmRelease(s));
         result.albums = liveData.albums || [];
@@ -296,8 +296,8 @@ export class MusicProviderManager {
   }
 
   // Compatibility alias
-  async search(query, type = 'all') {
-    return this.searchTracks(query, { type });
+  async search(query, type = 'all', options = {}) {
+    return this.searchTracks(query, { ...options, type });
   }
 
   /**

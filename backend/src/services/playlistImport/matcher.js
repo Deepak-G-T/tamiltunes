@@ -5,7 +5,7 @@
  * and canonical deduplication.
  */
 
-import { titleSimilarity, isCompilation, primaryArtist, clusterSongs, compareVersions } from '../related/identity.js';
+import { titleSimilarity, isCompilation, primaryArtist, clusterSongs, compareVersions, movieOf } from '../related/identity.js';
 import { musicService } from '../music/providerManager.js';
 
 export const HIGH_CONFIDENCE_THRESHOLD = 0.85;
@@ -95,7 +95,7 @@ export function scoreCandidate(item, candidate) {
   // Tanglish phonetic similarity (0..1) using cleaned import title
   const cleanTitle = cleanImportTitle(item.title) || item.title;
   const baseTitleSim = titleSimilarity({ title: cleanTitle }, candidate);
-  if (baseTitleSim < 0.55) {
+  if (baseTitleSim < 0.65) {
     // Reject completely different song titles even if artist/album overlaps
     return Math.round(Math.min(0.35, baseTitleSim) * 100) / 100;
   }
@@ -106,11 +106,19 @@ export function scoreCandidate(item, candidate) {
     rawScore += checkArtistOverlap(item.artist, candidate) ? 0.15 : -0.25;
   }
 
-  // Album preference: match requested album, otherwise prefer original soundtrack over compilations/variants
+  // Album preference: match requested album (ignoring "(OST)"/"- Tamil" & Tanglish spelling), otherwise prefer original soundtrack
   const candAlbumRaw = candidate.album || candidate.movie || '';
-  const inAlb = item.album ? item.album.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
-  const candAlb = candAlbumRaw.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const albumMatched = Boolean(inAlb && candAlb && (inAlb.includes(candAlb) || candAlb.includes(inAlb)));
+  const inMovie = movieOf({ album: item.album });
+  const candMovie = movieOf({ album: candAlbumRaw });
+  const inAlb = inMovie.replace(/[^a-z0-9]/g, '');
+  const candAlb = candMovie.replace(/[^a-z0-9]/g, '');
+  const albumMatched = Boolean(
+    inAlb && candAlb && (
+      inAlb.includes(candAlb) ||
+      candAlb.includes(inAlb) ||
+      titleSimilarity({ title: inMovie }, { title: candMovie }) >= 0.80
+    )
+  );
 
   if (inAlb && candAlb) {
     rawScore += albumMatched ? 0.15 : -0.10;
@@ -148,7 +156,7 @@ function formatCandidate(song, score) {
 }
 
 /** Matches a single item against the catalogue */
-export async function matchOneSong(item, searchFn = (q) => musicService.search(q, 'songs'), cache = new Map()) {
+export async function matchOneSong(item, searchFn = (q) => musicService.search(q, 'songs', { fast: true }), cache = new Map()) {
   const firstArtist = String(item.artist || '').split(/[,;&/|]+/)[0].trim();
   const cleanTitle = cleanImportTitle(item.title) || String(item.title || '').trim();
   const query = [cleanTitle, firstArtist].filter(Boolean).join(' ').trim();

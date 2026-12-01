@@ -215,9 +215,9 @@ export class JioSaavnProvider extends MusicProvider {
     }
   }
 
-  async searchSongs(query, limit = 25) {
+  async searchSongs(query, limit = 25, { fast = false } = {}) {
     const qLower = query.toLowerCase().trim();
-    const cacheKey = `${qLower}:${limit}`;
+    const cacheKey = `${qLower}:${limit}:${fast ? 'f' : 's'}`;
     const cached = this.searchCache.get(cacheKey);
     if (cached && Date.now() - cached.at < this.searchCacheTimeoutMs) {
       return cached.songs;
@@ -227,23 +227,39 @@ export class JioSaavnProvider extends MusicProvider {
     const primary = variants[0] || query;
     const tamilQuery = qLower.includes('tamil') ? primary : `${primary} tamil`;
 
-    // Cap upstream search calls per query: original + tamilQuery + up to 1 extra variant + autocomplete
-    const searchQueries = [primary];
-    if (tamilQuery.toLowerCase() !== primary.toLowerCase()) searchQueries.push(tamilQuery);
-    if (variants[1] && !searchQueries.some((x) => x.toLowerCase() === variants[1].toLowerCase())) {
-      searchQueries.push(variants[1]);
-    } else if (variants[2] && !searchQueries.some((x) => x.toLowerCase() === variants[2].toLowerCase())) {
-      searchQueries.push(variants[2]);
-    }
+    // Fast mode (used by bulk playlist import): try 1 primary call first; only fan out if empty
+    let searchResponses;
+    let autoData = null;
+    if (fast) {
+      const firstRes = await this._fetchDirect('search.getResults', { q: primary, p: '1', n: '15' }).catch(() => null);
+      if (firstRes?.results?.length > 0) {
+        searchResponses = [firstRes];
+      } else {
+        searchResponses = await Promise.all(
+          [tamilQuery, variants[1]].filter(Boolean).slice(0, 2).map((q) =>
+            this._fetchDirect('search.getResults', { q, p: '1', n: '15' }).catch(() => null)
+          )
+        );
+      }
+    } else {
+      // Cap upstream search calls per query: original + tamilQuery + up to 1 extra variant + autocomplete
+      const searchQueries = [primary];
+      if (tamilQuery.toLowerCase() !== primary.toLowerCase()) searchQueries.push(tamilQuery);
+      if (variants[1] && !searchQueries.some((x) => x.toLowerCase() === variants[1].toLowerCase())) {
+        searchQueries.push(variants[1]);
+      } else if (variants[2] && !searchQueries.some((x) => x.toLowerCase() === variants[2].toLowerCase())) {
+        searchQueries.push(variants[2]);
+      }
 
-    const [searchResponses, autoData] = await Promise.all([
-      Promise.all(
-        searchQueries.slice(0, 3).map((q) =>
-          this._fetchDirect('search.getResults', { q, p: '1', n: '20' }).catch(() => null)
-        )
-      ),
-      this._fetchDirect('autocomplete.get', { query: variants[1] || primary, includeMetaTags: '1' }).catch(() => null),
-    ]);
+      [searchResponses, autoData] = await Promise.all([
+        Promise.all(
+          searchQueries.slice(0, 3).map((q) =>
+            this._fetchDirect('search.getResults', { q, p: '1', n: '20' }).catch(() => null)
+          )
+        ),
+        this._fetchDirect('autocomplete.get', { query: variants[1] || primary, includeMetaTags: '1' }).catch(() => null),
+      ]);
+    }
 
     const candidateIdList = [];
     const seenIds = new Set();
@@ -382,12 +398,12 @@ export class JioSaavnProvider extends MusicProvider {
   }
 
   async searchTracks(query, options = {}) {
-    return this.search(query, options.type || 'all');
+    return this.search(query, options.type || 'all', options);
   }
 
-  async search(query, type = 'all') {
+  async search(query, type = 'all', options = {}) {
     const [songs, albums, artists] = await Promise.all([
-      type === 'all' || type === 'songs' ? this.searchSongs(query, 25) : Promise.resolve([]),
+      type === 'all' || type === 'songs' ? this.searchSongs(query, 25, { fast: Boolean(options?.fast) }) : Promise.resolve([]),
       type === 'all' || type === 'albums' ? this.searchAlbums(query, 10) : Promise.resolve([]),
       type === 'all' || type === 'artists' ? this.searchArtists(query, 6) : Promise.resolve([])
     ]);
