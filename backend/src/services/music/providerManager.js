@@ -243,7 +243,11 @@ export class MusicProviderManager {
     try {
       const liveData = await this.activeProvider.search(query, type, options);
       if (liveData) {
-        result.songs = (liveData.songs || []).filter((s) => s.streamUrl && isOfficialFilmRelease(s));
+        result.songs = (liveData.songs || []).filter((s) => {
+          if (!s) return false;
+          const combined = `${s.title || ''} ${s.artist || ''} ${s.album || ''} ${s.singers || ''}`.toLowerCase();
+          return !SPAM_PATTERNS.some((pattern) => pattern.test(combined));
+        });
         result.albums = liveData.albums || [];
         result.artists = liveData.artists || [];
       }
