@@ -218,9 +218,14 @@ export function sameVariant(a, b) {
 
 // ---------------------------------------------------------------- versions: which copy to show
 
-const COMPILATION_RE = /\b(?:romantic hits|konjam paatu|pov|best of|jukebox|mashup|top\s*\d+|hits|playlist|collection|greatest|chartbusters?|non[- ]?stop|radio mix|wedding(?:\s+songs)?|tamil\s+songs|love\s+songs|sad\s+songs|party\s+songs|dance\s+songs|special|vol\.?(?:\s*\d+)?)\b/;
+const SOUNDTRACK_RE = /\b(?:original\s+(?:motion\s+picture\s+)?soundtrack|ost)\b/;
+const COMPILATION_RE = /\b(?:romantic hits|konjam paatu|pov|best of|jukebox|mashup|top\s*\d+|playlist|greatest hits|chartbusters?|non[- ]?stop|radio mix|hits of|tamil\s+(?:wedding|love|sad|party|dance|selected|melody|romantic|blockbuster)?\s*(?:songs|hits)|(?:wedding|love|sad|party|dance|hit|super\s*hit|evergreen|selected|mass\s+hero)\s+songs|(?:golden|hit|hits|best|super|mega|ultimate|classic|retro|romantic|love|tamil|evergreen|complete|greatest|music)\s+collection|collection\s+of|(?:diwali|valentine'?s?(?:\s+day)?|actress|actor|hero|birthday|weekend|summer|monsoon|christmas|new year|pongal)\s+special|(?:[a-z]+\s+){1,3}special(?:\s+20\d{2})?$|(?:blast|dance|melody|peppy|powerhouse|super-dance|mass|top)\s+hits|hits\b.*\bvol\.?(?:\s*\d+)?|vol\.?(?:\s*\d+)?\b.*\bhits)\b|\bhits$/;
 /** Compilation or playlist-style albums ("Romantic Hits", "Best of ...", "Jukebox") are the low-priority copy of a song. */
-export const isCompilation = (song) => COMPILATION_RE.test(base(song?.album ?? song?.movie ?? ''));
+export const isCompilation = (song) => {
+  const album = base(song?.album ?? song?.movie ?? '');
+  if (!album || SOUNDTRACK_RE.test(album)) return false;
+  return COMPILATION_RE.test(album);
+};
 
 const quality = (s) => (s.isPlayable === false ? 0 : 1) + (s.streamUrl ? 1 : 0) + (/320|high|hq/i.test(String(s.quality || s.streamUrl || '')) ? 0.5 : 0);
 /** Negative when `a` is the better copy to show: original release over a compilation, then plays, then source quality, then completeness. */

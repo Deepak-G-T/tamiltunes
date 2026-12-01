@@ -5,6 +5,7 @@ import {
   groupSearchResults,
 } from '../src/services/music/searchHelpers.js';
 import { JioSaavnProvider } from '../src/services/music/jiosaavnProvider.js';
+import { isCompilation } from '../src/services/related/identity.js';
 import { initDb, db } from '../src/prisma/client.js';
 import { config } from '../src/config/env.js';
 import app from '../src/app.js';
@@ -29,6 +30,50 @@ assert.equal(shouldDropLanguage({ title: 'Saroja [Telugu]', album: 'Saroja', lan
 assert.equal(shouldDropLanguage({ title: 'கோடான கோடி', album: 'Saroja', language: 'telugu' }, 'kodana kodi'), false);
 assert.equal(shouldDropLanguage({ title: 'Kodana Kodi', album: 'Saroja - Tamil', language: 'english' }, 'kodana kodi'), false);
 console.log('✓ shouldDropLanguage: drops Telugu/Hindi, preserves clearly Tamil songs');
+
+// 2b. isCompilation false-positive guard: real movie albums vs generic compilations
+const realMovieAlbums = [
+  'Special 26',
+  'Special Ops',
+  'Vedham Pudhithu',
+  'The Greatest of All Time',
+  'Ponniyin Selvan Vol. 1',
+  'Ponniyin Selvan: I (Original Motion Picture Soundtrack)',
+  'Wedding Bells',
+  'Monsoon Wedding',
+  'Best Luck',
+  'Saroja - Tamil',
+  'Chennai-600028',
+  'Varisu',
+  'Master Songs',
+  '3 (Original Motion Picture Soundtrack)',
+];
+for (const album of realMovieAlbums) {
+  assert.equal(isCompilation({ album }), false, `Real movie album "${album}" must NOT be flagged as compilation`);
+}
+
+const realCompilations = [
+  'Tamil Wedding Songs',
+  'Best Of Dhanush',
+  'Hits Of Yuvan Shankar Raja (Vol. 2)',
+  'Yuvan Jukebox',
+  'Party Mashup',
+  'Premji Special',
+  'Golden Collection',
+  'Top Hits, Vol. 2',
+  'Thalapathy Vijay Blast Hits',
+  'Super-Dance Hits Of K-Town',
+  'Tamil Selected Hit Songs',
+  "It's Valentine's Day Special 2025",
+  'Kalakal Dance Hits',
+  'Romantic Hits',
+  'Non-Stop Tamil Hits',
+  'Chartbusters (Tamil)',
+];
+for (const album of realCompilations) {
+  assert.equal(isCompilation({ album }), true, `Generic compilation "${album}" MUST be flagged as compilation`);
+}
+console.log(`✓ isCompilation: ${realMovieAlbums.length} real albums preserved (0 false positives), ${realCompilations.length} compilations detected`);
 
 // 3. Grouping: compilation-only song stays visible; movie album beats "Tamil Wedding Songs"; 3 versions -> best + 2 otherVersions
 const compilationOnly = {
