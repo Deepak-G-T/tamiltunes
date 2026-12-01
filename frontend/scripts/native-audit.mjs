@@ -285,13 +285,13 @@ async function run(browser) {
   await page.waitForSelector('section[aria-label="Trending now"]', { timeout: 15000 });
   const mcCreates = async () => (await log()).filter((x) => x.name === 'MusicControls.create');
   const sameSong = async (title) => (await mcCreates()).at(-1)?.arg.track === title;
-  const nextCreate = async (from, ms = 15000) => until(async () => { const c = await mcCreates(); return c.length > from && c.at(-1).arg.track !== c[from - 1]?.arg.track; }, ms);
+  const nextCreate = async (from, ms = 15000) => until(async () => { const c = await mcCreates(); return c.length > from && c.at(-1).arg.track !== c[from - 1]?.arg.track && c.at(-1).arg.duration > 0; }, ms);
   const audioState = () => native(() => ({ t: window.__tamiltunes_audio.currentTime, d: window.__tamiltunes_audio.duration, paused: window.__tamiltunes_audio.paused, seeking: window.__tamiltunes_audio.seeking }));
   const seekTo = async (sec) => { await native((x) => { window.__tamiltunes_audio.currentTime = x; }, sec); await until(async () => { const a = await audioState(); return a.t >= sec && !a.seeking; }); };
 
   // A: a 6 second stream whose catalog length says 200 s
   await page.getByRole('button', { name: 'Play Song 3', exact: true }).first().click();
-  await until(async () => (await mcCreates()).some((x) => x.arg.track === 'Song 3'));
+  await until(async () => (await mcCreates()).some((x) => x.arg.track === 'Song 3' && x.arg.duration > 0));
   const nAfter3 = (await mcCreates()).length;
   check('the notification gets the REAL length of the song (6 s), not the catalog length (200 s) and not the previous song\'s', (await mcCreates()).filter((x) => x.arg.track === 'Song 3').at(-1)?.arg.duration === 6, JSON.stringify((await mcCreates()).map((x) => [x.arg.track, x.arg.duration])));
   check('a song whose stream is shorter than its catalog length still moves on to the next song', await nextCreate(nAfter3), JSON.stringify((await mcCreates()).map((x) => x.arg.track)));
@@ -321,7 +321,10 @@ async function run(browser) {
   check('an error in the middle of a song retries the same stream from the same second', await until(async () => { const a = await audioState(); return !a.paused && a.t >= 99 && a.t < 130; }, 6000) && (await sameSong('Song 5')));
   n = (await mcCreates()).length;
   await native(() => window.__tamiltunes_audio.dispatchEvent(new Event('error')));
-  check('a second error in the middle skips the song with a message', await nextCreate(n, 8000) && (await page.locator('text=skipped').count()) > 0, JSON.stringify((await mcCreates()).slice(-2).map((x) => x.arg.track)));
+  check('a second error in the middle retries with backoff before skipping', await until(async () => { const a = await audioState(); return !a.paused && a.t >= 99 && a.t < 130; }, 6000) && (await sameSong('Song 5')));
+  n = (await mcCreates()).length;
+  await native(() => window.__tamiltunes_audio.dispatchEvent(new Event('error')));
+  check('a third error in the middle skips the song with a message', await nextCreate(n, 8000) && (await page.locator('text=skipped').count()) > 0, JSON.stringify((await mcCreates()).slice(-2).map((x) => x.arg.track)));
 
   // D: stopped by something other than the person, close to the end, and it stays stopped
   await until(async () => (await mcCreates()).some((x) => x.arg.track === 'Song 6') && (await playing()));

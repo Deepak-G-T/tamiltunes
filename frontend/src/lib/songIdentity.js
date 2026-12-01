@@ -168,8 +168,8 @@ const artistKeys = (song) => {
   ].filter(Boolean).join(',');
   return new Set(raw.split(/,|&|\/|;|\bfeat\.?\b|\bft\.?\b|\band\b|\bwith\b/i).map((x) => squash(base(x)).replace(/[^\p{L}\p{N}\p{M}]/gu, '')).filter((k) => k.length > 0 && k !== 'tamilartist' && k !== 'various' && k !== 'variousartists'));
 };
-// "Anirudh" and "Anirudh Ravichander", "A.R. Rahman" and "Rahman": one name inside the other (5+ letters) is the same person
-const sameName = (x, y) => x === y || (Math.min(x.length, y.length) >= 5 && (x.includes(y) || y.includes(x)));
+// "Anirudh" and "Anirudh Ravichander", "A.R. Rahman" and "Rahman": prefix or suffix match (5+ letters), never arbitrary middle substring
+const sameName = (x, y) => x === y || (Math.min(x.length, y.length) >= 5 && (x.startsWith(y) || y.startsWith(x) || x.endsWith(y) || y.endsWith(x)));
 const shareArtist = (a, b) => { const ka = artistKeys(a); const kb = artistKeys(b); for (const x of ka) for (const y of kb) if (sameName(x, y)) return true; return false; };
 const hasArtist = (s) => artistKeys(s).size > 0;
 // a duration the provider guessed (durationEstimated) is as good as missing

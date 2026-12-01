@@ -56,6 +56,13 @@ jobs:
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
       - run: npm ci
+      - name: Verify native plugin patch applied (audio focus, heartbeat, wake lock)
+        run: |
+          JAVA=node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols
+          grep -q "requestAudioFocus" "$JAVA/CapacitorMusicControls.java"
+          grep -q "onAudioFocusChange" "$JAVA/CapacitorMusicControls.java"
+          grep -q "lastHeartbeatMs" "$JAVA/CapacitorMusicControls.java"
+          grep -q "tamiltunes:audio_playback" "$JAVA/MusicControlsNotificationKiller.java"
       - run: npm test
       - name: Build the web app and copy it into the Android project
         env:

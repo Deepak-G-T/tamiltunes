@@ -4,7 +4,8 @@ import { Preferences } from '@capacitor/preferences';
 import { useAudio } from '../../context/AudioContext';
 import { isNativeApp } from '../../lib/platform';
 import { controlsOptions, actionForEvent, shouldShowControls } from '../../lib/nativeMedia';
-import { NOTIFICATION_WAIT_MS, DEBOUNCE_PAUSE_MS } from '../../lib/playbackEnd';
+import { NOTIFICATION_WAIT_MS, DEBOUNCE_PAUSE_MS, TRANSITION_WATCHDOG_MS, syntheticNextDelayMs } from '../../lib/playbackEnd';
+import { logPlaybackEvent, currentNetworkLabel } from '../../lib/playbackLog';
 
 const PREF_PROMPT_SHOWN = 'music_notification_prompt_shown';
 const PREF_HINT_SHOWN = 'music_notification_denied_hint_shown';
@@ -109,12 +110,11 @@ const NativeMediaControls = () => {
     }
   };
 
-  // The notification for the current song. For a new song it waits (up to 3 s) for the real length, so it is made once with the right length and
-  // not first with the previous song's; it is made again if the length changes (a stream shorter or longer than its header said).
+  // The notification for the current song: show the new title/artist immediately (even before duration arrives)
+  // and update again once loadedmetadata provides the real length.
   useEffect(() => {
     if (!native) return undefined;
     let cancelled = false;
-    let timer = null;
     const run = async () => {
       try {
         await ensure();
@@ -136,10 +136,18 @@ const NativeMediaControls = () => {
         }
       }
     };
-    if (show && !(durationSec > 0)) timer = setTimeout(run, NOTIFICATION_WAIT_MS);
-    else run();
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [native, show, song?.id, durationSec, ensure]);
+    run();
+    return () => { cancelled = true; };
+  }, [native, show, song?.id, song?.title, song?.artist, durationSec, ensure]);
+
+  // JS heartbeat while active/buffering so native synthetic-next only fires if the web layer is truly unresponsive
+  useEffect(() => {
+    if (!native || (!audio.isPlaying && !audio.isBuffering)) return undefined;
+    const beat = () => { plugin.current?.heartbeat?.().catch(() => {}); };
+    beat();
+    const id = setInterval(beat, 2000);
+    return () => clearInterval(id);
+  }, [native, audio.isPlaying, audio.isBuffering]);
 
   // Play / pause state, and a position refresh every 10 s (the system moves the bar on by itself in between).
   // Debounce rule: pauses from track transitions or stream handovers are held for 8 s so the foreground service and
@@ -193,17 +201,42 @@ const NativeMediaControls = () => {
     if (!native) return undefined;
     const onStart = async (e) => {
       await ensure();
-      plugin.current?.startTrackTransition?.({ repeatOne: e.detail?.repeatOne, timeoutMs: DEBOUNCE_PAUSE_MS }).catch(() => {});
+      const syntheticDelayMs = syntheticNextDelayMs(currentNetworkLabel()) ?? 0;
+      plugin.current?.startTrackTransition?.({
+        repeatOne: e.detail?.repeatOne,
+        timeoutMs: TRANSITION_WATCHDOG_MS,
+        syntheticDelayMs,
+      }).catch(() => {});
+    };
+    const onLoading = async () => {
+      await ensure();
+      plugin.current?.heartbeat?.().catch(() => {});
+      plugin.current?.cancelSyntheticNextCall?.().catch(() => {});
     };
     const onEnd = async () => {
       await ensure();
       plugin.current?.endTrackTransition?.().catch(() => {});
     };
+    const onFocusLoss = async () => {
+      if (pauseDebounceRef.current) {
+        clearTimeout(pauseDebounceRef.current);
+        pauseDebounceRef.current = null;
+      }
+      if (!created.current) return;
+      try {
+        await ensure();
+        await plugin.current?.updateElapsed?.({ isPlaying: false, elapsed: Math.round(latest.current.currentTime) });
+      } catch { /* best effort */ }
+    };
     window.addEventListener('tamiltunes:track-transition-start', onStart);
+    window.addEventListener('tamiltunes:track-loading', onLoading);
     window.addEventListener('tamiltunes:track-transition-end', onEnd);
+    window.addEventListener('tamiltunes:audio-focus-loss', onFocusLoss);
     return () => {
       window.removeEventListener('tamiltunes:track-transition-start', onStart);
+      window.removeEventListener('tamiltunes:track-loading', onLoading);
       window.removeEventListener('tamiltunes:track-transition-end', onEnd);
+      window.removeEventListener('tamiltunes:audio-focus-loss', onFocusLoss);
     };
   }, [native, ensure]);
 
@@ -214,11 +247,18 @@ const NativeMediaControls = () => {
       const act = actionForEvent({ message: e.message, position: e.position });
       const a = latest.current;
       if (!act) return;
+      logPlaybackEvent({
+        event: `native_${act.type}`,
+        songId: a.currentSong?.id,
+        currentTime: a.currentTime,
+        duration: a.duration,
+        trigger: act.trigger || e.message || act.type,
+      });
       if (act.type === 'play') a.resume();
       else if (act.type === 'pause') a.pause();
       else if (act.type === 'duck') a.duck?.(0.3);
       else if (act.type === 'unduck') a.unduck?.();
-      else if (act.type === 'next') a.nextTrack();
+      else if (act.type === 'next') a.nextTrack(act.trigger || 'lock-screen-next');
       else if (act.type === 'previous') a.previousTrack();
       else if (act.type === 'seek') a.seek(act.position);
     };
