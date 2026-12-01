@@ -400,23 +400,25 @@ export const AudioProvider = ({ children }) => {
       await playPromise;
 
       if (requestId === playRequestIdRef.current) {
-        isTransitioningRef.current = false;
+        if (!audio.paused && audio.readyState >= 2) isTransitioningRef.current = false;
         setIsPlaying(true);
         setIsBuffering(false);
         setPlaybackError(null);
       }
     } catch (err) {
-      if (err.name === 'AbortError' || requestId !== playRequestIdRef.current) {
+      if (requestId !== playRequestIdRef.current) {
         // Play was safely aborted by a newer track selection
         return;
       }
-      // One retry for background/gesture policy edge cases before skipping
+      // Retry after a brief pause for background WebView AbortError / gesture policy edge cases before skipping
       try {
+        await new Promise((r) => setTimeout(r, 150));
+        if (requestId !== playRequestIdRef.current) return;
         const retryPromise = audio.play();
         playPromiseRef.current = retryPromise;
         await retryPromise;
         if (requestId === playRequestIdRef.current) {
-          isTransitioningRef.current = false;
+          if (!audio.paused && audio.readyState >= 2) isTransitioningRef.current = false;
           setIsPlaying(true);
           setIsBuffering(false);
           setPlaybackError(null);
@@ -628,8 +630,9 @@ export const AudioProvider = ({ children }) => {
       if (isYouTubeSong(currentSongRef.current)) return;
       const duration = resolveDuration({ audioDuration: audio.duration, catalogDuration: currentSongRef.current?.duration });
       const kind = pauseKind({ ended: audio.ended, userPaused: userPausedRef.current, seeking: audio.seeking, currentTime: audio.currentTime, duration });
-      if (kind === 'finished' || isTransitioningRef.current) {
-        // The stream reached its end or is transitioning to the next track: do NOT tell the app or the Android notification "paused"
+      const stillLoadingNewTrack = audio.readyState < 3 && !userPausedRef.current && loadingRequestIdRef.current === playRequestIdRef.current;
+      if (kind === 'finished' || isTransitioningRef.current || stillLoadingNewTrack) {
+        // The stream reached its end or is transitioning/loading the next track: do NOT tell the app or the Android notification "paused"
         // (that demotes the foreground service while the screen is locked, right before the next song must load).
         beginTransition();
         return;
