@@ -321,7 +321,10 @@ async function run(browser) {
   check('an error in the middle of a song retries the same stream from the same second', await until(async () => { const a = await audioState(); return !a.paused && a.t >= 99 && a.t < 130; }, 6000) && (await sameSong('Song 5')));
   n = (await mcCreates()).length;
   await native(() => window.__tamiltunes_audio.dispatchEvent(new Event('error')));
-  check('a second error in the middle skips the song with a message', await nextCreate(n, 8000) && (await page.locator('text=skipped').count()) > 0, JSON.stringify((await mcCreates()).slice(-2).map((x) => x.arg.track)));
+  check('a second error in the middle retries with backoff before skipping', await until(async () => { const a = await audioState(); return !a.paused && a.t >= 99 && a.t < 130; }, 6000) && (await sameSong('Song 5')));
+  n = (await mcCreates()).length;
+  await native(() => window.__tamiltunes_audio.dispatchEvent(new Event('error')));
+  check('a third error in the middle skips the song with a message', await nextCreate(n, 8000) && (await page.locator('text=skipped').count()) > 0, JSON.stringify((await mcCreates()).slice(-2).map((x) => x.arg.track)));
 
   // D: stopped by something other than the person, close to the end, and it stays stopped
   await until(async () => (await mcCreates()).some((x) => x.arg.track === 'Song 6') && (await playing()));
