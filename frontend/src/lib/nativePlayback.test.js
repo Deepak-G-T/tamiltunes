@@ -29,12 +29,12 @@ describe('Android WebView autoplay policy', () => {
 });
 
 describe('background playback handover safeguards', () => {
-  it('defines 8s debounce for pause and 5s synthetic next safety net', async () => {
+  it('defines 8s debounce for pause, 8s near-end rule, and scaled synthetic next safety net', async () => {
     const { DEBOUNCE_PAUSE_MS, SYNTHETIC_NEXT_MS, NEAR_END_SECONDS, TRANSITION_WATCHDOG_MS } = await import('./playbackEnd');
     expect(DEBOUNCE_PAUSE_MS).toBe(8000);
-    expect(SYNTHETIC_NEXT_MS).toBe(5000);
-    expect(NEAR_END_SECONDS).toBe(30);
-    expect(TRANSITION_WATCHDOG_MS).toBe(15000);
+    expect(SYNTHETIC_NEXT_MS).toBe(12000);
+    expect(NEAR_END_SECONDS).toBe(8);
+    expect(TRANSITION_WATCHDOG_MS).toBe(20000);
   });
   it('native plugin patch includes transition wake lock hold, safety watchdog and audio focus handling', () => {
     const patch = fs.readFileSync(path.join(root, 'patches/capacitor-music-controls-plugin+8.0.0.patch'), 'utf8');
