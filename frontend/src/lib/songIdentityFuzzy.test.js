@@ -95,4 +95,14 @@ describe('versions and canonical groups', () => {
     expect(set.has(annul2)).toBe(true);
     expect(set.has(S('z', 'Something Else', 'Pradeep Kumar', 'Aadhavan', 322))).toBe(false);
   });
+  it('does not match distinct artists sharing a middle substring like Shankar', () => {
+    const a = S('s1', 'Nenjae Yezhu', 'Shankar Mahadevan', 'Maryan', 240);
+    const b = S('s2', 'Nenjae Yezhu', 'Yuvan Shankar Raja', 'Arrambam', 240);
+    expect(isSameSong(a, b)).toBe(false);
+  });
+  it('still matches reversed artist name order like Rahman, A.R. vs A.R. Rahman', () => {
+    const a = S('s1', 'Munbe Vaa', 'Rahman, A.R.', 'Sillunu Oru Kaadhal', 360);
+    const b = S('s2', 'Munbe Vaa', 'A.R. Rahman', 'Sillunu Oru Kaadhal', 360);
+    expect(isSameSong(a, b)).toBe(true);
+  });
 });

@@ -1,5 +1,5 @@
 diff --git a/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/CapacitorMusicControls.java b/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/CapacitorMusicControls.java
-index 144c4a7..9a6f65d 100644
+index 144c4a7..3350cce 100644
 --- a/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/CapacitorMusicControls.java
 +++ b/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/CapacitorMusicControls.java
 @@ -5,6 +5,9 @@ import com.getcapacitor.Plugin;
@@ -12,7 +12,16 @@ index 144c4a7..9a6f65d 100644
  
  
  import android.graphics.Bitmap;
-@@ -45,7 +48,12 @@ import java.io.InputStream;
+@@ -33,6 +36,8 @@ import android.os.Bundle;
+ import android.os.Build;
+ import android.R;
+ import android.content.BroadcastReceiver;
++import android.media.AudioAttributes;
++import android.media.AudioFocusRequest;
+ import android.media.AudioManager;
+ 
+ import org.json.JSONArray;
+@@ -45,7 +50,12 @@ import java.io.InputStream;
  import java.net.HttpURLConnection;
  import java.net.URL;
  
@@ -26,16 +35,106 @@ index 144c4a7..9a6f65d 100644
  public class CapacitorMusicControls extends Plugin {
  
  	private static final String TAG = "CapacitorMusicControls";
-@@ -64,6 +72,8 @@ public class CapacitorMusicControls extends Plugin {
+@@ -64,6 +74,98 @@ public class CapacitorMusicControls extends Plugin {
  	private boolean hasScrubbing = false;
  	private boolean hasPrev = true;
  	private boolean hasNext = true;
 +	private static android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
 +	private Runnable syntheticNextRunnable = null;
++	private volatile long lastHeartbeatMs = 0L;
++	private Object audioFocusRequest = null;
++	private boolean hasAudioFocus = false;
++	private boolean transientFocusLoss = false;
++	private boolean duckedByFocus = false;
++
++	private final AudioManager.OnAudioFocusChangeListener audioFocusChangeListener = new AudioManager.OnAudioFocusChangeListener() {
++		@Override
++		public void onAudioFocusChange(int focusChange) {
++			switch (focusChange) {
++				case AudioManager.AUDIOFOCUS_LOSS:
++					transientFocusLoss = false;
++					duckedByFocus = false;
++					abandonAudioFocus();
++					setMediaPlaybackState(PlaybackStateCompat.STATE_PAUSED);
++					if (mConnection != null && mConnection.service != null) {
++						mConnection.service.clearForeground(true);
++					}
++					JSObject lossRet = new JSObject();
++					lossRet.put("message", "music-controls-pause");
++					controlsNotification(lossRet);
++					break;
++				case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
++					boolean wasPlaying = (lastPlaybackState == PlaybackStateCompat.STATE_PLAYING) || MusicControlsNotificationKiller.isPlaying;
++					transientFocusLoss = wasPlaying;
++					if (wasPlaying) {
++						JSObject transRet = new JSObject();
++						transRet.put("message", "music-controls-pause");
++						controlsNotification(transRet);
++					}
++					break;
++				case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
++					duckedByFocus = true;
++					JSObject duckRet = new JSObject();
++					duckRet.put("message", "music-controls-duck");
++					controlsNotification(duckRet);
++					break;
++				case AudioManager.AUDIOFOCUS_GAIN:
++					if (duckedByFocus) {
++						duckedByFocus = false;
++						JSObject unduckRet = new JSObject();
++						unduckRet.put("message", "music-controls-unduck");
++						controlsNotification(unduckRet);
++					}
++					if (transientFocusLoss) {
++						transientFocusLoss = false;
++						JSObject gainRet = new JSObject();
++						gainRet.put("message", "music-controls-play");
++						controlsNotification(gainRet);
++					}
++					break;
++			}
++		}
++	};
++
++	private void requestAudioFocus() {
++		if (hasAudioFocus) return;
++		Activity activity = getActivity();
++		if (activity == null) return;
++		if (mAudioManager == null) {
++			mAudioManager = (AudioManager) activity.getApplicationContext().getSystemService(Context.AUDIO_SERVICE);
++		}
++		if (mAudioManager == null) return;
++		int result;
++		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++			AudioAttributes attrs = new AudioAttributes.Builder()
++				.setUsage(AudioAttributes.USAGE_MEDIA)
++				.setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
++				.build();
++			AudioFocusRequest req = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
++				.setAudioAttributes(attrs)
++				.setOnAudioFocusChangeListener(audioFocusChangeListener, mainHandler)
++				.build();
++			audioFocusRequest = req;
++			result = mAudioManager.requestAudioFocus(req);
++		} else {
++			result = mAudioManager.requestAudioFocus(audioFocusChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
++		}
++		hasAudioFocus = (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
++	}
++
++	private void abandonAudioFocus() {
++		if (!hasAudioFocus || mAudioManager == null) return;
++		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
++			mAudioManager.abandonAudioFocusRequest((AudioFocusRequest) audioFocusRequest);
++		} else {
++			mAudioManager.abandonAudioFocus(audioFocusChangeListener);
++		}
++		hasAudioFocus = false;
++	}
  
  
  	private MediaSessionCallback mMediaSessionCallback = new MediaSessionCallback(this);
-@@ -112,10 +122,11 @@ public class CapacitorMusicControls extends Plugin {
+@@ -112,10 +214,12 @@ public class CapacitorMusicControls extends Plugin {
  				this.hasPrev = infos.hasPrev;
  				this.hasNext = infos.hasNext;
  
@@ -43,6 +142,7 @@ index 144c4a7..9a6f65d 100644
 -					setMediaPlaybackState(PlaybackStateCompat.STATE_PLAYING);
 -				else
 +				if(infos.isPlaying) {
++						requestAudioFocus();
 +						setMediaPlaybackState(PlaybackStateCompat.STATE_PLAYING);
 +				} else {
  					setMediaPlaybackState(PlaybackStateCompat.STATE_PAUSED);
@@ -50,7 +150,7 @@ index 144c4a7..9a6f65d 100644
  
  				call.resolve();
  
-@@ -238,9 +249,9 @@ public class CapacitorMusicControls extends Plugin {
+@@ -238,9 +342,9 @@ public class CapacitorMusicControls extends Plugin {
  		};
  
  
@@ -61,15 +161,16 @@ index 144c4a7..9a6f65d 100644
  			Intent headsetIntent = new Intent("music-controls-media-button");
  			this.mediaButtonPendingIntent = PendingIntent.getBroadcast(
  				context, 0, headsetIntent, 
-@@ -266,6 +277,7 @@ public class CapacitorMusicControls extends Plugin {
+@@ -266,6 +370,8 @@ public class CapacitorMusicControls extends Plugin {
  		final Activity activity = getActivity();
  		final Context context = activity.getApplicationContext();
  
 +		cancelSyntheticNext();
++		abandonAudioFocus();
  		this.destroyPlayerNotification();
  		this.stopMessageReceiver(context);
  		this.unregisterMediaButtonEvent();
-@@ -275,6 +287,55 @@ public class CapacitorMusicControls extends Plugin {
+@@ -275,6 +381,55 @@ public class CapacitorMusicControls extends Plugin {
  		call.resolve();
  	}
  
@@ -125,16 +226,24 @@ index 144c4a7..9a6f65d 100644
  
  	protected void handleOnDestroy() {
  
-@@ -316,6 +377,55 @@ public class CapacitorMusicControls extends Plugin {
+@@ -316,6 +471,78 @@ public class CapacitorMusicControls extends Plugin {
  		}
  	}
  
++	@PluginMethod()
++	public void heartbeat(PluginCall call) {
++		lastHeartbeatMs = System.currentTimeMillis();
++		if (call != null) call.resolve();
++	}
++
 +	@PluginMethod()
 +	public void startTrackTransition(PluginCall call) {
 +		JSObject params = call.getData();
 +		boolean repeatOne = params != null && params.optBoolean("repeatOne", false);
 +		long timeoutMs = params != null ? params.optLong("timeoutMs", 8000L) : 8000L;
-+		Log.i(TAG, "startTrackTransition repeatOne=" + repeatOne + " timeoutMs=" + timeoutMs);
++		long syntheticDelayMs = params != null ? params.optLong("syntheticDelayMs", 12000L) : 12000L;
++		final long transitionStartMs = System.currentTimeMillis();
++		Log.i(TAG, "startTrackTransition repeatOne=" + repeatOne + " timeoutMs=" + timeoutMs + " syntheticDelayMs=" + syntheticDelayMs);
 +
 +		if (mConnection != null && mConnection.service != null) {
 +			mConnection.service.startTransition(timeoutMs);
@@ -143,20 +252,35 @@ index 144c4a7..9a6f65d 100644
 +		}
 +
 +		cancelSyntheticNext();
-+		if (!repeatOne) {
++		if (!repeatOne && syntheticDelayMs > 0) {
 +			syntheticNextRunnable = new Runnable() {
 +				@Override
 +				public void run() {
-+					Log.i(TAG, "Synthetic next safety-net timer fired (5s handover elapsed)");
 +					syntheticNextRunnable = null;
++					if (!MusicControlsNotificationKiller.isTransitioning) {
++						Log.i(TAG, "Synthetic next skipped: transition already completed");
++						return;
++					}
++					if (lastHeartbeatMs > transitionStartMs) {
++						Log.i(TAG, "Synthetic next skipped: web layer heartbeat active");
++						return;
++					}
++					Log.i(TAG, "Synthetic next last-resort timer fired after " + syntheticDelayMs + "ms (web layer unresponsive)");
 +					JSObject ret = new JSObject();
-+					ret.put("message", "music-controls-next");
++					ret.put("message", "music-controls-synthetic-next");
 +					controlsNotification(ret);
 +				}
 +			};
-+			mainHandler.postDelayed(syntheticNextRunnable, 5000L);
++			mainHandler.postDelayed(syntheticNextRunnable, syntheticDelayMs);
 +		}
 +		call.resolve();
++	}
++
++	@PluginMethod()
++	public void cancelSyntheticNextCall(PluginCall call) {
++		Log.i(TAG, "cancelSyntheticNextCall: next track started loading");
++		cancelSyntheticNext();
++		if (call != null) call.resolve();
 +	}
 +
 +	@PluginMethod()
@@ -181,12 +305,13 @@ index 144c4a7..9a6f65d 100644
  	@PluginMethod()
  	public void updateIsPlaying(PluginCall call) {
  		JSObject params = call.getData();
-@@ -329,10 +439,13 @@ public class CapacitorMusicControls extends Plugin {
+@@ -329,10 +556,14 @@ public class CapacitorMusicControls extends Plugin {
  			final boolean isPlaying = params.getBoolean("isPlaying");
  			this.notification.updateIsPlaying(isPlaying);
  
 -			if(isPlaying)
 +			if(isPlaying) {
++				requestAudioFocus();
 +				cancelSyntheticNext();
 +				if (mConnection != null && mConnection.service != null) mConnection.service.endTransition();
  				setMediaPlaybackState(PlaybackStateCompat.STATE_PLAYING);
@@ -197,7 +322,7 @@ index 144c4a7..9a6f65d 100644
  
  			call.resolve();
  		} catch(JSONException e){
-@@ -352,10 +465,11 @@ public class CapacitorMusicControls extends Plugin {
+@@ -352,10 +583,11 @@ public class CapacitorMusicControls extends Plugin {
  			this.elapsedMs = (long) (params.optDouble("elapsed", this.elapsedMs / 1000.0) * 1000);
  			this.notification.updateIsPlaying(isPlaying);
  
@@ -234,7 +359,7 @@ index 84ea69e..f309317 100644
  			}
  
 diff --git a/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/MusicControlsNotificationKiller.java b/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/MusicControlsNotificationKiller.java
-index 9470c31..9ff4d9f 100644
+index 9470c31..4b98bc1 100644
 --- a/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/MusicControlsNotificationKiller.java
 +++ b/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/MusicControlsNotificationKiller.java
 @@ -2,86 +2,256 @@ package com.ingageco.capacitormusiccontrols;
@@ -286,7 +411,7 @@ index 9470c31..9ff4d9f 100644
 +		if (transitionTimeoutRunnable != null) {
 +			transitionHandler.removeCallbacks(transitionTimeoutRunnable);
 +		}
-+		final long safeTimeout = Math.min(Math.max(timeoutMs, 5000L), 15000L);
++		final long safeTimeout = Math.min(Math.max(timeoutMs, 5000L), 25000L);
 +		transitionTimeoutRunnable = new Runnable() {
 +			@Override
 +			public void run() {

@@ -1,6 +1,6 @@
 import React, { useState, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogOut, Trash2, Loader2 } from 'lucide-react';
+import { LogOut, Trash2, Loader2, Copy, Check } from 'lucide-react';
 import BottomSheet from '../common/BottomSheet';
 import { profileApi } from '../../lib/communityApi';
 import { useAuth } from '../../context/AuthContext';
@@ -9,6 +9,7 @@ import { isNativeApp } from '../../lib/platform';
 import VideoSettings from '../player/VideoSettings';
 import BlockedSongs from './BlockedSongs';
 import { sameText } from '../../lib/lastSeen';
+import { formatPlaybackLog, getPlaybackLog } from '../../lib/playbackLog';
 
 const Toggle = ({ label, hint, checked, onChange, disabled }) => {
   const id = useId();
@@ -39,7 +40,30 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
   const [password, setPassword] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [logCopied, setLogCopied] = useState(false);
   const pid = useId();
+
+  const copyPlaybackLog = async () => {
+    try {
+      const text = formatPlaybackLog();
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setLogCopied(true);
+      setTimeout(() => setLogCopied(false), 2500);
+    } catch {
+      setError('Could not copy playback log.');
+    }
+  };
 
   const update = async (patch) => {
     setError('');
@@ -104,6 +128,21 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
             </button>
           </div>
         )}
+        <div className="flex items-center justify-between gap-4 py-3">
+          <div className="min-w-0">
+            <span className="block text-sm font-semibold text-white">Playback log</span>
+            <p className="text-xs text-zinc-400">Copy the last {getPlaybackLog().length} playback events (no personal data or URLs)</p>
+          </div>
+          <button
+            type="button"
+            onClick={copyPlaybackLog}
+            data-testid="copy-playback-log"
+            className="press px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex-shrink-0 inline-flex items-center gap-1.5"
+          >
+            {logCopied ? <Check className="w-3.5 h-3.5 text-brand-400" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{logCopied ? 'Copied' : 'Copy playback log'}</span>
+          </button>
+        </div>
         <h3 className="pt-4 text-xs uppercase tracking-wider font-bold text-zinc-500">Video</h3>
         <VideoSettings />
         <h3 className="mt-4 text-sm font-semibold text-white">Your favourites</h3>

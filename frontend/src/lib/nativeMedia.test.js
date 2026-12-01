@@ -14,7 +14,8 @@ describe('media notification', () => {
     expect(actionForEvent({ message: 'music-controls-play' })).toEqual({ type: 'play' });
     expect(actionForEvent({ message: 'music-controls-pause' })).toEqual({ type: 'pause' });
     expect(actionForEvent({ message: 'music-controls-headset-unplugged' })).toEqual({ type: 'pause' });
-    expect(actionForEvent({ message: 'music-controls-next' })).toEqual({ type: 'next' });
+    expect(actionForEvent({ message: 'music-controls-next' })).toEqual({ type: 'next', trigger: 'lock-screen-next' });
+    expect(actionForEvent({ message: 'music-controls-synthetic-next' })).toEqual({ type: 'next', trigger: 'native-synthetic-next' });
     expect(actionForEvent({ message: 'music-controls-previous' })).toEqual({ type: 'previous' });
     expect(actionForEvent({ message: 'music-controls-seek-to', position: '42.5' })).toEqual({ type: 'seek', position: 42.5 });
   });

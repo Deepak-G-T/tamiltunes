@@ -28,8 +28,9 @@ import Toast from '../components/common/Toast';
 import { getCoverColor, rgbVar } from '../lib/coverColor';
 import { engineFor, canToggleVideo, getVideoId, planSwitch, planEmbedError, hasAudioStream } from '../lib/playbackLogic';
 import { getToken } from '../lib/tokenStore';
-import { resolveDuration, pauseKind, stallShouldFinish, errorAction, PAUSE_FINISH_MS, STALL_FINISH_MS, TRANSITION_WATCHDOG_MS, DEBOUNCE_PAUSE_MS } from '../lib/playbackEnd';
+import { resolveDuration, pauseKind, stallShouldFinish, errorAction, verifyResolvedTrack, PAUSE_FINISH_MS, STALL_FINISH_MS, TRANSITION_WATCHDOG_MS, DEBOUNCE_PAUSE_MS, ERROR_RETRY_BACKOFF_MS } from '../lib/playbackEnd';
 import { getOnlineStatus, subscribeOnlineStatus } from '../lib/networkStatus';
+import { logPlaybackEvent } from '../lib/playbackLog';
 
 const AudioContext = createContext();
 const QUEUE_ACTIONS = ['jumpToUid', 'removeUids', 'moveUidsToQueue', 'reorderByUid', 'clearQueue', 'refreshRecommendations', 'removeCurrentSong', 'playFromHistoryAt', 'saveQueueAsPlaylist', 'toggleStopAfter', 'startSleepTimer', 'cancelSleepTimer', 'setAutoplay', 'continueWithRadio', 'startRadio', 'addToQueue', 'playNext', 'blockSong', 'retryMore'];
@@ -89,9 +90,27 @@ export const AudioProvider = ({ children }) => {
   const stallStartRef = useRef(0);
   const finishSongRef = useRef(() => {});
   const goNextRef = useRef(() => {});
+  const loadingRequestIdRef = useRef(-1);
+  const prefetchedUrlsRef = useRef(new Map()); // itemId -> verified streamUrl
   const activeCandidatesRef = useRef([]);
   const candidateIndexRef = useRef(0);
   const currentSongRef = useRef(null);
+
+  const logEvent = useCallback((event, extra = {}) => {
+    const audio = audioRef.current;
+    const song = currentSongRef.current;
+    const q = qsRef.current;
+    const idx = q?.history?.length ?? null;
+    logPlaybackEvent({
+      event,
+      songId: extra.songId ?? song?.id ?? null,
+      queueIndex: extra.queueIndex ?? idx,
+      requestId: extra.requestId ?? playRequestIdRef.current,
+      currentTime: extra.currentTime ?? audio?.currentTime,
+      duration: extra.duration ?? audio?.duration,
+      ...extra,
+    });
+  }, []);
 
   // Video/Audio mode (only meaningful for songs that have both an audio stream and a videoId)
   const [playbackMode, setPlaybackModeState] = useState('audio'); // 'audio' | 'video'
@@ -422,7 +441,7 @@ export const AudioProvider = ({ children }) => {
   };
 
   // Attempt to refresh expired stream URL by song ID (GET /api/music/song/:id?fresh=1)
-  const handleExpiredStream = async (song) => {
+  const handleExpiredStream = async (song, { resumeAt = 0 } = {}) => {
     if (!getOnlineStatus()) {
       setIsBuffering(false);
       setIsPlaying(false);
@@ -431,13 +450,15 @@ export const AudioProvider = ({ children }) => {
       endTransition();
       setPlaybackError("You're offline. Playback paused.");
       showToast("You're offline. Playback paused.");
+      logEvent('pause_offline', { trigger: 'offline', songId: song?.id });
       return;
     }
     if (!song || song._hasRetriedFreshFetch) {
       setPlaybackError('Stream unavailable or expired. Skipping to next track...');
       showToast(song?.title ? `Couldn't play "${song.title}", skipped.` : "Couldn't play that song, skipped.");
+      logEvent('skip', { trigger: 'error-skip', songId: song?.id, detail: 'expired_retry_exhausted' });
       setTimeout(() => {
-        nextTrack();
+        nextTrack('error-skip');
       }, 1500);
       return;
     }
@@ -447,8 +468,10 @@ export const AudioProvider = ({ children }) => {
       // Refetch strictly by song ID from /api/music/song/:id with fresh=1 to bypass cache
       const { data } = await api.get(`/music/song/${encodeURIComponent(song.id)}?fresh=1`);
       const refreshedSong = data.data || data;
-
-      if (refreshedSong && refreshedSong.streamUrl && refreshedSong.streamUrl !== song.streamUrl) {
+      const check = verifyResolvedTrack(song, refreshedSong);
+      if (!check.ok) {
+        logEvent('url_refresh_rejected', { trigger: 'verify-failed', songId: song.id, detail: check.reason });
+      } else if (refreshedSong.streamUrl !== song.streamUrl || resumeAt > 0) {
         const audio = audioRef.current;
         song.streamUrl = refreshedSong.streamUrl;
         const candidates = buildCandidateUrls(refreshedSong);
@@ -456,8 +479,10 @@ export const AudioProvider = ({ children }) => {
         candidateIndexRef.current = 0;
 
         const resolvedUrl = new URL(candidates[0], window.location.origin).href;
+        logEvent('url_refresh', { trigger: 'expired-url', songId: song.id, url: resolvedUrl });
         audio.src = resolvedUrl;
         audio.load();
+        if (resumeAt > 0) seekAudioWhenReady(resumeAt);
         setIsBuffering(true);
         await safeAudioPlay(audio, playRequestIdRef.current);
         return;
@@ -468,8 +493,9 @@ export const AudioProvider = ({ children }) => {
 
     setPlaybackError('Stream expired. Skipping to next track...');
     showToast(song?.title ? `Couldn't play "${song.title}", skipped.` : "Couldn't play that song, skipped.");
+    logEvent('skip', { trigger: 'error-skip', songId: song?.id, detail: 'url_refresh_failed' });
     setTimeout(() => {
-      nextTrack();
+      nextTrack('error-skip');
     }, 1500);
   };
 
@@ -496,6 +522,7 @@ export const AudioProvider = ({ children }) => {
     finishedRequestRef.current = rid;
     isTransitioningRef.current = true;
     clearEndTimers({ keepTransition: true });
+    logEvent(reason === 'ended' ? 'ended' : 'near_end_finish', { trigger: reason, requestId: rid });
     if (reason !== 'ended') console.info(`Song finished early (${reason}); going on to the next one.`);
     beginTransition();
     window.dispatchEvent(new CustomEvent('tamiltunes:track-transition-start', { detail: { repeatOne: qsRef.current?.repeat === 'one' } }));
@@ -529,10 +556,19 @@ export const AudioProvider = ({ children }) => {
       if (isYouTubeSong(currentSongRef.current)) return;
       setDuration(resolveDuration({ audioDuration: audio.duration, catalogDuration: currentSongRef.current?.duration }));
     };
+    const onLoadStart = () => {
+      if (!isYouTubeSong(currentSongRef.current)) {
+        loadingRequestIdRef.current = playRequestIdRef.current;
+        window.dispatchEvent(new CustomEvent('tamiltunes:track-loading'));
+        logEvent('track_loading', { trigger: 'loadstart', url: audio.currentSrc || audio.src });
+      }
+    };
+
     const onLoadedMetadata = () => {
       if (!isYouTubeSong(currentSongRef.current)) {
         syncDuration();
         setIsBuffering(false);
+        window.dispatchEvent(new CustomEvent('tamiltunes:track-loading'));
       }
     };
 
@@ -583,6 +619,7 @@ export const AudioProvider = ({ children }) => {
         setIsPlaying(true);
         setIsBuffering(false);
         setPlaybackError(null);
+        logEvent('playing', { trigger: 'playing', url: audio.currentSrc || audio.src });
         window.dispatchEvent(new CustomEvent('tamiltunes:track-transition-end'));
       }
     };
@@ -609,7 +646,9 @@ export const AudioProvider = ({ children }) => {
           if (rid === playRequestIdRef.current && audio.paused && !audio.ended && !userPausedRef.current) finishSongRef.current('paused-near-end');
         }, PAUSE_FINISH_MS);
       } else {
+        logEvent('audio_focus_loss', { trigger: 'audio-focus-loss' });
         setIsPlaying(false);
+        window.dispatchEvent(new CustomEvent('tamiltunes:audio-focus-loss'));
       }
     };
 
@@ -637,26 +676,19 @@ export const AudioProvider = ({ children }) => {
         return;
       }
 
-      if (action === 'finish') { // the stream broke within the last 20 seconds: the song is finished
+      if (action === 'finish') { // the stream broke within NEAR_END_SECONDS: the song is finished
         setIsBuffering(false);
         finishSongRef.current('error-near-end');
         return;
       }
-      if (action === 'retry') { // broke in the middle: load the same stream again and carry on from the same second, once
+      if (action === 'retry') { // broke in the middle: wait backoff, then reload same stream at same second
+        const rid = playRequestIdRef.current;
+        const attempt = midSongErrorsRef.current;
+        const delayMs = ERROR_RETRY_BACKOFF_MS[attempt] ?? 1000;
         midSongErrorsRef.current += 1;
-        try {
-          const src = audio.currentSrc || audio.src;
-          audio.src = src;
-          audio.load();
-          seekAudioWhenReady(t);
-          setIsBuffering(true);
-          await safeAudioPlay(audio, playRequestIdRef.current);
-          return;
-        } catch (err) {
-          console.warn('Retrying the stream failed:', err.message);
-        }
-      }
-      if (action === 'retry' || action === 'skip') { // broke in the middle again: give up on this song
+        logEvent('retry', { trigger: 'retry', detail: `attempt_${attempt + 1}_wait_${delayMs}ms`, url: audio.currentSrc || audio.src });
+        await new Promise((r) => setTimeout(r, delayMs));
+        if (rid !== playRequestIdRef.current) return;
         if (!getOnlineStatus()) {
           setIsBuffering(false);
           setIsPlaying(false);
@@ -665,14 +697,44 @@ export const AudioProvider = ({ children }) => {
           endTransition();
           setPlaybackError("You're offline. Playback paused.");
           showToast("You're offline. Playback paused.");
+          logEvent('pause_offline', { trigger: 'offline' });
+          return;
+        }
+        try {
+          const src = audio.currentSrc || audio.src;
+          audio.src = src;
+          audio.load();
+          seekAudioWhenReady(t);
+          setIsBuffering(true);
+          await safeAudioPlay(audio, rid);
+          return;
+        } catch (err) {
+          console.warn('Retrying the stream failed:', err.message);
+        }
+      }
+      if (action === 'retry' || action === 'skip') { // retries exhausted: try refreshing stream URL once before skipping
+        if (!getOnlineStatus()) {
+          setIsBuffering(false);
+          setIsPlaying(false);
+          audio.pause();
+          clearEndTimers();
+          endTransition();
+          setPlaybackError("You're offline. Playback paused.");
+          showToast("You're offline. Playback paused.");
+          logEvent('pause_offline', { trigger: 'offline' });
+          return;
+        }
+        if (song && !song._hasRetriedFreshFetch) {
+          await handleExpiredStream(song, { resumeAt: t });
           return;
         }
         setIsBuffering(false);
         setIsPlaying(false);
         showToast(song?.title ? `Couldn't play "${song.title}", skipped.` : "Couldn't play that song, skipped.");
+        logEvent('skip', { trigger: 'error-skip', detail: 'mid_song_error_skip' });
         clearEndTimers();
         endTransition();
-        goNextRef.current('skip');
+        nextTrack('error-skip');
         return;
       }
 
@@ -705,6 +767,7 @@ export const AudioProvider = ({ children }) => {
       }
     };
 
+    audio.addEventListener('loadstart', onLoadStart);
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('durationchange', syncDuration);
@@ -717,6 +780,7 @@ export const AudioProvider = ({ children }) => {
     audio.addEventListener('ended', onEnded);
 
     return () => {
+      audio.removeEventListener('loadstart', onLoadStart);
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('durationchange', syncDuration);
@@ -752,6 +816,7 @@ export const AudioProvider = ({ children }) => {
     setCurrentSong(song);
     currentSongRef.current = song;
     setCurrentTime(0);
+    logEvent('track_start', { songId: song.id, requestId, trigger: 'startPlayback' });
 
     const isYT = isYouTubeSong(song);
 
@@ -779,7 +844,9 @@ export const AudioProvider = ({ children }) => {
       setDuration(0); // the real length arrives with loadedmetadata; never show (or send to the notification) the previous song's length
 
       const audio = audioRef.current;
-      const candidates = buildCandidateUrls(song);
+      const prefetchedUrl = qsRef.current?.current?.uid ? prefetchedUrlsRef.current.get(qsRef.current.current.uid) : null;
+      const effectiveSong = prefetchedUrl && !song.streamUrl ? { ...song, streamUrl: prefetchedUrl } : song;
+      const candidates = buildCandidateUrls(effectiveSong);
       activeCandidatesRef.current = candidates;
       candidateIndexRef.current = 0;
 
@@ -1064,6 +1131,7 @@ export const AudioProvider = ({ children }) => {
     userPausedRef.current = true; // the person (or the notification / headset) paused: never mistaken for "the song ended"
     isTransitioningRef.current = false;
     clearEndTimers();
+    logEvent('pause', { trigger: 'user-pause' });
     window.dispatchEvent(new CustomEvent('tamiltunes:track-transition-end'));
     if (isYouTubeSong(currentSong)) {
       ytPlayerRef.current?.pause();
@@ -1260,7 +1328,21 @@ export const AudioProvider = ({ children }) => {
 
   goNextRef.current = goNext;
 
-  const nextTrack = () => goNext('skip');
+  const nextTrack = (trigger = 'skip') => {
+    const rid = playRequestIdRef.current;
+    if (trigger === 'native-synthetic-next' && loadingRequestIdRef.current === rid) {
+      logEvent('synthetic_next_ignored', { trigger, requestId: rid, detail: 'track_already_loading' });
+      return undefined;
+    }
+    if (finishedRequestRef.current === rid && isTransitioningRef.current) {
+      logEvent('double_advance_prevented', { trigger, requestId: rid });
+      return undefined;
+    }
+    finishedRequestRef.current = rid;
+    isTransitioningRef.current = true;
+    logEvent('next_track', { trigger, requestId: rid });
+    return goNext(trigger);
+  };
 
   const previousTrack = () => {
     const r = previous(qsRef.current, { currentTime, restartThreshold: 3 });
@@ -1436,38 +1518,52 @@ export const AudioProvider = ({ children }) => {
     return () => clearTimeout(t);
   }, [qs.refill.retryAt, qs.mode, qs.autoplay, qs.current]);
 
-  // ---- preload the next track so the switch has no gap (only the next one, only for audio songs) ----
+  // ---- preload the next track so the switch has no gap (keyed by queue uid so reorder/shuffle/remove never attaches to wrong item) ----
   const preloadRef = useRef(null);
+  const nextUpUid = qs.upcoming[0]?.uid;
   const nextUpId = qs.upcoming[0]?.song?.id;
   useEffect(() => {
-    const next = qs.upcoming[0]?.song;
-    if (!next || !currentSong || engineFor(next, 'audio', unavailableVideosRef.current) === 'youtube') return undefined;
+    const entry = qs.upcoming[0];
+    const next = entry?.song;
+    if (!entry?.uid || !next || !currentSong || engineFor(next, 'audio', unavailableVideosRef.current) === 'youtube') return undefined;
     let cancelled = false;
+    const targetUid = entry.uid;
+    const targetSongId = next.id;
     const t = setTimeout(async () => {
       try {
-        let url = buildCandidateUrls(next)[0];
-        // If streamUrl is not a full URL or needs fresh resolution, pre-resolve ahead of time
+        let url = prefetchedUrlsRef.current.get(targetUid) || buildCandidateUrls(next)[0];
+        // If streamUrl is not a full URL, pre-resolve and verify against expected song
         if (!url || !url.startsWith('http')) {
           try {
-            const res = await api.get(`/music/song/${next.id}?fresh=1`);
-            if (!cancelled && res.data?.success && res.data?.song?.streamUrl) {
-              next.streamUrl = res.data.song.streamUrl;
-              url = buildCandidateUrls(next)[0];
+            const res = await api.get(`/music/song/${encodeURIComponent(targetSongId)}?fresh=1`);
+            const resolved = res.data?.data || res.data?.song || res.data;
+            const stillSameSlot = qsRef.current.upcoming[0]?.uid === targetUid && qsRef.current.upcoming[0]?.song?.id === targetSongId;
+            if (!cancelled && stillSameSlot && resolved?.streamUrl) {
+              const check = verifyResolvedTrack(next, resolved);
+              if (check.ok) {
+                url = buildCandidateUrls(resolved)[0];
+                prefetchedUrlsRef.current.set(targetUid, resolved.streamUrl);
+                logEvent('prefetch_ok', { songId: targetSongId, trigger: 'prefetch', url: resolved.streamUrl });
+              } else {
+                logEvent('prefetch_reject', { songId: targetSongId, trigger: 'prefetch', detail: check.reason });
+                return;
+              }
             }
           } catch { /* best effort */ }
         }
-        if (url && !cancelled) {
+        const stillSameSlot = qsRef.current.upcoming[0]?.uid === targetUid && qsRef.current.upcoming[0]?.song?.id === targetSongId;
+        if (url && !cancelled && stillSameSlot) {
           const resolvedUrl = new URL(url, window.location.origin).href;
-          // Warm TCP/TLS handshake and first chunk in browser socket pool / HTTP cache
+          prefetchedUrlsRef.current.set(targetUid, resolvedUrl);
           fetch(resolvedUrl, { headers: { Range: 'bytes=0-65535' } }).catch(() => {});
           const el = preloadRef.current ?? (preloadRef.current = new Audio());
           el.preload = 'auto';
           el.src = resolvedUrl;
         }
       } catch { /* preloading is best effort */ }
-    }, 2000); // 2s after the current song has settled
+    }, 2000);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [nextUpId, currentSong?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [nextUpUid, nextUpId, currentSong?.id, logEvent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // In video mode, fetch the next song's thumbnail ahead of time (the embed API cannot preload a second video without replacing the
   // current one, so the video itself starts when the song does)
@@ -1492,7 +1588,7 @@ export const AudioProvider = ({ children }) => {
       pause: () => mediaCtl.current.pause(),
       stop: () => mediaCtl.current.pause(),
       previoustrack: () => mediaCtl.current.previousTrack(),
-      nexttrack: () => mediaCtl.current.nextTrack(),
+      nexttrack: () => mediaCtl.current.nextTrack('lock-screen-next'),
       seekto: (d) => { if (d?.seekTime !== undefined) mediaCtl.current.seek(d.seekTime); },
       seekbackward: (d) => mediaCtl.current.seek(Math.max(0, mediaCtl.current.currentTime - (d?.seekOffset || 10))),
       seekforward: (d) => mediaCtl.current.seek(Math.min(mediaCtl.current.duration || Infinity, mediaCtl.current.currentTime + (d?.seekOffset || 10))),
