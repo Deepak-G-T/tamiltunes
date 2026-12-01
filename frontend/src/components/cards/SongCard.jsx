@@ -145,12 +145,12 @@ const SongCard = ({ song, playlist, radio = false, onAddToPlaylist, onToggleFavo
                 {song.otherVersions.map((ver) => {
                   const verPlayable = ver.isPlayable !== false && Boolean(ver.streamUrl);
                   return (
-                    <li key={ver.id}>
+                    <li key={ver.id} className="flex items-center gap-1">
                       <button
                         type="button"
                         disabled={!verPlayable}
                         onClick={() => verPlayable && playSong(ver, queueFor)}
-                        className={`w-full text-left text-[11px] px-2 py-1 rounded transition-colors truncate ${
+                        className={`flex-1 min-w-0 text-left text-[11px] px-2 py-1 rounded transition-colors truncate ${
                           verPlayable
                             ? 'text-zinc-300 hover:bg-white/10 hover:text-white'
                             : 'text-zinc-500 cursor-not-allowed'
@@ -158,6 +158,17 @@ const SongCard = ({ song, playlist, radio = false, onAddToPlaylist, onToggleFavo
                       >
                         {ver.album || ver.title}{!verPlayable ? ' (Not available)' : ''}
                       </button>
+                      {onAddToPlaylist && verPlayable && (
+                        <button
+                          type="button"
+                          onClick={() => onAddToPlaylist(ver)}
+                          title="Add to playlist"
+                          aria-label={`Add ${ver.title} (${ver.album || 'version'}) to playlist`}
+                          className="p-1 rounded text-zinc-400 hover:text-white hover:bg-white/10 flex-shrink-0 transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </li>
                   );
                 })}

@@ -2,8 +2,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import SongCard from './SongCard';
 
+const playSongMock = vi.fn();
+
 vi.mock('../../context/AudioContext', () => ({
-  useAudio: () => ({ currentSong: null, isPlaying: false, playSong: vi.fn(), togglePlay: vi.fn() }),
+  useAudio: () => ({ currentSong: null, isPlaying: false, playSong: playSongMock, togglePlay: vi.fn() }),
 }));
 
 vi.mock('../common/SongActionsSheet', () => ({
@@ -22,6 +24,7 @@ describe('SongCard search states', () => {
   it('shows Other versions toggle when duplicate group has alternates', () => {
     const html = renderToString(
       <SongCard
+        onAddToPlaylist={vi.fn()}
         song={{
           id: 's1',
           title: 'Saroja Saman Nikolo',
