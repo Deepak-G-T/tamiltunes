@@ -1,5 +1,8 @@
 # TamilTunes Release Notes
 
+## 1.0.42
+- Fixed the next song pausing in the background due to audio focus conflict
+
 ## 1.0.41
 - Fixed background playback stopping when moving to the next song
 
