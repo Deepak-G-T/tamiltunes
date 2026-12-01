@@ -1,5 +1,8 @@
 # TamilTunes Release Notes
 
+## 1.0.41
+- Fixed background playback stopping when moving to the next song
+
 ## 1.0.40
 - Improved search to find Tamil songs across Tanglish spellings, Tamil script, and compilation albums
 - Search now shows unavailable songs greyed out, lets you view other versions, and adds a "Can't find a song?" button
