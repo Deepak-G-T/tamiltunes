@@ -11,8 +11,21 @@ import { musicService } from '../music/providerManager.js';
 export const HIGH_CONFIDENCE_THRESHOLD = 0.85;
 export const UNCERTAIN_THRESHOLD = 0.40;
 export const MAX_CANDIDATES = 3;
-export const DEFAULT_CONCURRENCY = 4;
+export const DEFAULT_CONCURRENCY = 2;
 export const DAILY_LOOKUP_LIMIT_PER_USER = 2000;
+
+/** Strips Spotify/CSV parentheticals, "- From ...", "- Language: ...", trailing " - Subtitle", and hashtags. */
+export function cleanImportTitle(title) {
+  return String(title || '')
+    .replace(/\s*-\s*Language:.*$/i, '')
+    .replace(/\s*[(-]\s*From\s+["']?[^)"']+["']?\)?/gi, '')
+    .replace(/\s+\((?:Original\s+(?:Motion\s+Picture\s+)?Soundtrack|Original\s+Background\s+Score|Soundtrack\s+Version)\)\s*$/i, '')
+    .replace(/\s+-\s+.*$/, '')
+    .replace(/#\S+/g, '')
+    .replace(/\.{2,}/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 // In-memory tracker for daily lookups per user
 const userLookups = new Map();
@@ -79,8 +92,9 @@ export function checkArtistOverlap(inputArtist, candidate) {
 export function scoreCandidate(item, candidate) {
   if (!item || !candidate || !candidate.title) return 0;
 
-  // Tanglish phonetic similarity (0..1)
-  let rawScore = titleSimilarity({ title: item.title }, candidate);
+  // Tanglish phonetic similarity (0..1) using cleaned import title
+  const cleanTitle = cleanImportTitle(item.title) || item.title;
+  let rawScore = titleSimilarity({ title: cleanTitle }, candidate);
 
   const hasArtist = Boolean(item.artist && item.artist.trim().length > 0);
   if (hasArtist) {
@@ -131,7 +145,8 @@ function formatCandidate(song, score) {
 /** Matches a single item against the catalogue */
 export async function matchOneSong(item, searchFn = (q) => musicService.search(q, 'songs'), cache = new Map()) {
   const firstArtist = String(item.artist || '').split(/[,;&/|]+/)[0].trim();
-  const query = [item.title, firstArtist].filter(Boolean).join(' ').trim();
+  const cleanTitle = cleanImportTitle(item.title) || String(item.title || '').trim();
+  const query = [cleanTitle, firstArtist].filter(Boolean).join(' ').trim();
   if (!query) {
     return {
       status: 'not_found',
@@ -147,9 +162,23 @@ export async function matchOneSong(item, searchFn = (q) => musicService.search(q
   const performSearch = async () => {
     let raw = await searchFn(query);
     let songs = Array.isArray(raw) ? raw : (raw?.songs || []);
-    if ((!songs || songs.length === 0) && firstArtist && item.title) {
-      const fallbackRaw = await searchFn(item.title);
-      songs = Array.isArray(fallbackRaw) ? fallbackRaw : (fallbackRaw?.songs || []);
+    const seen = new Set(songs.map((s) => s?.id).filter(Boolean));
+    const mergeSongs = (extra) => {
+      for (const s of extra) {
+        if (s && (!s.id || !seen.has(s.id))) {
+          if (s.id) seen.add(s.id);
+          songs.push(s);
+        }
+      }
+    };
+    if (firstArtist && cleanTitle && !songs.some((c) => scoreCandidate(item, c) >= HIGH_CONFIDENCE_THRESHOLD)) {
+      const fallbackRaw = await searchFn(cleanTitle);
+      mergeSongs(Array.isArray(fallbackRaw) ? fallbackRaw : (fallbackRaw?.songs || []));
+    }
+    const cleanAlbum = cleanImportTitle(item.album);
+    if (cleanAlbum && cleanTitle && !songs.some((c) => scoreCandidate(item, c) >= HIGH_CONFIDENCE_THRESHOLD)) {
+      const albumRaw = await searchFn(`${cleanTitle} ${cleanAlbum}`);
+      mergeSongs(Array.isArray(albumRaw) ? albumRaw : (albumRaw?.songs || []));
     }
     const list = songs || [];
     const { canonicalOf } = clusterSongs(list);

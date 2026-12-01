@@ -11,6 +11,7 @@ import {
   scoreCandidate,
   matchOneSong,
   matchBatch,
+  cleanImportTitle,
   mapConcurrent,
   checkAndIncrementLookups,
   _resetLookups,
@@ -140,6 +141,13 @@ const kodanaLow = { id: 'k1', title: 'Kodana Kodi', artist: 'Dr.Y.David Dayanand
 const kodanaHigh = { id: 'k2', title: 'Kodana Kodi', artist: 'Ranina Reddy, Suvi Suresh', album: 'Saroja - Tamil', playCount: 12000000, streamUrl: 'https://s/2.mp4' };
 const kodanaMatched = await matchOneSong({ title: 'Kodana Kodi', artist: '' }, async () => [kodanaLow, kodanaHigh]);
 assert.equal(kodanaMatched.selected?.id, 'k2', 'Equal 0.70 scores must tie-break by playCount (Saroja beats Nanriyaal Paaduven)');
+assert.equal(cleanImportTitle('Nattu Sarakku - Language: Tamil; Film: Pudukkottaielerunthusaravanan'), 'Nattu Sarakku');
+assert.equal(cleanImportTitle('Idhazhin Oram - The Innocence of Love'), 'Idhazhin Oram');
+const nattuMatched = await matchOneSong(
+  { title: 'Nattu Sarakku - Language: Tamil; Film: Pudukkottaielerunthusaravanan', artist: 'Dhanush', album: 'Pudhukottaiyilirundhu Saravanan' },
+  async (q) => (q.includes('Language:') ? [] : [{ id: 'n1', title: 'Nattu Sarakku', artist: 'Dhanush, Yuvan Shankar Raja', album: 'Pudhukottaiyilirundhu Saravanan', streamUrl: 'https://s/n1.mp4' }]),
+);
+assert.equal(nattuMatched.status, 'matched');
 console.log('✓ scoreCandidate: title-only match capped at 0.70 (never accepted silently) and tie-breaks by playCount');
 
 // 8. Matcher with Upstream Error Handling

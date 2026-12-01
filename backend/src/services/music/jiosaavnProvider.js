@@ -54,6 +54,23 @@ export class JioSaavnProvider extends MusicProvider {
     this.cacheTimeoutMs = 15 * 60 * 1000; // 15 mins cache
     this.searchCache = new Map();
     this.searchCacheTimeoutMs = 3 * 60 * 1000; // 3 mins search cache
+    this._inFlight = 0;
+    this._maxConcurrent = 8;
+    this._queue = [];
+  }
+
+  async _withLimit(fn) {
+    if (this._inFlight >= this._maxConcurrent) {
+      await new Promise((resolve) => this._queue.push(resolve));
+    }
+    this._inFlight += 1;
+    try {
+      return await fn();
+    } finally {
+      this._inFlight -= 1;
+      const next = this._queue.shift();
+      if (next) next();
+    }
   }
 
   _formatSong(raw) {
@@ -145,20 +162,31 @@ export class JioSaavnProvider extends MusicProvider {
     }
 
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 20000);
+      const doFetch = async (attempt = 0) => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 20000);
+        const res = await this._withLimit(() =>
+          fetch(url, {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+              Accept: 'application/json',
+              'X-Forwarded-For': '103.208.71.1',
+              'Client-IP': '103.208.71.1'
+            },
+            signal: controller.signal
+          })
+        );
+        clearTimeout(timeoutId);
 
-      const res = await fetch(url, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          Accept: 'application/json',
-          'X-Forwarded-For': '103.208.71.1',
-          'Client-IP': '103.208.71.1'
-        },
-        signal: controller.signal
-      });
+        if ((res.status === 403 || res.status === 429 || res.status >= 500) && attempt < 2) {
+          const delay = (350 + Math.random() * 400) * (attempt + 1);
+          await new Promise((r) => setTimeout(r, delay));
+          return doFetch(attempt + 1);
+        }
+        return res;
+      };
 
-      clearTimeout(timeoutId);
+      const res = await doFetch();
 
       if (!res.ok) {
         console.warn(`JioSaavn direct provider HTTP error: ${res.status}`);
