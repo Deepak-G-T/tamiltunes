@@ -148,6 +148,11 @@ const nattuMatched = await matchOneSong(
   async (q) => (q.includes('Language:') ? [] : [{ id: 'n1', title: 'Nattu Sarakku', artist: 'Dhanush, Yuvan Shankar Raja', album: 'Pudhukottaiyilirundhu Saravanan', streamUrl: 'https://s/n1.mp4' }]),
 );
 assert.equal(nattuMatched.status, 'matched');
+const wrongTitleSameArtist = scoreCandidate(
+  { title: 'Sarakku Vechirukken', artist: 'Shankar Mahadevan', album: 'Shajahaan' },
+  { id: 'w1', title: 'Saroja Saman Nikolo', artist: 'Shankar Mahadevan', album: 'Chennai-600028' },
+);
+assert.ok(wrongTitleSameArtist < 0.40, `Different song with same artist must be rejected (<0.40), got ${wrongTitleSameArtist}`);
 console.log('✓ scoreCandidate: title-only match capped at 0.70 (never accepted silently) and tie-breaks by playCount');
 
 // 8. Matcher with Upstream Error Handling

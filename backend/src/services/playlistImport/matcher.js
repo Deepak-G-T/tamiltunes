@@ -94,7 +94,12 @@ export function scoreCandidate(item, candidate) {
 
   // Tanglish phonetic similarity (0..1) using cleaned import title
   const cleanTitle = cleanImportTitle(item.title) || item.title;
-  let rawScore = titleSimilarity({ title: cleanTitle }, candidate);
+  const baseTitleSim = titleSimilarity({ title: cleanTitle }, candidate);
+  if (baseTitleSim < 0.55) {
+    // Reject completely different song titles even if artist/album overlaps
+    return Math.round(Math.min(0.35, baseTitleSim) * 100) / 100;
+  }
+  let rawScore = baseTitleSim;
 
   const hasArtist = Boolean(item.artist && item.artist.trim().length > 0);
   if (hasArtist) {

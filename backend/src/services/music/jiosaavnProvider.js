@@ -55,7 +55,7 @@ export class JioSaavnProvider extends MusicProvider {
     this.searchCache = new Map();
     this.searchCacheTimeoutMs = 3 * 60 * 1000; // 3 mins search cache
     this._inFlight = 0;
-    this._maxConcurrent = 8;
+    this._maxConcurrent = 4;
     this._queue = [];
   }
 
@@ -178,8 +178,8 @@ export class JioSaavnProvider extends MusicProvider {
         );
         clearTimeout(timeoutId);
 
-        if ((res.status === 403 || res.status === 429 || res.status >= 500) && attempt < 2) {
-          const delay = (350 + Math.random() * 400) * (attempt + 1);
+        if ((res.status === 403 || res.status === 429 || res.status >= 500) && attempt < 3) {
+          const delay = (450 + Math.random() * 450) * (attempt + 1);
           await new Promise((r) => setTimeout(r, delay));
           return doFetch(attempt + 1);
         }
