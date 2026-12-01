@@ -110,12 +110,11 @@ const NativeMediaControls = () => {
     }
   };
 
-  // The notification for the current song. For a new song it waits (up to 3 s) for the real length, so it is made once with the right length and
-  // not first with the previous song's; it is made again if the length changes (a stream shorter or longer than its header said).
+  // The notification for the current song: show the new title/artist immediately (even before duration arrives)
+  // and update again once loadedmetadata provides the real length.
   useEffect(() => {
     if (!native) return undefined;
     let cancelled = false;
-    let timer = null;
     const run = async () => {
       try {
         await ensure();
@@ -137,10 +136,18 @@ const NativeMediaControls = () => {
         }
       }
     };
-    if (show && !(durationSec > 0)) timer = setTimeout(run, NOTIFICATION_WAIT_MS);
-    else run();
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [native, show, song?.id, durationSec, ensure]);
+    run();
+    return () => { cancelled = true; };
+  }, [native, show, song?.id, song?.title, song?.artist, durationSec, ensure]);
+
+  // JS heartbeat while active/buffering so native synthetic-next only fires if the web layer is truly unresponsive
+  useEffect(() => {
+    if (!native || (!audio.isPlaying && !audio.isBuffering)) return undefined;
+    const beat = () => { plugin.current?.heartbeat?.().catch(() => {}); };
+    beat();
+    const id = setInterval(beat, 2000);
+    return () => clearInterval(id);
+  }, [native, audio.isPlaying, audio.isBuffering]);
 
   // Play / pause state, and a position refresh every 10 s (the system moves the bar on by itself in between).
   // Debounce rule: pauses from track transitions or stream handovers are held for 8 s so the foreground service and
@@ -203,6 +210,7 @@ const NativeMediaControls = () => {
     };
     const onLoading = async () => {
       await ensure();
+      plugin.current?.heartbeat?.().catch(() => {});
       plugin.current?.cancelSyntheticNextCall?.().catch(() => {});
     };
     const onEnd = async () => {
