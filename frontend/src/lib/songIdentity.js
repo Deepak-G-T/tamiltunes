@@ -218,7 +218,7 @@ export function sameVariant(a, b) {
 
 // ---------------------------------------------------------------- versions: which copy to show
 
-const COMPILATION_RE = /\b(?:romantic hits|konjam paatu|pov|best of|jukebox|mashup|top\s*\d+|hits|playlist|collection|greatest|chartbusters?|non[- ]?stop|radio mix|wedding(?:\s+songs)?|tamil\s+songs|love\s+songs|sad\s+songs|party\s+songs|dance\s+songs|special|vol\.?\s*\d+)\b/;
+const COMPILATION_RE = /\b(?:romantic hits|konjam paatu|pov|best of|jukebox|mashup|top\s*\d+|hits|playlist|collection|greatest|chartbusters?|non[- ]?stop|radio mix|wedding(?:\s+songs)?|tamil\s+songs|love\s+songs|sad\s+songs|party\s+songs|dance\s+songs|special|vol\.?(?:\s*\d+)?)\b/;
 /** Compilation or playlist-style albums ("Romantic Hits", "Best of ...", "Jukebox") are the low-priority copy of a song. */
 export const isCompilation = (song) => COMPILATION_RE.test(base(song?.album ?? song?.movie ?? ''));
 

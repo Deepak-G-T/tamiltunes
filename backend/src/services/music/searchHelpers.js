@@ -141,6 +141,7 @@ export function groupSearchResults(songs, query) {
       duration: v.duration,
       image: v.image,
       year: v.year,
+      playCount: Number(v.playCount) || 0,
       streamUrl: v.streamUrl,
       isPlayable: v.isPlayable !== false && Boolean(v.streamUrl),
       canonicalId: g.canonicalId,
