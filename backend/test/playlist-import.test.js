@@ -136,7 +136,11 @@ console.log('✓ scoreCandidate: Tanglish title + multi-artist + album match; or
 const itemTitleOnly = { title: 'Naa Ready', artist: '' };
 const scoreTitleOnly = scoreCandidate(itemTitleOnly, candLeoOriginal);
 assert.ok(scoreTitleOnly <= 0.70, `Title-only score must be capped at 0.70, got ${scoreTitleOnly}`);
-console.log('✓ scoreCandidate: title-only match capped at 0.70 (never accepted silently)');
+const kodanaLow = { id: 'k1', title: 'Kodana Kodi', artist: 'Dr.Y.David Dayanandan', album: 'Nanriyaal Paaduven', playCount: 500, streamUrl: 'https://s/1.mp4' };
+const kodanaHigh = { id: 'k2', title: 'Kodana Kodi', artist: 'Ranina Reddy, Suvi Suresh', album: 'Saroja - Tamil', playCount: 12000000, streamUrl: 'https://s/2.mp4' };
+const kodanaMatched = await matchOneSong({ title: 'Kodana Kodi', artist: '' }, async () => [kodanaLow, kodanaHigh]);
+assert.equal(kodanaMatched.selected?.id, 'k2', 'Equal 0.70 scores must tie-break by playCount (Saroja beats Nanriyaal Paaduven)');
+console.log('✓ scoreCandidate: title-only match capped at 0.70 (never accepted silently) and tie-breaks by playCount');
 
 // 8. Matcher with Upstream Error Handling
 const failingSearch = async () => {

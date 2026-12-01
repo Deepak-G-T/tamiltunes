@@ -5,7 +5,7 @@
  * and canonical deduplication.
  */
 
-import { titleSimilarity, isCompilation, primaryArtist, clusterSongs } from '../related/identity.js';
+import { titleSimilarity, isCompilation, primaryArtist, clusterSongs, compareVersions } from '../related/identity.js';
 import { musicService } from '../music/providerManager.js';
 
 export const HIGH_CONFIDENCE_THRESHOLD = 0.85;
@@ -186,11 +186,11 @@ export async function matchOneSong(item, searchFn = (q) => musicService.search(q
     };
   }
 
-  // Score each candidate
+  // Score each candidate; tie-break equal scores by original release + playCount (compareVersions)
   const scored = foundSongs
     .map((c) => ({ candidate: c, score: scoreCandidate(item, c) }))
     .filter((x) => x.score >= UNCERTAIN_THRESHOLD)
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => (b.score - a.score) || compareVersions(a.candidate, b.candidate));
 
   if (scored.length === 0) {
     return {
