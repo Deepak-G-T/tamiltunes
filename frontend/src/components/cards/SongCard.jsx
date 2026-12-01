@@ -1,10 +1,42 @@
-import React from 'react';
-import { Play, Pause, Heart, Plus, MoreHorizontal, Video } from 'lucide-react';
+import React, { useState } from 'react';
+import { Play, Pause, Heart, Plus, MoreHorizontal, Video, ChevronDown, ChevronUp } from 'lucide-react';
 import { useAudio } from '../../context/AudioContext';
 import Equalizer from '../common/Equalizer';
 import { useSongActions } from '../common/SongActionsSheet';
 import { useLongPress } from '../../hooks/useLongPress';
 import { haptic } from '../../lib/haptics';
+import { isCompilation } from '../../lib/songIdentity';
+
+const OTHER_VERSIONS_LIMIT = 5;
+
+/** Orders otherVersions (original/album releases first, then by playCount desc) and puts generic compilations + >5 overflow behind "Show more". */
+export function partitionOtherVersions(otherVersions = [], limit = OTHER_VERSIONS_LIMIT) {
+  if (!Array.isArray(otherVersions) || otherVersions.length === 0) {
+    return { visible: [], hidden: [], all: [] };
+  }
+  const sorted = [...otherVersions].sort((a, b) => {
+    const ca = isCompilation(a) ? 1 : 0;
+    const cb = isCompilation(b) ? 1 : 0;
+    if (ca !== cb) return ca - cb;
+    const pa = Number(a.playCount) || 0;
+    const pb = Number(b.playCount) || 0;
+    if (pa !== pb) return pb - pa;
+    const playA = a.isPlayable !== false && Boolean(a.streamUrl) ? 1 : 0;
+    const playB = b.isPlayable !== false && Boolean(b.streamUrl) ? 1 : 0;
+    return playB - playA;
+  });
+
+  const nonCompilations = sorted.filter((v) => !isCompilation(v));
+  const compilations = sorted.filter((v) => isCompilation(v));
+  const visible = nonCompilations.length > 0
+    ? nonCompilations.slice(0, limit)
+    : sorted.slice(0, limit);
+  const hidden = nonCompilations.length > 0
+    ? [...nonCompilations.slice(limit), ...compilations]
+    : sorted.slice(limit);
+
+  return { visible, hidden, all: sorted };
+}
 
 const MUSIC_COVER_FALLBACK = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23143d24'/%3E%3Cstop offset='50%25' stop-color='%230f2a1a'/%3E%3Cstop offset='100%25' stop-color='%23071a10'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='300' height='300' rx='16' fill='url(%23bg)'/%3E%3Ccircle cx='150' cy='150' r='60' fill='%231db954' opacity='0.2'/%3E%3Cpath d='M135 180V120l50-14v54m-50 0a16 16 0 11-32 0 16 16 0 0132 0zm50-14a16 16 0 11-32 0 16 16 0 0132 0z' stroke='%236ee9a0' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
 
@@ -12,12 +44,21 @@ const MUSIC_COVER_FALLBACK = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='htt
 const SongCard = ({ song, playlist, radio = false, onAddToPlaylist, onToggleFavorite, isFavorite }) => {
   const actions = useSongActions();
   const queueFor = radio ? null : playlist;
-  const { handlers, guardClick } = useLongPress(() => { haptic(15); actions.open(song, { onAddToPlaylist }); });
+  const playable = song.isPlayable !== false && Boolean(song.streamUrl || song.source === 'youtube' || song.videoId);
+  const [showVersions, setShowVersions] = useState(false);
+  const [showAllVersions, setShowAllVersions] = useState(false);
+  const { visible: visibleVersions, hidden: hiddenVersions, all: allVersions } = partitionOtherVersions(song.otherVersions);
+  const { handlers, guardClick } = useLongPress(() => {
+    if (!playable) return;
+    haptic(15);
+    actions.open(song, { onAddToPlaylist });
+  });
   const { currentSong, isPlaying, playSong, togglePlay } = useAudio();
   const isCurrent = currentSong?.id === song.id;
 
   const handlePlayClick = (e) => {
     e.stopPropagation();
+    if (!playable) return;
     if (isCurrent) {
       togglePlay();
     } else {
@@ -28,10 +69,12 @@ const SongCard = ({ song, playlist, radio = false, onAddToPlaylist, onToggleFavo
   return (
     <div
       onClick={guardClick(() => {
-        if (!isCurrent) playSong(song, queueFor);
+        if (playable && !isCurrent) playSong(song, queueFor);
       })}
       {...handlers}
-      className="group relative bg-surface-2 hover:bg-surface-4 p-3 md:p-4 rounded-card transition-colors duration-300 cursor-pointer select-none press lift"
+      className={`group relative bg-surface-2 hover:bg-surface-4 p-3 md:p-4 rounded-card transition-colors duration-300 select-none ${
+        playable ? 'cursor-pointer press lift' : 'opacity-60 cursor-not-allowed'
+      }`}
     >
       {/* Artwork */}
       <div className="relative aspect-square w-full rounded-md overflow-hidden mb-3 md:mb-4 bg-surface-3 shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
@@ -86,18 +129,24 @@ const SongCard = ({ song, playlist, radio = false, onAddToPlaylist, onToggleFavo
         </div>
 
         {/* Play button: slides up on hover (desktop), always shown for the current song */}
-        <button
-          onClick={handlePlayClick}
-          title={isCurrent && isPlaying ? 'Pause' : 'Play'}
-          aria-label={isCurrent && isPlaying ? `Pause ${song.title}` : `Play ${song.title}`}
-          className={`absolute bottom-2 right-2 w-11 h-11 rounded-full bg-brand-500 hover:bg-brand-400 text-black flex items-center justify-center shadow-[0_8px_16px_rgba(0,0,0,0.5)] transition-all duration-300 hover:scale-105 ${
-            isCurrent
-              ? 'opacity-100 translate-y-0'
-              : 'md:opacity-0 md:translate-y-2 md:group-hover:opacity-100 md:group-hover:translate-y-0'
-          }`}
-        >
-          {isCurrent && isPlaying ? <Pause className="w-5 h-5 fill-black" /> : <Play className="w-5 h-5 ml-0.5 fill-black" />}
-        </button>
+        {playable ? (
+          <button
+            onClick={handlePlayClick}
+            title={isCurrent && isPlaying ? 'Pause' : 'Play'}
+            aria-label={isCurrent && isPlaying ? `Pause ${song.title}` : `Play ${song.title}`}
+            className={`absolute bottom-2 right-2 w-11 h-11 rounded-full bg-brand-500 hover:bg-brand-400 text-black flex items-center justify-center shadow-[0_8px_16px_rgba(0,0,0,0.5)] transition-all duration-300 hover:scale-105 ${
+              isCurrent
+                ? 'opacity-100 translate-y-0'
+                : 'md:opacity-0 md:translate-y-2 md:group-hover:opacity-100 md:group-hover:translate-y-0'
+            }`}
+          >
+            {isCurrent && isPlaying ? <Pause className="w-5 h-5 fill-black" /> : <Play className="w-5 h-5 ml-0.5 fill-black" />}
+          </button>
+        ) : (
+          <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/75 text-[11px] font-semibold text-zinc-300">
+            Not available
+          </span>
+        )}
       </div>
 
       {/* Info */}
@@ -112,6 +161,66 @@ const SongCard = ({ song, playlist, radio = false, onAddToPlaylist, onToggleFavo
         <p className="text-[13px] text-zinc-400 line-clamp-2 mt-1 leading-snug">
           {song.artist || song.singers || song.subtitle}
         </p>
+        {!playable && (
+          <p className="text-[11px] text-zinc-500 mt-1">Not available</p>
+        )}
+        {Array.isArray(song.otherVersions) && song.otherVersions.length > 0 && (
+          <div className="mt-2" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setShowVersions((v) => !v)}
+              className="text-[11px] font-semibold text-brand-400 hover:text-brand-300 inline-flex items-center gap-1"
+            >
+              <span>Other versions ({song.otherVersions.length})</span>
+              {showVersions ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            </button>
+            {showVersions && (
+              <div className="mt-1.5 border-t border-white/10 pt-1.5">
+                <ul className="space-y-1">
+                  {(showAllVersions ? allVersions : visibleVersions).map((ver) => {
+                    const verPlayable = ver.isPlayable !== false && Boolean(ver.streamUrl);
+                    return (
+                      <li key={ver.id} className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={!verPlayable}
+                          onClick={() => verPlayable && playSong(ver, queueFor)}
+                          className={`flex-1 min-w-0 text-left text-[11px] px-2 py-1 rounded transition-colors truncate ${
+                            verPlayable
+                              ? 'text-zinc-300 hover:bg-white/10 hover:text-white'
+                              : 'text-zinc-500 cursor-not-allowed'
+                          }`}
+                        >
+                          {ver.album || ver.title}{!verPlayable ? ' (Not available)' : ''}
+                        </button>
+                        {onAddToPlaylist && verPlayable && (
+                          <button
+                            type="button"
+                            onClick={() => onAddToPlaylist(ver)}
+                            title="Add to playlist"
+                            aria-label={`Add ${ver.title} (${ver.album || 'version'}) to playlist`}
+                            className="p-1 rounded text-zinc-400 hover:text-white hover:bg-white/10 flex-shrink-0 transition-colors"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {hiddenVersions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllVersions((v) => !v)}
+                    className="mt-1 text-[11px] font-medium text-zinc-400 hover:text-white px-2 py-0.5 transition-colors"
+                  >
+                    {showAllVersions ? 'Show less' : `Show more (${hiddenVersions.length})`}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

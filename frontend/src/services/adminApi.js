@@ -44,6 +44,9 @@ export const adminApi = {
 
   // Audit Logs
   getAuditLogs: (params) => api.get('/admin/audit-logs', { params }).then((r) => r.data),
+
+  // Missing song queries (counts only)
+  getMissingSongs: () => api.get('/admin/missing-songs').then((r) => r.data),
 };
 
 export default adminApi;

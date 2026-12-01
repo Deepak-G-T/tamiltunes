@@ -35,6 +35,17 @@ export const songLimiter = rateLimit({
   }
 });
 
+export const missingSongLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many missing-song reports, please try again later'
+  }
+});
+
 const perUser = ({ windowMs, max, message }) =>
   rateLimit({
     windowMs,

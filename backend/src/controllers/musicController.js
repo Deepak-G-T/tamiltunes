@@ -1,11 +1,14 @@
 import { Readable, Transform } from 'stream';
 import { pipeline } from 'stream';
+import { z } from 'zod';
 import { config } from '../config/env.js';
+import { db } from '../prisma/client.js';
 import { checkStreamUrl, MAX_STREAM_BYTES, STREAM_TIMEOUT_MS } from '../services/streamGuard.js';
 import { musicService } from '../services/music/providerManager.js';
 import { videoLookup } from '../services/music/videoLookup.js';
 import { searchPublicPlaylists } from '../services/playlistSearch.js';
 import { withCanonical } from '../services/related/identity.js';
+import { groupSearchResults } from '../services/music/searchHelpers.js';
 
 const SONG_LIST_KEYS = [
   'trending', 'latest', 'gana', 'nineties', 'twoThousands',
@@ -19,6 +22,31 @@ const withVideoIds = (data) => {
     if (Array.isArray(out[k])) out[k] = videoLookup.attach(out[k]);
   }
   return out;
+};
+
+export const MISSING_SONG_RETENTION_DAYS = 90;
+
+export const missingSongSchema = z.object({
+  query: z.string().trim().min(2, 'Please enter at least 2 characters').max(100, 'Query is too long'),
+});
+
+/** Counts-only anonymous feedback when a user can't find a song in search. */
+export const reportMissingSong = async (req, res, next) => {
+  try {
+    const displayQuery = req.body.query.trim().replace(/\s+/g, ' ');
+    const normalizedQuery = displayQuery.toLowerCase();
+    const cutoff = new Date(Date.now() - MISSING_SONG_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+    await db.missingSongQuery.upsert({
+      where: { normalizedQuery },
+      create: { normalizedQuery, displayQuery, count: 1 },
+      update: { count: { increment: 1 }, lastReportedAt: new Date(), displayQuery },
+    });
+    // Opportunistic 90-day retention cleanup (non-blocking).
+    db.missingSongQuery.deleteMany({ where: { lastReportedAt: { lt: cutoff } } }).catch(() => {});
+    res.status(201).json({ success: true });
+  } catch (err) {
+    next(err);
+  }
 };
 
 export const getHomeFeed = async (req, res, next) => {
@@ -49,7 +77,7 @@ export const searchMusic = async (req, res, next) => {
       type === 'playlists' ? { songs: [], albums: [], artists: [] } : musicService.search(query.trim(), type),
       wantsPlaylists ? searchPublicPlaylists(query).catch(() => []) : [],
     ]);
-    const data = { ...found, songs: videoLookup.attach(withCanonical(found.songs || [])), playlists };
+    const data = { ...found, songs: videoLookup.attach(groupSearchResults(found.songs || [], query.trim())), playlists };
     res.json({
       success: true,
       data

@@ -28,6 +28,8 @@ const Search = () => {
   const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'songs' | 'albums' | 'artists'
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState({ songs: [], albums: [], artists: [], playlists: [] });
+  const [missingReportedFor, setMissingReportedFor] = useState('');
+  const [missingBusy, setMissingBusy] = useState(false);
   const [error, setError] = useState(null);
   // Recent searches are saved only when a search is committed (Enter, a chip or tile, or an action on a result), never while typing
   const { recent: recentSearches, save: saveRecentSearch, remove: removeRecent, clear: clearRecent } = useRecentSearches();
@@ -119,6 +121,23 @@ const Search = () => {
     (results.artists && results.artists.length > 0) ||
     (results.playlists && results.playlists.length > 0);
 
+  const playableSongs = (results.songs || []).filter((s) => s.isPlayable !== false && Boolean(s.streamUrl || s.source === 'youtube' || s.videoId));
+  const showMissingPrompt = !loading && debouncedTerm.trim().length >= 2 && !error && (!hasResults || (results.songs?.length || 0) <= 2);
+
+  const reportMissing = async () => {
+    const q = debouncedTerm.trim();
+    if (q.length < 2 || missingBusy) return;
+    setMissingBusy(true);
+    try {
+      await api.post('/music/missing-song', { query: q });
+      setMissingReportedFor(q);
+    } catch {
+      /* ignore rate-limit or network error */
+    } finally {
+      setMissingBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
       {/* Search Input Bar */}
@@ -205,7 +224,7 @@ const Search = () => {
                     key={song.id}
                     song={song}
                     radio
-                    playlist={results.songs}
+                    playlist={playableSongs}
                     onAddToPlaylist={onOpenAddToPlaylist}
                   />
                 ))}
@@ -267,6 +286,27 @@ const Search = () => {
           <p className="text-xs">
             Try searching for a different song name, movie, singer, or Tamil composer like "Anirudh", "AR Rahman", or "Ilaiyaraaja".
           </p>
+        </div>
+      )}
+
+      {/* "Can't find a song?" on empty or weak results (counts only, no personal data) */}
+      {showMissingPrompt && (
+        <div className="p-4 rounded-xl bg-surface-2 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-white">Can't find a song?</p>
+            <p className="text-xs text-zinc-400">
+              Let us know you searched for "{debouncedTerm.trim()}". Only the song name is counted — no personal data is saved.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={missingBusy || missingReportedFor === debouncedTerm.trim()}
+            onClick={reportMissing}
+            data-testid="report-missing-song"
+            className="press px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 disabled:opacity-60 text-xs font-semibold text-white flex-shrink-0"
+          >
+            {missingReportedFor === debouncedTerm.trim() ? 'Reported — thanks!' : missingBusy ? 'Sending…' : "Can't find a song?"}
+          </button>
         </div>
       )}
 

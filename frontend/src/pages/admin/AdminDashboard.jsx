@@ -31,6 +31,7 @@ const StatCard = ({ title, value, subtext, icon: Icon, color = 'text-brand-400' 
 
 const AdminDashboard = () => {
   const [data, setData] = useState(null);
+  const [missingSongs, setMissingSongs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -38,8 +39,12 @@ const AdminDashboard = () => {
     try {
       setLoading(true);
       setError('');
-      const res = await adminApi.getDashboard();
+      const [res, missingRes] = await Promise.all([
+        adminApi.getDashboard(),
+        adminApi.getMissingSongs().catch(() => ({ items: [] })),
+      ]);
       setData(res);
+      setMissingSongs(missingRes?.items || []);
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Failed to load dashboard data');
     } finally {
@@ -210,6 +215,29 @@ const AdminDashboard = () => {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Top Missing Song Searches (counts only) */}
+      <div className="p-6 rounded-2xl bg-[#18181B] border border-zinc-800/80">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-base font-bold text-white flex items-center gap-2">
+            <Music className="w-4 h-4 text-brand-400" />
+            <span>Top Missing Song Searches</span>
+          </h2>
+          <span className="text-xs text-zinc-500">Counts only, no user data</span>
+        </div>
+        {missingSongs.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {missingSongs.slice(0, 15).map((item) => (
+              <div key={item.id || item.normalizedQuery} className="flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-900/60 border border-zinc-800/40 text-xs">
+                <span className="text-zinc-200 font-medium truncate pr-2">{item.displayQuery}</span>
+                <span className="px-2 py-0.5 rounded-full bg-brand-500/20 text-brand-300 font-bold tabular-nums flex-shrink-0">{item.count}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-zinc-500">No missing-song reports yet.</p>
+        )}
       </div>
     </div>
   );

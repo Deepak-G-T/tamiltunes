@@ -22,6 +22,7 @@ class InMemoryDb {
     this.playlists = new Map();
     this.playlistSongs = new Map();
     this.playlistImports = [];
+    this.missingSongQueries = new Map();
     this.favorites = new Map();
     this._historyItems = [];
     this._auditLogs = [];
@@ -399,6 +400,69 @@ class InMemoryDb {
       let list = this.playlistImports;
       if (where?.userId) list = list.filter((x) => x.userId === where.userId);
       return list.map((x) => ({ ...x }));
+    }
+  };
+
+  missingSongQuery = {
+    upsert: async ({ where, create, update }) => {
+      const key = where?.normalizedQuery;
+      const existing = this.missingSongQueries.get(key);
+      if (existing) {
+        const inc = update?.count?.increment ?? 0;
+        const next = {
+          ...existing,
+          ...update,
+          count: existing.count + inc,
+          lastReportedAt: update?.lastReportedAt || new Date(),
+        };
+        this.missingSongQueries.set(key, next);
+        return { ...next };
+      }
+      const item = {
+        id: 'msq_' + Math.random().toString(36).substring(2, 11),
+        createdAt: new Date(),
+        lastReportedAt: new Date(),
+        count: 1,
+        ...create,
+      };
+      this.missingSongQueries.set(key, item);
+      return { ...item };
+    },
+    findMany: async ({ where, orderBy, take } = {}) => {
+      let list = [...this.missingSongQueries.values()];
+      if (where?.lastReportedAt?.gte) {
+        const minTs = new Date(where.lastReportedAt.gte).getTime();
+        list = list.filter((x) => new Date(x.lastReportedAt).getTime() >= minTs);
+      }
+      if (orderBy?.count === 'desc') {
+        list.sort((a, b) => b.count - a.count || new Date(b.lastReportedAt) - new Date(a.lastReportedAt));
+      }
+      if (take !== undefined) list = list.slice(0, take);
+      return list.map((x) => ({ ...x }));
+    },
+    deleteMany: async ({ where } = {}) => {
+      if (where?.lastReportedAt?.lt) {
+        const cutoffTs = new Date(where.lastReportedAt.lt).getTime();
+        let count = 0;
+        for (const [k, v] of [...this.missingSongQueries.entries()]) {
+          if (new Date(v.lastReportedAt).getTime() < cutoffTs) {
+            this.missingSongQueries.delete(k);
+            count += 1;
+          }
+        }
+        return { count };
+      }
+      if (where?.normalizedQuery?.in) {
+        const drop = new Set(where.normalizedQuery.in);
+        let count = 0;
+        for (const k of [...this.missingSongQueries.keys()]) {
+          if (drop.has(k)) { this.missingSongQueries.delete(k); count += 1; }
+        }
+        return { count };
+      }
+      const count = this.missingSongQueries.size;
+      this.missingSongQueries.clear();
+      return { count };
     }
   };
 }
