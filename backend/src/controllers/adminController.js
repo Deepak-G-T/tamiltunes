@@ -938,7 +938,10 @@ export const disable2FA = async (req, res, next) => {
 
 export const listMissingSongQueries = async (req, res, next) => {
   try {
+    const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+    await db.missingSongQuery.deleteMany({ where: { lastReportedAt: { lt: cutoff } } });
     const items = await db.missingSongQuery.findMany({
+      where: { lastReportedAt: { gte: cutoff } },
       orderBy: { count: 'desc' },
       take: 50,
     });

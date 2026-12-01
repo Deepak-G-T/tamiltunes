@@ -24,6 +24,8 @@ const withVideoIds = (data) => {
   return out;
 };
 
+export const MISSING_SONG_RETENTION_DAYS = 90;
+
 export const missingSongSchema = z.object({
   query: z.string().trim().min(2, 'Please enter at least 2 characters').max(100, 'Query is too long'),
 });
@@ -33,11 +35,14 @@ export const reportMissingSong = async (req, res, next) => {
   try {
     const displayQuery = req.body.query.trim().replace(/\s+/g, ' ');
     const normalizedQuery = displayQuery.toLowerCase();
+    const cutoff = new Date(Date.now() - MISSING_SONG_RETENTION_DAYS * 24 * 60 * 60 * 1000);
     await db.missingSongQuery.upsert({
       where: { normalizedQuery },
       create: { normalizedQuery, displayQuery, count: 1 },
       update: { count: { increment: 1 }, lastReportedAt: new Date(), displayQuery },
     });
+    // Opportunistic 90-day retention cleanup (non-blocking).
+    db.missingSongQuery.deleteMany({ where: { lastReportedAt: { lt: cutoff } } }).catch(() => {});
     res.status(201).json({ success: true });
   } catch (err) {
     next(err);

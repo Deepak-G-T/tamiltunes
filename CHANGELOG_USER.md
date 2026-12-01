@@ -1,6 +1,6 @@
 # TamilTunes Release Notes
 
-## 1.0.39
+## 1.0.40
 - Improved search to find Tamil songs across Tanglish spellings, Tamil script, and compilation albums
 - Search now shows unavailable songs greyed out, lets you view other versions, and adds a "Can't find a song?" button
 

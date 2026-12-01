@@ -428,8 +428,12 @@ class InMemoryDb {
       this.missingSongQueries.set(key, item);
       return { ...item };
     },
-    findMany: async ({ orderBy, take } = {}) => {
+    findMany: async ({ where, orderBy, take } = {}) => {
       let list = [...this.missingSongQueries.values()];
+      if (where?.lastReportedAt?.gte) {
+        const minTs = new Date(where.lastReportedAt.gte).getTime();
+        list = list.filter((x) => new Date(x.lastReportedAt).getTime() >= minTs);
+      }
       if (orderBy?.count === 'desc') {
         list.sort((a, b) => b.count - a.count || new Date(b.lastReportedAt) - new Date(a.lastReportedAt));
       }
@@ -437,6 +441,17 @@ class InMemoryDb {
       return list.map((x) => ({ ...x }));
     },
     deleteMany: async ({ where } = {}) => {
+      if (where?.lastReportedAt?.lt) {
+        const cutoffTs = new Date(where.lastReportedAt.lt).getTime();
+        let count = 0;
+        for (const [k, v] of [...this.missingSongQueries.entries()]) {
+          if (new Date(v.lastReportedAt).getTime() < cutoffTs) {
+            this.missingSongQueries.delete(k);
+            count += 1;
+          }
+        }
+        return { count };
+      }
       if (where?.normalizedQuery?.in) {
         const drop = new Set(where.normalizedQuery.in);
         let count = 0;

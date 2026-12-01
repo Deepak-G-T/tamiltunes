@@ -175,9 +175,24 @@ try {
   assert.ok(found, 'Admin endpoint returns reported missing-song query');
   assert.equal(found.count, 2);
   assert.equal(found.userId, undefined, 'No user data stored');
-  console.log('✓ missing-song API & admin list: counts incremented, no user data stored');
+
+  // Seed an expired entry (>90 days old) and confirm admin list purges it
+  const staleNorm = `stale missing song ${tag}`;
+  const staleDate = new Date(Date.now() - 95 * 24 * 60 * 60 * 1000);
+  await db.missingSongQuery.upsert({
+    where: { normalizedQuery: staleNorm },
+    create: { normalizedQuery: staleNorm, displayQuery: staleNorm, count: 5, lastReportedAt: staleDate },
+    update: { lastReportedAt: staleDate },
+  });
+  const admAfter = await fetch(`${BASE}/admin/missing-songs`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(admAfter.status, 200);
+  const admAfterJson = await admAfter.json();
+  assert.equal(admAfterJson.items.some((x) => x.normalizedQuery === staleNorm), false, 'Expired (>90d) queries are purged');
+  console.log('✓ missing-song API & admin list: counts incremented, no user data stored, >90d retention purged');
 } finally {
-  await db.missingSongQuery.deleteMany({ where: { normalizedQuery: { in: [normalized] } } }).catch(() => {});
+  await db.missingSongQuery.deleteMany({ where: { normalizedQuery: { in: [normalized, `stale missing song ${tag}`] } } }).catch(() => {});
   if (adminUserId) await db.user.delete({ where: { id: adminUserId } }).catch(() => {});
   config.adminEmails = origAdmins;
   config.requireLogin = origRequireLogin;
