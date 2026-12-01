@@ -62,3 +62,4 @@ jobs:
           node backend/test/community-api.test.js
           node backend/test/home-signals.test.js
           node backend/test/playlist-import.test.js
+          node backend/test/search-missing-songs.test.js
