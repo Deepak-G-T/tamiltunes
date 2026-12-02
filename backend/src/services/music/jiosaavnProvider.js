@@ -400,22 +400,38 @@ export class JioSaavnProvider extends MusicProvider {
   async searchAlbums(query, limit = 20, lang = 'all') {
     const qLower = query.toLowerCase();
     const normLang = normalizeSearchLang(lang);
-    const albumQuery = normLang !== 'all' && !qLower.includes(normLang) ? `${query} ${normLang}` : query;
-    const data = await this._fetchDirect('search.getAlbumResults', {
-      q: albumQuery,
-      p: '1',
-      n: limit.toString()
-    });
+    const queries = normLang !== 'all'
+      ? [qLower.includes(normLang) ? query : `${query} ${normLang}`]
+      : (qLower.includes('tamil') ? [query] : [`${query} tamil`, query]);
 
-    if (!data || !data.results) return [];
-    return data.results.map((a) => ({
-      id: `album_${a.id}`,
-      name: decodeHtml(a.title || a.name || a.album),
-      title: decodeHtml(a.title || a.name || a.album),
-      artist: decodeHtml(a.music || a.primary_artists || a.artist || 'Various Artists'),
-      year: a.year || '2024',
-      image: sanitizeImage(a.image)
-    }));
+    const responses = await Promise.all(
+      queries.map((q) =>
+        this._fetchDirect('search.getAlbumResults', {
+          q,
+          p: '1',
+          n: limit.toString()
+        }).catch(() => null)
+      )
+    );
+
+    const byId = new Map();
+    for (const data of responses) {
+      for (const a of (data?.results || [])) {
+        if (!a?.id) continue;
+        const id = `album_${a.id}`;
+        if (byId.has(id)) continue;
+        byId.set(id, {
+          id,
+          name: decodeHtml(a.title || a.name || a.album),
+          title: decodeHtml(a.title || a.name || a.album),
+          artist: decodeHtml(a.music || a.primary_artists || a.artist || 'Various Artists'),
+          year: a.year || '2024',
+          language: detectLanguage(a),
+          image: sanitizeImage(a.image)
+        });
+      }
+    }
+    return [...byId.values()].slice(0, limit);
   }
 
   async searchArtists(query, limit = 20) {
