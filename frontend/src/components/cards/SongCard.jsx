@@ -40,8 +40,14 @@ export function partitionOtherVersions(otherVersions = [], limit = OTHER_VERSION
 
 const MUSIC_COVER_FALLBACK = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23143d24'/%3E%3Cstop offset='50%25' stop-color='%230f2a1a'/%3E%3Cstop offset='100%25' stop-color='%23071a10'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='300' height='300' rx='16' fill='url(%23bg)'/%3E%3Ccircle cx='150' cy='150' r='60' fill='%231db954' opacity='0.2'/%3E%3Cpath d='M135 180V120l50-14v54m-50 0a16 16 0 11-32 0 16 16 0 0132 0zm50-14a16 16 0 11-32 0 16 16 0 0132 0z' stroke='%236ee9a0' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
 
+const formatLangLabel = (lang) => {
+  const l = String(lang || '').toLowerCase().trim();
+  if (!l || l === 'unknown') return 'Other';
+  return l.charAt(0).toUpperCase() + l.slice(1);
+};
+
 /** `radio`: playing this card starts a radio from the song instead of following `playlist` (used for search results). */
-const SongCard = ({ song, playlist, radio = false, onAddToPlaylist, onToggleFavorite, isFavorite }) => {
+const SongCard = ({ song, playlist, radio = false, showLanguage = false, onAddToPlaylist, onToggleFavorite, isFavorite }) => {
   const actions = useSongActions();
   const queueFor = radio ? null : playlist;
   const playable = song.isPlayable !== false && Boolean(song.streamUrl || song.source === 'youtube' || song.videoId);
@@ -161,6 +167,14 @@ const SongCard = ({ song, playlist, radio = false, onAddToPlaylist, onToggleFavo
         <p className="text-[13px] text-zinc-400 line-clamp-2 mt-1 leading-snug">
           {song.artist || song.singers || song.subtitle}
         </p>
+        {showLanguage && song.language && (
+          <span
+            data-testid="song-language-badge"
+            className="inline-block mt-1.5 px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold text-zinc-300 tracking-wide"
+          >
+            {formatLangLabel(song.language)}
+          </span>
+        )}
         {!playable && (
           <p className="text-[11px] text-zinc-500 mt-1">Not available</p>
         )}
@@ -191,7 +205,13 @@ const SongCard = ({ song, playlist, radio = false, onAddToPlaylist, onToggleFavo
                               : 'text-zinc-500 cursor-not-allowed'
                           }`}
                         >
-                          {ver.album || ver.title}{!verPlayable ? ' (Not available)' : ''}
+                          <span>{ver.album || ver.title}</span>
+                          {ver.language && (
+                            <span className="ml-1.5 px-1.5 py-0.2 rounded bg-white/10 text-[10px] font-semibold text-zinc-300">
+                              {formatLangLabel(ver.language)}
+                            </span>
+                          )}
+                          {!verPlayable ? ' (Not available)' : ''}
                         </button>
                         {onAddToPlaylist && verPlayable && (
                           <button
