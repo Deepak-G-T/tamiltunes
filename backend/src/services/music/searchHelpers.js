@@ -219,7 +219,8 @@ export function groupSearchResults(songs, query, options = {}) {
     };
   });
 
-  // Cross-link dubs under "Other versions" (when showing All) without merging canonical groups or replacing the original
+  // Cross-link dubs under the Tamil original's "Other versions" (when showing All) without merging canonical groups or replacing the original
+  const dubIndicesToHide = new Set();
   if (langFilter === 'all' && grouped.length > 1) {
     const isDubPair = (a, b) => {
       if (!a || !b || a.language === b.language) return false;
@@ -232,16 +233,22 @@ export function groupSearchResults(songs, query, options = {}) {
     };
     for (const item of grouped) {
       if (item.language !== 'tamil') continue;
-      for (const other of grouped) {
+      for (let j = 0; j < grouped.length; j++) {
+        const other = grouped[j];
         if (other === item || !isDubPair(item, other)) continue;
         if (!item.otherVersions.some((v) => v.id === other.id)) {
           item.otherVersions.push(toVersionItem(other, other.canonicalId, { isDub: true }));
         }
+        dubIndicesToHide.add(j);
       }
     }
   }
 
-  grouped.sort((a, b) => {
+  const visible = dubIndicesToHide.size > 0
+    ? grouped.filter((_, idx) => !dubIndicesToHide.has(idx))
+    : grouped;
+
+  visible.sort((a, b) => {
     if (langFilter === 'all') {
       const aTamil = a.language === 'tamil' ? 1 : 0;
       const bTamil = b.language === 'tamil' ? 1 : 0;
@@ -249,5 +256,5 @@ export function groupSearchResults(songs, query, options = {}) {
     }
     return queryRelevanceScore(b, variants) - queryRelevanceScore(a, variants);
   });
-  return grouped;
+  return visible;
 }

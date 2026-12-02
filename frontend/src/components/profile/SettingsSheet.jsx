@@ -66,8 +66,8 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
 
   const toggleLanguage = async (langId) => {
     const has = languages.includes(langId);
-    if (has && languages.length === 1) return; // keep at least 1 language selected
-    const next = has ? languages.filter((l) => l !== langId) : [...languages, langId];
+    const rawNext = has ? languages.filter((l) => l !== langId) : [...languages, langId];
+    const next = rawNext.length ? rawNext : ['tamil']; // optional: clearing falls back to Tamil default
     setLanguages(next);
     setPreferredLanguages(next);
     if (!user) return;

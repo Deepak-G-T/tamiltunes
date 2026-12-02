@@ -53,10 +53,6 @@ const Welcome = () => {
 
   const toggle = (value) => {
     haptic(8);
-    if (current.id === 'languages' && chosen.includes(value) && chosen.length === 1) {
-      setLimitNote('Pick at least 1 language.');
-      return;
-    }
     const r = toggleChoice(chosen, value, max);
     setPicks((p) => ({ ...p, [current.id]: r.list }));
     setLimitNote(r.atLimit ? `You can pick up to ${max}.` : '');
