@@ -8,6 +8,7 @@ import {
   Clock,
   ListMusic,
   ArrowLeft,
+  ArrowUpDown,
   Loader2,
   X
 } from 'lucide-react';
@@ -41,6 +42,7 @@ const PlaylistDetail = () => {
   const coverRgb = useCoverColor(playlist?.songs?.[0]?.song?.image || playlist?.image, playlist?.id);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [sortOrder, setSortOrder] = useState('az'); // 'az' | 'added'
 
   // Edit states
   const [isEditing, setIsEditing] = useState(false);
@@ -71,8 +73,9 @@ const PlaylistDetail = () => {
 
   const handlePlayAll = () => {
     if (!playlist?.songs || playlist.songs.length === 0) return;
-    const songsList = sortSongsAlphabetically(playlist.songs.map((ps) => ps.song || ps));
-    playSong(songsList[0], songsList);
+    const rawList = playlist.songs.map((ps) => ps.song || ps);
+    const ordered = sortOrder === 'az' ? sortSongsAlphabetically(rawList) : rawList;
+    playSong(ordered[0], ordered);
   };
 
   const handleUpdate = async (e) => {
@@ -148,7 +151,8 @@ const PlaylistDetail = () => {
     );
   }
 
-  const songsList = sortSongsAlphabetically((playlist.songs || []).map((item) => item.song || item));
+  const rawSongsList = (playlist.songs || []).map((item) => item.song || item);
+  const songsList = sortOrder === 'az' ? sortSongsAlphabetically(rawSongsList) : rawSongsList;
   const isOwner = Boolean(user?.id && (playlist.userId === user.id || playlist.user?.id === user.id));
 
   return (
@@ -193,6 +197,17 @@ const PlaylistDetail = () => {
                 <span>Play All</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setSortOrder((prev) => (prev === 'az' ? 'added' : 'az'))}
+              aria-label={`Sort songs: ${sortOrder === 'az' ? 'A to Z' : 'Recently added'}`}
+              data-testid="playlist-sort-toggle"
+              className="px-3.5 py-2.5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" />
+              <span>{sortOrder === 'az' ? 'A–Z' : 'Added order'}</span>
+            </button>
 
             <button
               onClick={() => setIsEditing(!isEditing)}

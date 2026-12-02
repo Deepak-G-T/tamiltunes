@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Heart, Play, Pause, Trash2, Clock, Loader2, Music2, Upload, ListMusic } from 'lucide-react';
+import { Heart, Play, Pause, Trash2, Clock, Loader2, Music2, Upload, ListMusic, ArrowUpDown } from 'lucide-react';
 import CoverImage from '../components/common/CoverImage';
 import Equalizer from '../components/common/Equalizer';
 import PlaylistImportModal from '../components/modals/PlaylistImportModal';
@@ -29,6 +29,7 @@ const Favorites = () => {
   const [hasMore, setHasMore] = useState(false);
   const [offset, setOffset] = useState(0);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [sortOrder, setSortOrder] = useState('recent'); // 'recent' | 'az'
   const LIMIT = 50;
 
   const fetchFavorites = (newOffset = 0, isAppend = false) => {
@@ -100,10 +101,16 @@ const Favorites = () => {
     }
   };
 
+  const sortSongs = (list) => (
+    sortOrder === 'az'
+      ? [...list].sort((a, b) => String(a?.title || '').localeCompare(String(b?.title || ''), undefined, { sensitivity: 'base' }))
+      : list
+  );
+
   const handlePlayAll = () => {
     if (favorites.length === 0) return;
-    const songsList = favorites.map((f) => f.song || f);
-    playSong(songsList[0], songsList);
+    const ordered = sortSongs(favorites.map((f) => f.song || f));
+    playSong(ordered[0], ordered);
   };
 
   if (!isAuthenticated) {
@@ -135,7 +142,7 @@ const Favorites = () => {
     );
   }
 
-  const songsList = favorites.map((f) => f.song || f);
+  const songsList = sortSongs(favorites.map((f) => f.song || f));
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
@@ -173,6 +180,18 @@ const Favorites = () => {
               <Upload className="w-4 h-4" />
               <span>Import Playlist</span>
             </button>
+            {favorites.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setSortOrder((prev) => (prev === 'recent' ? 'az' : 'recent'))}
+                aria-label={`Sort favourites: ${sortOrder === 'az' ? 'A to Z' : 'Recently added'}`}
+                data-testid="favorites-sort-toggle"
+                className="px-4 py-3 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+              >
+                <ArrowUpDown className="w-3.5 h-3.5" />
+                <span>{sortOrder === 'az' ? 'A–Z' : 'Recently added'}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

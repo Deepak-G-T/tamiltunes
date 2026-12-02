@@ -50,6 +50,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
   // Review state
   const [reviewedItems, setReviewedItems] = useState([]);
+  const [reviewFilter, setReviewFilter] = useState('all'); // 'all' | 'matched' | 'uncertain' | 'not_found'
   const [manualSearchIdx, setManualSearchIdx] = useState(null);
   const [manualSearchQuery, setManualSearchQuery] = useState('');
   const [manualSearchResults, setManualSearchResults] = useState([]);
@@ -73,6 +74,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
     setFileContent('');
     setParsedSongs([]);
     setReviewedItems([]);
+    setReviewFilter('all');
     setCommitError('');
     setShowAcceptAllModal(false);
     setShowConfirmCommitModal(false);
@@ -198,6 +200,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
       }));
 
     setReviewedItems(reviewRows);
+    setReviewFilter('all');
     setStep('review');
   };
 
@@ -538,21 +541,58 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                 </div>
               </div>
 
-              {/* Summary Stats Pill & Actions */}
+              {/* Summary Stats & Filter Tabs */}
               <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-zinc-900/60 border border-zinc-800 text-xs">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 font-bold text-[11px]">
+                <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Filter import review songs">
+                  <button
+                    type="button"
+                    onClick={() => setReviewFilter('all')}
+                    aria-pressed={reviewFilter === 'all'}
+                    className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-colors ${
+                      reviewFilter === 'all' ? 'bg-white text-black' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                    }`}
+                  >
+                    All ({reviewedItems.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReviewFilter('matched')}
+                    aria-pressed={reviewFilter === 'matched'}
+                    className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-colors ${
+                      reviewFilter === 'matched'
+                        ? 'bg-emerald-500 text-black'
+                        : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                    }`}
+                  >
                     {stats.matched} matched
-                  </span>
+                  </button>
                   {stats.uncertain > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 font-bold text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setReviewFilter('uncertain')}
+                      aria-pressed={reviewFilter === 'uncertain'}
+                      className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-colors ${
+                        reviewFilter === 'uncertain'
+                          ? 'bg-amber-400 text-black'
+                          : 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                      }`}
+                    >
                       {stats.uncertain} need review
-                    </span>
+                    </button>
                   )}
                   {stats.notFound > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-zinc-700/60 text-zinc-300 font-semibold text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setReviewFilter('not_found')}
+                      aria-pressed={reviewFilter === 'not_found'}
+                      className={`px-2.5 py-1 rounded-md font-semibold text-[11px] transition-colors ${
+                        reviewFilter === 'not_found'
+                          ? 'bg-zinc-200 text-black'
+                          : 'bg-zinc-700/60 text-zinc-300 hover:bg-zinc-700'
+                      }`}
+                    >
                       {stats.notFound} not found
-                    </span>
+                    </button>
                   )}
                 </div>
 
@@ -582,9 +622,15 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
               {/* Rows List */}
               <div className="space-y-2 max-h-[46dvh] overflow-y-auto pr-1">
-                {reviewedItems.map((item, idx) => (
+                {reviewedItems
+                  .filter((item) => {
+                    if (reviewFilter === 'all') return true;
+                    if (reviewFilter === 'not_found') return item.status === 'not_found' || item.status === 'error';
+                    return item.status === reviewFilter;
+                  })
+                  .map((item) => (
                   <div
-                    key={idx}
+                    key={item.index}
                     className={`p-3 rounded-xl border transition-colors ${
                       item.skipped
                         ? 'bg-zinc-950/60 border-zinc-900 opacity-60'
@@ -600,7 +646,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                       <input
                         type="checkbox"
                         checked={!item.skipped && Boolean(item.selected)}
-                        onChange={() => handleToggleSkip(idx)}
+                        onChange={() => handleToggleSkip(item.index)}
                         disabled={!item.selected}
                         className="mt-1 rounded accent-brand-500 w-4 h-4 cursor-pointer"
                         title={item.skipped ? 'Include in playlist' : 'Exclude from playlist'}
@@ -652,7 +698,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                               <button
                                 key={cand.id}
                                 type="button"
-                                onClick={() => handleSelectCandidate(idx, cand)}
+                                onClick={() => handleSelectCandidate(item.index, cand)}
                                 className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors truncate max-w-[140px] ${
                                   item.selected?.id === cand.id
                                     ? 'bg-brand-500/20 text-brand-300 border border-brand-500/40'
@@ -691,7 +737,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
                         <button
                           type="button"
-                          onClick={() => openManualSearch(idx)}
+                          onClick={() => openManualSearch(item.index)}
                           className="text-[11px] text-zinc-400 hover:text-brand-400 font-semibold inline-flex items-center gap-1 transition-colors"
                         >
                           <Search className="w-3 h-3" />
