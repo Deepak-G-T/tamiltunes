@@ -183,16 +183,19 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
     if (abortRef.current) return;
 
-    // Convert results to review items
-    const reviewRows = allResults.map((r, idx) => ({
-      index: idx,
-      query: r.query,
-      status: r.status, // 'matched' | 'uncertain' | 'not_found' | 'error'
-      error: r.error,
-      selected: r.selected, // null or candidate object
-      candidates: r.candidates || [],
-      skipped: r.status === 'not_found' || r.status === 'error',
-    }));
+    // Convert results to review items sorted alphabetically before importing
+    const titleOf = (r) => String(r?.selected?.title || r?.query?.title || r?.query?.raw || '').trim();
+    const reviewRows = [...allResults]
+      .sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { sensitivity: 'base' }))
+      .map((r, idx) => ({
+        index: idx,
+        query: r.query,
+        status: r.status, // 'matched' | 'uncertain' | 'not_found' | 'error'
+        error: r.error,
+        selected: r.selected, // null or candidate object
+        candidates: r.candidates || [],
+        skipped: r.status === 'not_found' || r.status === 'error',
+      }));
 
     setReviewedItems(reviewRows);
     setStep('review');
