@@ -40,8 +40,7 @@ export function detectLanguage(song) {
   if (!song) return 'other';
   const rawLang = String(song.language || song.more_info?.language || '').toLowerCase().trim();
   if (rawLang && rawLang !== 'unknown' && rawLang !== 'other') {
-    if (KNOWN_LANG_SET.has(rawLang)) return rawLang;
-    return 'other';
+    return rawLang;
   }
 
   const scriptText = `${song.title || ''} ${song.album || ''} ${song.artist || ''} ${song.singers || ''}`;

@@ -35,6 +35,12 @@ describe('same song: different id, cover or singer order', () => {
     expect(movieOf({ album: 'Leo (Original Motion Picture Soundtrack)' })).toBe('leo');
     expect(primaryArtist({ singers: 'Sid Sriram, X' })).toBe('sid sriram');
   });
+  it('Tamil and Telugu dubs of the same song never merge into one canonical song', () => {
+    const ta = { id: 'ta1', title: 'Kaavaalaa (From "Jailer")', album: 'Jailer', singers: 'Anirudh Ravichander, Shilpa Rao', artist: 'Anirudh Ravichander', duration: 190, language: 'tamil' };
+    const te = { id: 'te1', title: 'Kaavaalaa (From "Jailer")', album: 'Jailer (Telugu)', singers: 'Anirudh Ravichander, Shilpa Rao', artist: 'Anirudh Ravichander', duration: 190, language: 'telugu' };
+    expect(sameSong(ta, te)).toBe(false);
+    expect(sameVariant(ta, te)).toBe(false);
+  });
 });
 
 describe('versions of a song', () => {
