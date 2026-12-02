@@ -38,19 +38,24 @@ export function normalizeSearchLang(lang) {
  */
 export function detectLanguage(song) {
   if (!song) return 'other';
+  const metaText = `${song.title || ''} ${song.album || ''}`;
+  const scriptText = `${metaText} ${song.artist || ''} ${song.singers || ''}`;
+
+  // Explicit Tamil dubbing tag or Tamil script overrides mislabeled provider metadata
+  if (TAMIL_SCRIPT_RE.test(scriptText) || /[\[(-\s]tamil[\])\s]*$/i.test(metaText) || /\((?:from\s+["'][^"']*tamil[^"']*["']|tamil)\)|\[tamil\]/i.test(metaText)) {
+    return 'tamil';
+  }
+
   const rawLang = String(song.language || song.more_info?.language || '').toLowerCase().trim();
   if (rawLang && rawLang !== 'unknown' && rawLang !== 'other') {
     return rawLang;
   }
 
-  const scriptText = `${song.title || ''} ${song.album || ''} ${song.artist || ''} ${song.singers || ''}`;
-  if (TAMIL_SCRIPT_RE.test(scriptText)) return 'tamil';
   if (DEVANAGARI_SCRIPT_RE.test(scriptText)) return 'hindi';
   if (TELUGU_SCRIPT_RE.test(scriptText)) return 'telugu';
   if (KANNADA_SCRIPT_RE.test(scriptText)) return 'kannada';
   if (MALAYALAM_SCRIPT_RE.test(scriptText)) return 'malayalam';
 
-  const metaText = `${song.title || ''} ${song.album || ''}`;
   if (/\btamil\b/i.test(metaText)) return 'tamil';
   if (/\btelugu\b/i.test(metaText)) return 'telugu';
   if (/\bhindi\b/i.test(metaText)) return 'hindi';

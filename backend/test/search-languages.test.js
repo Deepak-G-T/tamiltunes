@@ -21,6 +21,7 @@ import { LruCacheService } from '../src/services/cacheService.js';
   assert.equal(detectLanguage({ title: 'ജിമിക്കി കമ്മൽ' }), 'malayalam', 'Malayalam script detected as malayalam');
   assert.equal(detectLanguage({ title: 'பவழ மல்லி' }), 'tamil', 'Tamil script detected as tamil');
   assert.equal(detectLanguage({ title: 'Kaavaalaa (Telugu)', album: 'Jailer' }), 'telugu', 'title heuristic detects telugu');
+  assert.equal(detectLanguage({ title: 'Srivalli (Tamil)', album: 'Pushpa - Tamil', language: 'telugu' }), 'tamil', 'explicit Tamil dub tag overrides mislabeled provider language');
   assert.equal(detectLanguage({ title: 'Kesariya (Hindi)' }), 'hindi', 'title heuristic detects hindi');
   assert.equal(detectLanguage({ title: 'Unknown Track 123', album: 'Random Album' }), 'other', 'unknown defaults to other');
   console.log('✓ search-languages: detection priority (provider -> script -> title -> other)');

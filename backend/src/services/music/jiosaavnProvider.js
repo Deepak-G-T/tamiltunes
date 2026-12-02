@@ -324,14 +324,17 @@ export class JioSaavnProvider extends MusicProvider {
         for (const s of formatted) {
           counts.set(s.language, (counts.get(s.language) || 0) + 1);
         }
+        const tamilCount = counts.get('tamil') || 0;
         let dominantLang = null;
         let dominantCount = 0;
         for (const [k, v] of counts.entries()) {
           if (v > dominantCount) { dominantLang = k; dominantCount = v; }
         }
-        if (dominantLang && dominantCount / formatted.length >= 0.70) {
-          const extraHint = dominantLang === 'tamil' ? `${primary} telugu` : `${primary} tamil`;
-          if (!qLower.includes('tamil') && !qLower.includes('telugu')) {
+        const needsTamilDubFetch = tamilCount === 0 && !qLower.includes('tamil');
+        const needsExtraLangFetch = dominantLang && dominantCount / formatted.length >= 0.70;
+        if (needsTamilDubFetch || needsExtraLangFetch) {
+          const extraHint = needsTamilDubFetch || dominantLang !== 'tamil' ? `${primary} tamil` : `${primary} telugu`;
+          if (!qLower.includes('tamil') && (!qLower.includes('telugu') || extraHint.endsWith('tamil'))) {
             const extraRes = await this._fetchDirect('search.getResults', { q: extraHint, p: '1', n: '15' }).catch(() => null);
             const newIds = [];
             for (const r of (extraRes?.results || [])) {
