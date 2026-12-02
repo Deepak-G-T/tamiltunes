@@ -130,6 +130,11 @@ try {
   assert.equal(uninvited.json.code, 'INVITE_ONLY');
   config.allowedEmails = origAllowed;
 
+  const blockedEmailRes = await call('POST', '/auth/register', {
+    body: { name: 'Blocked User', email: 'jonnys7j7k@gmail.com', password: 'password-12345' }
+  });
+  assert.equal(blockedEmailRes.status, 403, 'blocked email is refused even when ALLOWED_EMAILS is unset');
+
   const healthRaw = await fetch(`${BASE}/health`);
   assert.equal(healthRaw.headers.get('x-robots-tag'), 'noindex, nofollow', 'X-Robots-Tag prevents search engine indexing');
 

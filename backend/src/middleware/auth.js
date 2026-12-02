@@ -37,7 +37,7 @@ export const requireAuth = async (req, res, next) => {
       });
     }
 
-    if (user.isActive === false) {
+    if (user.isActive === false || config.blockedEmails?.has(String(user.email || '').trim().toLowerCase())) {
       return res.status(401).json({ success: false, message: 'Account has been deactivated' });
     }
 

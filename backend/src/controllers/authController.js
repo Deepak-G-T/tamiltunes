@@ -77,6 +77,7 @@ const BAD_LOGIN = { success: false, message: 'Invalid email or password' }; // t
 export const login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
+    if (!isEmailAllowed(email)) return res.status(403).json(INVITE_ONLY);
     const user = await db.user.findUnique({ where: { email } });
 
     // Check temporary lockout if configured

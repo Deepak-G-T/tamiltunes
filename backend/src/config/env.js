@@ -49,14 +49,17 @@ export const parseVideoConfig = (env = process.env) => ({
 
 /** Google sign-in client ids (public values, comma separated: the Web client and the Android client) and the admin emails. */
 const parseList = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
+const DEFAULT_BLOCKED_EMAILS = ['jonnys7j7k@gmail.com'];
 export const parseAuthConfig = (env = process.env) => {
   const prod = (env.NODE_ENV || 'development') === 'production';
   const adminEmails = new Set(parseList(env.ADMIN_EMAILS).map((e) => e.toLowerCase()));
   const allowedEmails = new Set(parseList(env.ALLOWED_EMAILS).map((e) => e.toLowerCase()));
+  const blockedEmails = new Set([...DEFAULT_BLOCKED_EMAILS, ...parseList(env.BLOCKED_EMAILS).map((e) => e.toLowerCase())]);
   return {
     googleClientIds: parseList(env.GOOGLE_CLIENT_IDS),
     adminEmails,
     allowedEmails,
+    blockedEmails,
     // In production an admin must be on the ADMIN_EMAILS list (an empty list means nobody is admin). Elsewhere (development, tests) the list is
     // only enforced when it is set.
     adminEmailsEnforced: prod || adminEmails.size > 0,
@@ -66,8 +69,9 @@ export const parseAuthConfig = (env = process.env) => {
 };
 export const isAdminEmail = (email, c = config) => c.adminEmails.has(String(email || '').trim().toLowerCase());
 export const isEmailAllowed = (email, c = config) => {
-  if (!c.allowedEmails || c.allowedEmails.size === 0) return true;
   const norm = String(email || '').trim().toLowerCase();
+  if (c.blockedEmails?.has(norm)) return false;
+  if (!c.allowedEmails || c.allowedEmails.size === 0) return true;
   return c.allowedEmails.has(norm) || c.adminEmails.has(norm);
 };
 
