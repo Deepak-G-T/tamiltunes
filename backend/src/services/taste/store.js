@@ -2,15 +2,16 @@
 import { usingPostgres, getPrismaClient } from '../../prisma/client.js';
 import { memoryEvents } from '../related/signalsStore.js';
 
-const present = (row) => row && ({ artists: [...row.artists], composers: [...row.composers], eras: [...row.eras], skipped: Boolean(row.skipped), updatedAt: row.updatedAt });
+const normLangs = (langs) => (Array.isArray(langs) && langs.length ? [...new Set(langs)] : ['tamil']);
+const present = (row) => row && ({ artists: [...row.artists], composers: [...row.composers], eras: [...row.eras], languages: normLangs(row.languages), skipped: Boolean(row.skipped), updatedAt: row.updatedAt });
 
 export function createMemoryTasteStore() {
   const rows = new Map();
   return {
     kind: 'memory',
     async get(userId) { return present(rows.get(userId)) || null; },
-    async put(userId, { artists, composers, eras, skipped }) {
-      rows.set(userId, { artists, composers, eras, skipped: Boolean(skipped), updatedAt: new Date() });
+    async put(userId, { artists, composers, eras, languages, skipped }) {
+      rows.set(userId, { artists, composers, eras, languages: normLangs(languages), skipped: Boolean(skipped), updatedAt: new Date() });
       return present(rows.get(userId));
     },
     async remove(userId) { return rows.delete(userId); },
@@ -23,8 +24,8 @@ export function createPrismaTasteStore(prisma) {
   return {
     kind: 'prisma',
     async get(userId) { return present(await prisma.userTaste.findUnique({ where: { userId } })); },
-    async put(userId, { artists, composers, eras, skipped }) {
-      const data = { artists, composers, eras, skipped: Boolean(skipped) };
+    async put(userId, { artists, composers, eras, languages, skipped }) {
+      const data = { artists, composers, eras, languages: normLangs(languages), skipped: Boolean(skipped) };
       return present(await prisma.userTaste.upsert({ where: { userId }, create: { userId, ...data }, update: data }));
     },
     async remove(userId) { return (await prisma.userTaste.deleteMany({ where: { userId } })).count > 0; },

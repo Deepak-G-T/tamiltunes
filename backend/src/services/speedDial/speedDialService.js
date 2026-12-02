@@ -2,6 +2,8 @@ import { LruCacheService } from '../cacheService.js';
 import { SPEED_DIAL } from './config.js';
 import { isCountedPlay } from './ranking.js';
 import { assembleSpeedDial } from './assemble.js';
+import { getTasteStore } from '../taste/store.js';
+import { DEFAULT_LANGUAGES } from '../taste/options.js';
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -24,10 +26,10 @@ export function createSpeedDialService({ store, songs, manager, cache = new LruC
   const key = (userId) => `sd_${userId}`;
   const invalidate = (userId) => cache.delete(key(userId));
 
-  /** Popular Tamil songs to fill empty slots: trending first, then melodies, gaana, 90s, 2000s and folk. */
-  async function suggestions() {
+  /** Popular songs to fill empty slots: trending first, then melodies, gaana, 90s, 2000s and folk. */
+  async function suggestions(allowedLanguages = DEFAULT_LANGUAGES) {
     try {
-      const feed = await manager.getHomeFeed();
+      const feed = await manager.getHomeFeed(allowedLanguages);
       return ['trending', 'melodies', 'gana', 'nineties', 'twoThousands', 'folk'].flatMap((k) => feed?.[k] || []).filter(hasStream);
     } catch {
       return [];
@@ -35,7 +37,9 @@ export function createSpeedDialService({ store, songs, manager, cache = new LruC
   }
 
   async function compute(userId) {
-    const [scores, overrides, sugg] = await Promise.all([store.scoreSongs(userId, now(), cfg), store.listOverrides(userId), suggestions()]);
+    const taste = await getTasteStore().get(userId).catch(() => null);
+    const allowedLanguages = taste?.languages?.length ? taste.languages : DEFAULT_LANGUAGES;
+    const [scores, overrides, sugg] = await Promise.all([store.scoreSongs(userId, now(), cfg), store.listOverrides(userId), suggestions(allowedLanguages)]);
     const ids = [...new Set([...scores.map((s) => s.songId), ...overrides.filter((o) => o.isPinned && !o.isHidden).map((o) => o.songId)])];
     const rows = ids.length ? await songs.byIds(ids) : [];
     const map = new Map(rows.map((r) => [r.id, r]));

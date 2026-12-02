@@ -353,13 +353,14 @@ export class MusicProviderManager {
    * Provider-side related songs for the radio. Merges the active provider's recommendations with the curated
    * catalogue's, tolerating any single provider failing. Cached briefly.
    */
-  async getRecommendations(id, limit = 30) {
-    const cacheKey = `reco_${this.providerName}_${id}_${limit}`;
+  async getRecommendations(id, limit = 30, language = 'tamil') {
+    const lang = String(language || 'tamil').toLowerCase().trim() || 'tamil';
+    const cacheKey = `reco_${this.providerName}_${id}_${limit}_${lang}`;
     const cached = musicCache.get(cacheKey);
     if (cached) return cached;
 
     const sources = [this.activeProvider, this.curated].filter((p) => typeof p?.getRecommendations === 'function');
-    const settled = await Promise.allSettled(sources.map((p) => p.getRecommendations(id, limit)));
+    const settled = await Promise.allSettled(sources.map((p) => p.getRecommendations(id, limit, lang)));
     const seen = new Set();
     const merged = [];
     for (const r of settled) {
@@ -406,8 +407,11 @@ export class MusicProviderManager {
   /**
    * Retrieve categorized home feed with 10-minute TTL cache
    */
-  async getHomeFeed() {
-    const cacheKey = `home_feed_${this.providerName}`;
+  async getHomeFeed(allowedLanguages = ['tamil']) {
+    const langs = Array.isArray(allowedLanguages) && allowedLanguages.length
+      ? [...new Set(allowedLanguages.map((l) => String(l).toLowerCase().trim()).filter(Boolean))].sort()
+      : ['tamil'];
+    const cacheKey = `home_feed_${this.providerName}_${langs.join(',')}`;
     const cached = musicCache.get(cacheKey);
     if (cached) {
       return cached;
@@ -419,15 +423,45 @@ export class MusicProviderManager {
       return ytFeed;
     }
 
-    // Base curated authentic tracks
-    const trendingCurated = CURATED_TAMIL_SONGS.filter((s) => s.category === 'trending');
-    const ninetiesCurated = CURATED_TAMIL_SONGS.filter((s) => s.category === '90s');
-    const twoThousandsCurated = CURATED_TAMIL_SONGS.filter((s) => s.category === '2000s');
-    const melodiesCurated = CURATED_TAMIL_SONGS.filter((s) => s.category === 'melodies');
-    const ganaCurated = CURATED_TAMIL_SONGS.filter((s) => s.category === 'gana');
-    const folkCurated = CURATED_TAMIL_SONGS.filter((s) => s.category === 'folk');
+    const includesTamil = langs.includes('tamil');
+    const extraLangs = langs.filter((l) => l !== 'tamil');
+
+    // Base curated authentic tracks (Tamil)
+    const trendingCurated = includesTamil ? CURATED_TAMIL_SONGS.filter((s) => s.category === 'trending') : [];
+    const ninetiesCurated = includesTamil ? CURATED_TAMIL_SONGS.filter((s) => s.category === '90s') : [];
+    const twoThousandsCurated = includesTamil ? CURATED_TAMIL_SONGS.filter((s) => s.category === '2000s') : [];
+    const melodiesCurated = includesTamil ? CURATED_TAMIL_SONGS.filter((s) => s.category === 'melodies') : [];
+    const ganaCurated = includesTamil ? CURATED_TAMIL_SONGS.filter((s) => s.category === 'gana') : [];
+    const folkCurated = includesTamil ? CURATED_TAMIL_SONGS.filter((s) => s.category === 'folk') : [];
 
     // Fetch live categories from active provider in parallel
+    const tamilQueries = includesTamil
+      ? [
+          this.activeProvider.searchSongs?.('leo jailer master anirudh tamil', 10, { lang: 'tamil' }).catch(() => []) || [],
+          this.activeProvider.searchSongs?.('vettaiyan goat sai abhyankkar tamil', 10, { lang: 'tamil' }).catch(() => []) || [],
+          this.activeProvider.searchSongs?.('ar rahman 90s hits tamil', 10, { lang: 'tamil' }).catch(() => []) || [],
+          this.activeProvider.searchSongs?.('harris jayaraj hits tamil', 10, { lang: 'tamil' }).catch(() => []) || [],
+          this.activeProvider.searchSongs?.('yuvan shankar raja melodies tamil', 10, { lang: 'tamil' }).catch(() => []) || [],
+          this.activeProvider.searchSongs?.('marana mass aaluma doluma vaathi coming danga maari', 10, { lang: 'tamil' }).catch(() => []) || [],
+          this.activeProvider.searchSongs?.('sid sriram romantic tamil', 10, { lang: 'tamil' }).catch(() => []) || [],
+          this.activeProvider.searchSongs?.('ilaiyaraaja sad evergreen tamil', 10, { lang: 'tamil' }).catch(() => []) || [],
+          this.activeProvider.searchSongs?.('anirudh dhee kuthu beats tamil', 10, { lang: 'tamil' }).catch(() => []) || [],
+          this.activeProvider.searchSongs?.('tamil instrumental violin flute', 10, { lang: 'tamil' }).catch(() => []) || []
+        ]
+      : Array.from({ length: 10 }, () => Promise.resolve([]));
+
+    const extraQueries = extraLangs.map((lang) =>
+      Promise.all([
+        this.activeProvider.searchSongs?.(`${lang} hit songs`, 10, { lang }).catch(() => []) || [],
+        this.activeProvider.searchSongs?.(`${lang} melodies`, 10, { lang }).catch(() => []) || [],
+      ])
+    );
+
+    const [tamilResults, extraResults] = await Promise.all([
+      Promise.all(tamilQueries),
+      Promise.all(extraQueries),
+    ]);
+
     const [
       liveTrending,
       liveLatest,
@@ -439,25 +473,21 @@ export class MusicProviderManager {
       liveSad,
       liveFolk,
       liveInstrumental
-    ] = await Promise.all([
-      this.activeProvider.searchSongs?.('leo jailer master anirudh tamil', 10).catch(() => []) || [],
-      this.activeProvider.searchSongs?.('vettaiyan goat sai abhyankkar tamil', 10).catch(() => []) || [],
-      this.activeProvider.searchSongs?.('ar rahman 90s hits tamil', 10).catch(() => []) || [],
-      this.activeProvider.searchSongs?.('harris jayaraj hits tamil', 10).catch(() => []) || [],
-      this.activeProvider.searchSongs?.('yuvan shankar raja melodies tamil', 10).catch(() => []) || [],
-      this.activeProvider.searchSongs?.('marana mass aaluma doluma vaathi coming danga maari', 10).catch(() => []) || [],
-      this.activeProvider.searchSongs?.('sid sriram romantic tamil', 10).catch(() => []) || [],
-      this.activeProvider.searchSongs?.('ilaiyaraaja sad evergreen tamil', 10).catch(() => []) || [],
-      this.activeProvider.searchSongs?.('anirudh dhee kuthu beats tamil', 10).catch(() => []) || [],
-      this.activeProvider.searchSongs?.('tamil instrumental violin flute', 10).catch(() => []) || []
-    ]);
+    ] = tamilResults;
+
+    for (const [eTrend, eMel] of extraResults) {
+      liveTrending.push(...eTrend);
+      liveLatest.push(...eTrend);
+      liveMelodies.push(...eMel);
+      liveLove.push(...eMel);
+    }
 
     // Combine curated with live results, verifying official film release
     const mergeUnique = (curated, live) => {
       const titles = new Set();
       const result = [];
       for (const s of [...curated, ...live]) {
-        if (!s || !s.title || !s.streamUrl || !isOfficialFilmRelease(s)) continue;
+        if (!s || !s.title || !s.streamUrl || !isOfficialFilmRelease(s, langs)) continue;
         const norm = s.title.toLowerCase().replace(/[^a-z0-9]/g, '');
         if (!titles.has(norm)) {
           titles.add(norm);

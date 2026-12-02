@@ -20,5 +20,16 @@ export const ERA_OPTIONS = [
   { id: '2020s', label: '2020s' },
 ];
 
-export const TASTE_LIMITS = { artists: 12, composers: 8, eras: 5 };
+export const LANGUAGE_OPTIONS = [
+  { id: 'tamil', label: 'Tamil' },
+  { id: 'telugu', label: 'Telugu' },
+  { id: 'hindi', label: 'Hindi' },
+  { id: 'malayalam', label: 'Malayalam' },
+  { id: 'kannada', label: 'Kannada' },
+  { id: 'english', label: 'English' },
+];
+
+export const DEFAULT_LANGUAGES = ['tamil'];
+export const TASTE_LIMITS = { artists: 12, composers: 8, eras: 5, languages: 6 };
 export const eraIds = () => ERA_OPTIONS.map((e) => e.id);
+export const languageIds = () => LANGUAGE_OPTIONS.map((l) => l.id);

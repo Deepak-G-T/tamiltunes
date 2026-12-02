@@ -351,6 +351,7 @@ model UserTaste {
   artists   String[] @default([])
   composers String[] @default([])
   eras      String[] @default([])
+  languages String[] @default(["tamil"])
   skipped   Boolean  @default(false) // chose "Skip for now": do not ask again
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

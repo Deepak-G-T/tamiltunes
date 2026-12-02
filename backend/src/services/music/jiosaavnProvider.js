@@ -453,10 +453,11 @@ export class JioSaavnProvider extends MusicProvider {
    * Provider-side recommendations (JioSaavn `reco.getreco`), used as candidates for the radio.
    * UNTESTED against the live API: it can only be checked from a network that reaches JioSaavn.
    */
-  async getRecommendations(id, limit = 30) {
+  async getRecommendations(id, limit = 30, language = 'tamil') {
     const pid = String(id).replace(/^saavn_/, '');
     if (!pid) return [];
-    const data = await this._fetchDirect('reco.getreco', { pid, language: 'tamil' });
+    const langParam = String(language || 'tamil').toLowerCase().trim() || 'tamil';
+    const data = await this._fetchDirect('reco.getreco', { pid, language: langParam });
     const list = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : Array.isArray(data?.songs) ? data.songs : [];
     return list.map((raw) => this._formatSong(raw)).filter(Boolean).slice(0, limit);
   }
