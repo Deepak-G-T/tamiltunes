@@ -152,6 +152,89 @@ async function run(browser) {
   await enter(page, '  big    boss  ');
   check('spaces are trimmed and collapsed', (await stored(page))[0] === 'big boss', JSON.stringify(await stored(page)));
   await ctx.close();
+
+  // 11. Recorded-fixture multi-language Search page behavior (no live network)
+  const langCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const langPage = await langCtx.newPage();
+  await langPage.addInitScript(() => {
+    localStorage.setItem('tamiltunes_token', 'audit_token');
+    localStorage.setItem('tamiltunes_user', JSON.stringify({ id: 'u1', name: 'Tester', email: 'tester@example.com', role: 'user' }));
+  });
+  const fixtures = {
+    'kaavaalaa:all': [
+      {
+        id: 'k_ta', title: 'Kaavaalaa (From "Jailer")', artist: 'Anirudh Ravichander, Shilpa Rao', album: 'Jailer',
+        duration: 190, language: 'tamil', streamUrl: 'https://aac.saavncdn.com/k_ta_320.mp4', isPlayable: true,
+        otherVersions: [{ id: 'k_te', title: 'Kaavaalaa (From "Jailer")', artist: 'Anirudh Ravichander', album: 'Jailer (Telugu)', duration: 190, language: 'telugu', streamUrl: 'https://aac.saavncdn.com/k_te_320.mp4', isPlayable: true }],
+      },
+      { id: 'k_hi', title: 'Kaavaalaa - Hindi Promo', artist: 'Shilpa Rao', album: 'Jailer Hindi', duration: 185, language: 'hindi', streamUrl: 'https://aac.saavncdn.com/k_hi_320.mp4', isPlayable: true, otherVersions: [] },
+    ],
+    'kaavaalaa:tamil': [
+      { id: 'k_ta', title: 'Kaavaalaa (From "Jailer")', artist: 'Anirudh Ravichander, Shilpa Rao', album: 'Jailer', duration: 190, language: 'tamil', streamUrl: 'https://aac.saavncdn.com/k_ta_320.mp4', isPlayable: true, otherVersions: [] },
+    ],
+    'kaavaalaa:telugu': [
+      { id: 'k_te', title: 'Kaavaalaa (From "Jailer")', artist: 'Anirudh Ravichander, Shilpa Rao', album: 'Jailer (Telugu)', duration: 190, language: 'telugu', streamUrl: 'https://aac.saavncdn.com/k_te_320.mp4', isPlayable: true, otherVersions: [] },
+    ],
+    'तुम तुम:all': [
+      { id: 'tum_hi', title: 'Tum Tum', artist: 'Sri Vardhini', album: 'Enemy (Hindi)', duration: 210, language: 'hindi', streamUrl: 'https://aac.saavncdn.com/tum_320.mp4', isPlayable: true, otherVersions: [] },
+    ],
+    'ജിമിക്കി കമ്മൽ:all': [
+      { id: 'jim_ml', title: 'Jimikki Kammal', artist: 'Vineeth Sreenivasan', album: 'Velipadinte Pusthakam', duration: 195, language: 'malayalam', streamUrl: 'https://aac.saavncdn.com/jim_320.mp4', isPlayable: true, otherVersions: [] },
+    ],
+  };
+  await langPage.route('**/api/**', (r) => {
+    const u = r.request().url();
+    if (/\/auth\/me/.test(u)) return r.fulfill({ json: { success: true, user: { id: 'u1', name: 'Tester', email: 'tester@example.com', role: 'user' } } });
+    if (/\/music\/search/.test(u)) {
+      const sp = new URL(u).searchParams;
+      const q = (sp.get('query') || '').trim();
+      const l = (sp.get('lang') || 'all').toLowerCase();
+      return r.fulfill({ json: { success: true, data: { songs: fixtures[`${q}:${l}`] || [], albums: [], artists: [], playlists: [] } } });
+    }
+    return r.fulfill({ json: { success: true } });
+  });
+  await langPage.route('https://aac.saavncdn.com/**', (r) => r.fulfill({ status: 200, contentType: 'audio/wav', body: wav }));
+  await langPage.goto(`${BASE}/search`);
+  await langPage.waitForSelector('input[aria-label="Search"]');
+  const langBox = langPage.locator('input[aria-label="Search"]');
+
+  // kaavaalaa in All
+  await langBox.fill('kaavaalaa');
+  await langBox.press('Enter');
+  await langPage.waitForSelector('[data-testid="song-language-badge"]');
+  const allBadges = await langPage.locator('[data-testid="song-language-badge"]').allInnerTexts();
+  check('kaavaalaa (All): 2 cards, Tamil first, Hindi second, Telugu dub hidden from main grid', allBadges.length === 2 && allBadges[0] === 'Tamil' && allBadges[1] === 'Hindi', JSON.stringify(allBadges));
+  await langPage.getByRole('button', { name: /Other versions \(1\)/ }).click();
+  const verText = await langPage.locator('ul li button').first().innerText();
+  check('kaavaalaa (All): Telugu dub appears under Other versions with Telugu tag', /Jailer \(Telugu\)/.test(verText) && /Telugu/.test(verText), verText);
+
+  // kaavaalaa in Tamil
+  await langPage.getByTestId('lang-chip-tamil').click();
+  await langPage.waitForTimeout(250);
+  const taBadges = await langPage.locator('[data-testid="song-language-badge"]').allInnerTexts();
+  check('kaavaalaa (Tamil): 1 Tamil card', JSON.stringify(taBadges) === JSON.stringify(['Tamil']), JSON.stringify(taBadges));
+
+  // kaavaalaa in Telugu
+  await langPage.getByTestId('lang-chip-telugu').click();
+  await langPage.waitForTimeout(250);
+  const teBadges = await langPage.locator('[data-testid="song-language-badge"]').allInnerTexts();
+  check('kaavaalaa (Telugu): 1 Telugu card', JSON.stringify(teBadges) === JSON.stringify(['Telugu']), JSON.stringify(teBadges));
+
+  // Devanagari query
+  await langPage.getByTestId('lang-chip-all').click();
+  await langBox.fill('तुम तुम');
+  await langBox.press('Enter');
+  await langPage.waitForTimeout(250);
+  const devBadges = await langPage.locator('[data-testid="song-language-badge"]').allInnerTexts();
+  check('Devanagari query "तुम तुम": 1 Hindi card ("Tum Tum")', JSON.stringify(devBadges) === JSON.stringify(['Hindi']), JSON.stringify(devBadges));
+
+  // Malayalam query
+  await langBox.fill('ജിമിക്കി കമ്മൽ');
+  await langBox.press('Enter');
+  await langPage.waitForTimeout(250);
+  const mlBadges = await langPage.locator('[data-testid="song-language-badge"]').allInnerTexts();
+  check('Malayalam query "ജിമിക്കി കമ്മൽ": 1 Malayalam card ("Jimikki Kammal")', JSON.stringify(mlBadges) === JSON.stringify(['Malayalam']), JSON.stringify(mlBadges));
+  await langCtx.close();
 }
 
 let server;

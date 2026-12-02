@@ -1,5 +1,9 @@
 # TamilTunes Release Notes
 
+## 1.0.44
+- Search now supports Telugu, Hindi, Malayalam, Kannada, English, and non-Latin scripts with language filter chips
+- Added a Languages setting for autoplay, Daily Mixes, Home shelves, and Speed dial fallbacks
+
 ## 1.0.43
 - Library now shows Your Playlists alongside Liked Songs
 - Playlist import now saves all matched songs (up to 500) instead of capping at 40

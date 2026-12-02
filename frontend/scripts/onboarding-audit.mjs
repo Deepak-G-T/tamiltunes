@@ -18,7 +18,8 @@ const check = (name, ok, detail = '') => { if (ok) { pass++; console.log(`PASS  
 const ARTISTS = ['Sid Sriram', 'Shreya Ghoshal', 'S. P. Balasubrahmanyam', 'K. J. Yesudas', 'Chinmayi', 'Karthik', 'Hariharan', 'S. Janaki', 'K. S. Chithra', 'Haricharan', 'Vijay Prakash', 'Benny Dayal', 'Andrea Jeremiah', 'Dhanush', 'Anirudh Ravichander', 'Yuvan Shankar Raja', 'Jonita Gandhi', 'Pradeep Kumar', 'Swetha Mohan', 'Unni Menon', 'Mano', 'T. M. Soundararajan', 'P. Susheela', 'Vijay Yesudas'];
 const COMPOSERS = ['Ilaiyaraaja', 'A. R. Rahman', 'Yuvan Shankar Raja', 'Anirudh Ravichander', 'Harris Jayaraj', 'D. Imman', 'G. V. Prakash Kumar', 'Santhosh Narayanan', 'Sam C. S.', 'Vidyasagar', 'Deva', 'M. S. Viswanathan', 'Hiphop Tamizha', 'Devi Sri Prasad', 'Sean Roldan', 'Ghibran'];
 const ERAS = [{ id: 'before-1990', label: 'Before 1990' }, { id: '90s', label: '90s' }, { id: '2000s', label: '2000s' }, { id: '2010s', label: '2010s' }, { id: '2020s', label: '2020s' }];
-const OPTIONS = { artists: ARTISTS, composers: COMPOSERS, eras: ERAS, limits: { artists: 12, composers: 8, eras: 5 } };
+const LANGUAGES = [{ id: 'tamil', label: 'Tamil' }, { id: 'telugu', label: 'Telugu' }, { id: 'hindi', label: 'Hindi' }, { id: 'malayalam', label: 'Malayalam' }, { id: 'kannada', label: 'Kannada' }, { id: 'english', label: 'English' }];
+const OPTIONS = { artists: ARTISTS, composers: COMPOSERS, eras: ERAS, languages: LANGUAGES, limits: { artists: 12, composers: 8, eras: 5, languages: 6 } };
 const FEED = { trending: [{ id: 'p1', title: 'Plain Song', artist: 'Someone', album: 'Plain Film', duration: 10, image: '', streamUrl: 'https://aac.saavncdn.com/p1_320.mp4', source: 'audio' }], latest: [], gana: [], nineties: [], twoThousands: [], melodies: [], love: [], sad: [], folk: [], instrumental: [], popularAlbums: [], popularArtists: [], albums: [], artists: [] };
 
 async function startPreview() {
@@ -76,7 +77,7 @@ try {
     await page.goto(`${BASE}/`);
     await page.waitForSelector('[data-testid=welcome-step-artists]', { timeout: 10000 });
     check('[flow] a new account is taken to the picker from Home', /\/welcome/.test(page.url()));
-    check('[flow] three steps in the progress bar', (await page.locator('[role=progressbar] > span').count()) === 3);
+    check('[flow] four steps in the progress bar', (await page.locator('[role=progressbar] > span').count()) === 4);
     check('[flow] the singers are offered (24)', (await choices(page).count()) === 24);
     check('[flow] nothing is selected at the start', (await page.locator('[data-testid=choice][aria-pressed=true]').count()) === 0 && /0 of 12/.test(await count(page)));
     await pick(page, 'Sid Sriram'); await pick(page, 'Chinmayi'); await pick(page, 'Karthik');
@@ -94,12 +95,14 @@ try {
     await page.getByTestId('welcome-next').click();
     await page.getByTestId('welcome-next').click();
     await page.waitForSelector('[data-testid=welcome-step-eras]');
-    check('[flow] the last step shows the eras (5) and the button says Finish', (await choices(page).count()) === 5 && /Finish/.test(await page.getByTestId('welcome-next').innerText()));
     await pick(page, '90s'); await pick(page, '2010s');
+    await page.getByTestId('welcome-next').click();
+    await page.waitForSelector('[data-testid=welcome-step-languages]');
+    check('[flow] the last step shows the languages (6) and the button says Finish', (await choices(page).count()) === 6 && /Finish/.test(await page.getByTestId('welcome-next').innerText()));
     await page.getByTestId('welcome-next').click();
     await page.waitForSelector('[data-testid=wrapped-banner], text=Plain Song', { timeout: 8000 }).catch(() => {});
     await page.waitForTimeout(300);
-    check('[flow] Finish saves exactly the picks, in the order chosen', state.puts.length === 1 && JSON.stringify(state.puts[0]) === JSON.stringify({ artists: ['Sid Sriram', 'Karthik', 'Chinmayi'], composers: ['Ilaiyaraaja', 'A. R. Rahman'], eras: ['90s', '2010s'] }), JSON.stringify(state.puts));
+    check('[flow] Finish saves exactly the picks, in the order chosen', state.puts.length === 1 && JSON.stringify(state.puts[0]) === JSON.stringify({ artists: ['Sid Sriram', 'Karthik', 'Chinmayi'], composers: ['Ilaiyaraaja', 'A. R. Rahman'], eras: ['90s', '2010s'], languages: ['tamil'] }), JSON.stringify(state.puts));
     check('[flow] and returns Home', !/\/welcome/.test(page.url()));
     check('[flow] with a friendly message', (await page.getByText('Your Daily Mixes are being built from your picks.').count()) === 1);
     await page.goto(`${BASE}/explore`); await page.waitForTimeout(500);
@@ -145,8 +148,8 @@ try {
     await second.page.goto(`${BASE}/welcome`);
     await second.page.waitForSelector('[data-testid=welcome-step-artists]');
     await second.page.getByRole('button', { name: 'Sid Sriram', exact: true }).click();
-    for (let i = 0; i < 2; i++) await second.page.getByTestId('welcome-next').click();
-    await second.page.waitForSelector('[data-testid=welcome-step-eras]');
+    for (let i = 0; i < 3; i++) await second.page.getByTestId('welcome-next').click();
+    await second.page.waitForSelector('[data-testid=welcome-step-languages]');
     await second.page.getByTestId('welcome-next').click();
     await second.page.waitForSelector('[role=alert]');
     check('[save] a failed save shows a message and keeps the picks on screen', /Could not save/.test(await second.page.locator('[role=alert]').innerText()) && /welcome/.test(second.page.url()));
@@ -181,12 +184,12 @@ try {
     await page.waitForSelector('[data-testid=welcome-step-artists]');
     check('[edit] the saved picks are filled in', (await page.locator('[data-testid=choice][aria-pressed=true]').count()) === 2 && /2 of 12/.test(await count(page)));
     check('[edit] there is a Close button, not "Skip for now"', (await page.getByRole('button', { name: 'Close' }).count()) === 1 && (await page.getByRole('button', { name: 'Skip for now' }).count()) === 0);
-    await page.getByTestId('welcome-next').click(); await page.getByTestId('welcome-next').click();
-    await page.waitForSelector('[data-testid=welcome-step-eras]');
+    await page.getByTestId('welcome-next').click(); await page.getByTestId('welcome-next').click(); await page.getByTestId('welcome-next').click();
+    await page.waitForSelector('[data-testid=welcome-step-languages]');
     check('[edit] the last button says Save', /Save/.test(await page.getByTestId('welcome-next').innerText()));
     await page.getByTestId('welcome-next').click();
     await page.waitForTimeout(400);
-    check('[edit] saving sends the picks again', state.puts.length === 1 && JSON.stringify(state.puts[0]) === JSON.stringify({ artists: ['Sid Sriram', 'Karthik'], composers: ['Deva'], eras: ['2000s'] }), JSON.stringify(state.puts));
+    check('[edit] saving sends the picks again', state.puts.length === 1 && JSON.stringify(state.puts[0]) === JSON.stringify({ artists: ['Sid Sriram', 'Karthik'], composers: ['Deva'], eras: ['2000s'], languages: ['tamil'] }), JSON.stringify(state.puts));
     await ctx.close();
   }
 

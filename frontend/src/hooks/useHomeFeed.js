@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../services/api';
 import { newVisit, readShown, writeShown } from '../lib/homeVisit';
+import { getPreferredLanguages } from '../lib/taste';
 
 const TAB_PARAM = { '90s': 'nineties', '2000s': 'twoThousands' }; // category chip -> server tab name
 
@@ -36,6 +37,8 @@ export function useHomeFeed({ tab, ready, excludeIds, artists = [] }) {
     params.visit = visit.current;
     if (avoid.current.length) params.avoid = avoid.current.join(',');
     if (artistsRef.current.length) params.artists = artistsRef.current.join(',');
+    const langs = getPreferredLanguages();
+    if (langs.length) params.langs = langs.join(',');
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setState((s) => ({ ...s, status: s.sections.length ? 'refreshing' : 'loading' })); // keep what is on screen while a new tab loads
     api.get('/home', { params })

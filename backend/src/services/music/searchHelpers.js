@@ -1,22 +1,71 @@
 import {
   transliterateTamil,
+  transliterateIndic,
   phoneticText,
   titleSimilarity,
   clusterSongs,
   compareVersions,
   isCompilation,
+  DURATION_TOLERANCE,
 } from '../related/identity.js';
 
 const TAMIL_SCRIPT_RE = /[\u0b80-\u0bff]/;
+const DEVANAGARI_SCRIPT_RE = /[\u0900-\u097f]/;
+const TELUGU_SCRIPT_RE = /[\u0c00-\u0c7f]/;
+const KANNADA_SCRIPT_RE = /[\u0c80-\u0cff]/;
+const MALAYALAM_SCRIPT_RE = /[\u0d00-\u0d7f]/;
+const INDIC_SCRIPT_RE = /[\u0b80-\u0bff\u0900-\u097f\u0c00-\u0c7f\u0c80-\u0cff\u0d00-\u0d7f]/;
 const FILLER_SUFFIX_RE = /\s+\b(?:song|songs|mp3|audio|video|lyrics)\b$/i;
 const DROP_LANGS = new Set(['telugu', 'hindi', 'kannada', 'malayalam']);
 const DROP_TITLE_TAG_RE = /\[(telugu|hindi|kannada|malayalam)\]/i;
 
+export const SUPPORTED_LANGUAGES = ['tamil', 'telugu', 'hindi', 'malayalam', 'kannada', 'english'];
+export const SEARCH_FILTER_LANGUAGES = ['all', ...SUPPORTED_LANGUAGES];
+const KNOWN_LANG_SET = new Set(SUPPORTED_LANGUAGES);
+
+export function normalizeSearchLang(lang) {
+  const l = String(lang || '').toLowerCase().trim();
+  if (!l || l === 'all') return 'all';
+  return KNOWN_LANG_SET.has(l) ? l : 'all';
+}
+
+/**
+ * Reliable language detection:
+ * 1) Provider language field (when known and not 'unknown'/'other')
+ * 2) Unicode script detection (Tamil, Devanagari/Hindi, Telugu, Kannada, Malayalam)
+ * 3) Title / album heuristics
+ * 4) Fallback to 'other'
+ */
+export function detectLanguage(song) {
+  if (!song) return 'other';
+  const rawLang = String(song.language || song.more_info?.language || '').toLowerCase().trim();
+  if (rawLang && rawLang !== 'unknown' && rawLang !== 'other') {
+    return rawLang;
+  }
+
+  const scriptText = `${song.title || ''} ${song.album || ''} ${song.artist || ''} ${song.singers || ''}`;
+  if (TAMIL_SCRIPT_RE.test(scriptText)) return 'tamil';
+  if (DEVANAGARI_SCRIPT_RE.test(scriptText)) return 'hindi';
+  if (TELUGU_SCRIPT_RE.test(scriptText)) return 'telugu';
+  if (KANNADA_SCRIPT_RE.test(scriptText)) return 'kannada';
+  if (MALAYALAM_SCRIPT_RE.test(scriptText)) return 'malayalam';
+
+  const metaText = `${song.title || ''} ${song.album || ''}`;
+  if (/\btamil\b/i.test(metaText)) return 'tamil';
+  if (/\btelugu\b/i.test(metaText)) return 'telugu';
+  if (/\bhindi\b/i.test(metaText)) return 'hindi';
+  if (/\bmalayalam\b/i.test(metaText)) return 'malayalam';
+  if (/\bkannada\b/i.test(metaText)) return 'kannada';
+  if (/\benglish\b/i.test(metaText)) return 'english';
+
+  return 'other';
+}
+
 /**
  * Generates up to 3 search query variants:
  *  1) Original trimmed query
- *  2) Tamil->Latin transliteration (or filler-stripped / Tanglish-normalized form)
- *  3) Alternate Tanglish spelling (e.g. t<->d or space-collapsed)
+ *  2) Indic->Latin transliteration (Tamil, Devanagari, Telugu, Kannada, Malayalam) or filler-stripped form
+ *  3) Phonetic / alternate spelling
  */
 export function buildSearchQueryVariants(query) {
   const raw = String(query || '').trim();
@@ -45,6 +94,11 @@ export function buildSearchQueryVariants(query) {
     if (phon && phon.includes('t')) {
       push(phon.replace(/t/g, 'd'));
     }
+  } else if (INDIC_SCRIPT_RE.test(raw)) {
+    const latin = transliterateIndic(raw).replace(/\s+/g, ' ').trim();
+    const phon = phoneticText(latin);
+    if (phon) push(phon);
+    if (latin) push(latin);
   } else {
     const phon = phoneticText(stripped || raw);
     if (phon) push(phon);
@@ -113,47 +167,94 @@ function queryRelevanceScore(song, queryVariants) {
 }
 
 /**
- * Deduplicates by provider id first, groups canonical duplicates without dropping any song,
- * attaches `otherVersions` to each group's best version, and ranks by phonetic relevance.
+ * Deduplicates by provider id first, groups canonical duplicates (keeping different languages separate),
+ * attaches `otherVersions` (plus cross-language dubs with a language tag) to each group's best version,
+ * and ranks by language preference (Tamil first for "All") and phonetic relevance.
  */
-export function groupSearchResults(songs, query) {
+export function groupSearchResults(songs, query, options = {}) {
+  const langFilter = normalizeSearchLang(options?.lang);
   const byId = new Map();
   for (const s of songs || []) {
     if (s && s.id && !byId.has(s.id)) {
-      byId.set(s.id, s);
+      const detected = detectLanguage(s);
+      byId.set(s.id, { ...s, language: detected });
     }
   }
-  const deduped = [...byId.values()];
+  let deduped = [...byId.values()];
+  if (langFilter !== 'all') {
+    deduped = deduped.filter((s) => s.language === langFilter);
+  }
   if (deduped.length === 0) return [];
 
   const variants = buildSearchQueryVariants(query);
   const { groups } = clusterSongs(deduped);
 
+  const toVersionItem = (v, canonicalId, extra = {}) => ({
+    id: v.id,
+    title: v.title,
+    artist: v.artist,
+    singers: v.singers,
+    album: v.album,
+    duration: v.duration,
+    image: v.image,
+    year: v.year,
+    language: v.language || detectLanguage(v),
+    playCount: Number(v.playCount) || 0,
+    streamUrl: v.streamUrl,
+    isPlayable: v.isPlayable !== false && Boolean(v.streamUrl),
+    canonicalId,
+    ...extra,
+  });
+
   const grouped = groups.map((g) => {
     const sorted = [...g.songs].sort(compareVersions);
     const best = sorted[0];
-    const otherVersions = sorted.slice(1).map((v) => ({
-      id: v.id,
-      title: v.title,
-      artist: v.artist,
-      singers: v.singers,
-      album: v.album,
-      duration: v.duration,
-      image: v.image,
-      year: v.year,
-      playCount: Number(v.playCount) || 0,
-      streamUrl: v.streamUrl,
-      isPlayable: v.isPlayable !== false && Boolean(v.streamUrl),
-      canonicalId: g.canonicalId,
-    }));
+    const otherVersions = sorted.slice(1).map((v) => toVersionItem(v, g.canonicalId));
     return {
       ...best,
+      language: best.language || detectLanguage(best),
       canonicalId: g.canonicalId,
       isPlayable: best.isPlayable !== false && Boolean(best.streamUrl),
       otherVersions,
     };
   });
 
-  grouped.sort((a, b) => queryRelevanceScore(b, variants) - queryRelevanceScore(a, variants));
-  return grouped;
+  // Cross-link dubs under the Tamil original's "Other versions" (when showing All) without merging canonical groups or replacing the original
+  const dubIndicesToHide = new Set();
+  if (langFilter === 'all' && grouped.length > 1) {
+    const isDubPair = (a, b) => {
+      if (!a || !b || a.language === b.language) return false;
+      const sim = titleSimilarity(a, b);
+      if (sim < 0.85) return false;
+      const da = Number(a.duration) || 0;
+      const db = Number(b.duration) || 0;
+      if (da > 0 && db > 0 && Math.abs(da - db) > DURATION_TOLERANCE + 4) return false;
+      return true;
+    };
+    for (const item of grouped) {
+      if (item.language !== 'tamil') continue;
+      for (let j = 0; j < grouped.length; j++) {
+        const other = grouped[j];
+        if (other === item || !isDubPair(item, other)) continue;
+        if (!item.otherVersions.some((v) => v.id === other.id)) {
+          item.otherVersions.push(toVersionItem(other, other.canonicalId, { isDub: true }));
+        }
+        dubIndicesToHide.add(j);
+      }
+    }
+  }
+
+  const visible = dubIndicesToHide.size > 0
+    ? grouped.filter((_, idx) => !dubIndicesToHide.has(idx))
+    : grouped;
+
+  visible.sort((a, b) => {
+    if (langFilter === 'all') {
+      const aTamil = a.language === 'tamil' ? 1 : 0;
+      const bTamil = b.language === 'tamil' ? 1 : 0;
+      if (bTamil !== aTamil) return bTamil - aTamil;
+    }
+    return queryRelevanceScore(b, variants) - queryRelevanceScore(a, variants);
+  });
+  return visible;
 }

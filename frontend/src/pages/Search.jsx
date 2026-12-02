@@ -16,9 +16,20 @@ const POPULAR_SEARCHES = [
   'Harris Jayaraj', 'Yuvan Shankar Raja', 'Sid Sriram', 'Ponniyin Selvan', 'Kantara', 'Vikram'
 ];
 
+const LANGUAGE_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'tamil', label: 'Tamil' },
+  { id: 'telugu', label: 'Telugu' },
+  { id: 'hindi', label: 'Hindi' },
+  { id: 'malayalam', label: 'Malayalam' },
+  { id: 'kannada', label: 'Kannada' },
+  { id: 'english', label: 'English' },
+];
+
 const Search = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryParam = searchParams.get('q') || '';
+  const langParam = searchParams.get('lang') || 'all';
   const { onOpenAddToPlaylist } = useOutletContext();
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
@@ -26,6 +37,10 @@ const Search = () => {
   const [searchTerm, setSearchTerm] = useState(queryParam);
   const [debouncedTerm, setDebouncedTerm] = useState(queryParam);
   const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'songs' | 'albums' | 'artists'
+  const [activeLang, setActiveLang] = useState(
+    LANGUAGE_FILTERS.some((l) => l.id === langParam) ? langParam : 'all'
+  );
+  const [retryTick, setRetryTick] = useState(0);
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState({ songs: [], albums: [], artists: [], playlists: [] });
   const [missingReportedFor, setMissingReportedFor] = useState('');
@@ -39,16 +54,18 @@ const Search = () => {
     const handler = setTimeout(() => {
       setDebouncedTerm(searchTerm);
       if (searchTerm.trim()) {
-        setSearchParams({ q: searchTerm.trim() }, { replace: true }); // replace: typing must not fill the Back button either
+        const nextParams = { q: searchTerm.trim() };
+        if (activeLang !== 'all') nextParams.lang = activeLang;
+        setSearchParams(nextParams, { replace: true }); // replace: typing must not fill the Back button either
       } else {
         setSearchParams({}, { replace: true });
       }
     }, 350);
 
     return () => clearTimeout(handler);
-  }, [searchTerm, setSearchParams]);
+  }, [searchTerm, activeLang, setSearchParams]);
 
-  // Execute search when debounced term changes
+  // Execute search when debounced term, filter, or language changes
   useEffect(() => {
     if (!debouncedTerm.trim()) {
       setResults({ songs: [], albums: [], artists: [], playlists: [] });
@@ -63,7 +80,8 @@ const Search = () => {
     api.get('/music/search', {
       params: {
         query: debouncedTerm,
-        type: activeFilter === 'videos' ? 'songs' : activeFilter // "Videos" = songs that have a video, picked out here (the server has no videos type)
+        type: activeFilter === 'videos' ? 'songs' : activeFilter, // "Videos" = songs that have a video, picked out here (the server has no videos type)
+        ...(activeLang !== 'all' ? { lang: activeLang } : {}),
       }
     })
       .then(({ data }) => {
@@ -71,11 +89,11 @@ const Search = () => {
           if (data.success) {
             setResults(data.data || { songs: [], albums: [], artists: [], playlists: [] });
           } else {
-            setError(data.message || 'No results found');
+            setError(data.message || 'Search failed. Please try again.');
           }
         }
       })
-      .catch((err) => {
+      .catch(() => {
         if (isMounted) {
           setError('Search failed. Please check network connection or try again.');
         }
@@ -87,7 +105,7 @@ const Search = () => {
     return () => {
       isMounted = false;
     };
-  }, [debouncedTerm, activeFilter]);
+  }, [debouncedTerm, activeFilter, activeLang, retryTick]);
 
   const handleClear = () => {
     setSearchTerm('');
@@ -165,23 +183,46 @@ const Search = () => {
         )}
       </div>
 
-      {/* Filter Tabs */}
+      {/* Filter Tabs & Language Chips */}
       {debouncedTerm && (
-        <div className="flex items-center gap-2">
-          {['all', 'songs', 'videos', 'albums', 'artists', 'playlists'].map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveFilter(tab)}
-              aria-pressed={activeFilter === tab}
-              className={`px-4 py-1.5 rounded-full text-sm font-medium capitalize transition-colors ${
-                activeFilter === tab
-                  ? 'bg-white text-black'
-                  : 'bg-white/10 text-white hover:bg-white/20'
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Filter by type">
+            {['all', 'songs', 'videos', 'albums', 'artists', 'playlists'].map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setActiveFilter(tab)}
+                aria-pressed={activeFilter === tab}
+                className={`shrink-0 px-4 py-1.5 rounded-full text-sm font-medium capitalize transition-colors ${
+                  activeFilter === tab
+                    ? 'bg-white text-black'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Filter by language" data-testid="search-language-filters">
+            {LANGUAGE_FILTERS.map((lang) => (
+              <button
+                key={lang.id}
+                type="button"
+                onClick={() => setActiveLang(lang.id)}
+                aria-pressed={activeLang === lang.id}
+                aria-label={`Filter results by ${lang.label}`}
+                data-testid={`lang-chip-${lang.id}`}
+                className={`shrink-0 px-3.5 py-1 rounded-full text-xs font-semibold transition-colors ${
+                  activeLang === lang.id
+                    ? 'bg-brand-500 text-black'
+                    : 'bg-surface-3 text-zinc-300 hover:bg-surface-4 hover:text-white'
+                }`}
+              >
+                {lang.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -189,14 +230,22 @@ const Search = () => {
       {loading && (
         <div className="py-16 flex flex-col items-center justify-center text-zinc-400 gap-3">
           <Loader2 className="w-8 h-8 text-brand-500 animate-spin" />
-          <p className="text-xs">Searching Tamil catalog...</p>
+          <p className="text-xs">Searching catalog...</p>
         </div>
       )}
 
-      {/* Error state */}
+      {/* Error state with Retry */}
       {!loading && error && (
-        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs text-center">
-          {error}
+        <div className="p-5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-200 text-xs flex flex-col items-center gap-3 text-center" role="alert" data-testid="search-error">
+          <p>{error}</p>
+          <button
+            type="button"
+            onClick={() => setRetryTick((t) => t + 1)}
+            data-testid="search-retry"
+            className="px-4 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-black font-semibold text-xs transition-colors"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -224,6 +273,7 @@ const Search = () => {
                     key={song.id}
                     song={song}
                     radio
+                    showLanguage
                     playlist={playableSongs}
                     onAddToPlaylist={onOpenAddToPlaylist}
                   />

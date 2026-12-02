@@ -1,7 +1,7 @@
 import CryptoJS from 'crypto-js';
 import { MusicProvider } from './musicProvider.js';
 import { config } from '../../config/env.js';
-import { buildSearchQueryVariants, shouldDropLanguage } from './searchHelpers.js';
+import { buildSearchQueryVariants, detectLanguage, normalizeSearchLang } from './searchHelpers.js';
 
 const DES_KEY = CryptoJS.enc.Utf8.parse('38346591');
 const LOCAL_PYTHON_JIOSAAVN_URL = 'http://127.0.0.1:5100';
@@ -134,7 +134,7 @@ export class JioSaavnProvider extends MusicProvider {
       image,
       year: raw.year || raw.more_info?.year || '2024',
       streamUrl: streamUrl || null,
-      language: raw.language || raw.more_info?.language || 'tamil',
+      language: detectLanguage(raw),
       provider: 'jiosaavn',
       source: 'audio',
       isPlayable: !!streamUrl,
@@ -215,9 +215,10 @@ export class JioSaavnProvider extends MusicProvider {
     }
   }
 
-  async searchSongs(query, limit = 25, { fast = false } = {}) {
+  async searchSongs(query, limit = 25, { fast = false, lang = 'all' } = {}) {
     const qLower = query.toLowerCase().trim();
-    const cacheKey = `${qLower}:${limit}:${fast ? 'f' : 's'}`;
+    const normLang = normalizeSearchLang(lang);
+    const cacheKey = `${qLower}:${limit}:${fast ? 'f' : 's'}:${normLang}`;
     const cached = this.searchCache.get(cacheKey);
     if (cached && Date.now() - cached.at < this.searchCacheTimeoutMs) {
       return cached.songs;
@@ -225,7 +226,9 @@ export class JioSaavnProvider extends MusicProvider {
 
     const variants = buildSearchQueryVariants(query);
     const primary = variants[0] || query;
-    const tamilQuery = qLower.includes('tamil') ? primary : `${primary} tamil`;
+    const langHintQuery = normLang !== 'all'
+      ? (qLower.includes(normLang) ? primary : `${primary} ${normLang}`)
+      : null;
 
     // Fast mode (used by bulk playlist import): try 1 primary call first; only fan out if empty
     let searchResponses;
@@ -235,16 +238,22 @@ export class JioSaavnProvider extends MusicProvider {
       if (firstRes?.results?.length > 0) {
         searchResponses = [firstRes];
       } else {
+        const fallbacks = [langHintQuery || `${primary} tamil`, variants[1]].filter(Boolean).slice(0, 2);
         searchResponses = await Promise.all(
-          [tamilQuery, variants[1]].filter(Boolean).slice(0, 2).map((q) =>
+          fallbacks.map((q) =>
             this._fetchDirect('search.getResults', { q, p: '1', n: '15' }).catch(() => null)
           )
         );
+        if (!firstRes && searchResponses.every((r) => r === null)) {
+          throw new Error('Provider search unavailable');
+        }
       }
     } else {
-      // Cap upstream search calls per query: original + tamilQuery + up to 1 extra variant + autocomplete
+      // Cap upstream search calls per query: <= 5 normal, <= 7 with page 2 / complementary query
       const searchQueries = [primary];
-      if (tamilQuery.toLowerCase() !== primary.toLowerCase()) searchQueries.push(tamilQuery);
+      if (langHintQuery && langHintQuery.toLowerCase() !== primary.toLowerCase()) {
+        searchQueries.push(langHintQuery);
+      }
       if (variants[1] && !searchQueries.some((x) => x.toLowerCase() === variants[1].toLowerCase())) {
         searchQueries.push(variants[1]);
       } else if (variants[2] && !searchQueries.some((x) => x.toLowerCase() === variants[2].toLowerCase())) {
@@ -259,6 +268,9 @@ export class JioSaavnProvider extends MusicProvider {
         ),
         this._fetchDirect('autocomplete.get', { query: variants[1] || primary, includeMetaTags: '1' }).catch(() => null),
       ]);
+      if (searchResponses.every((r) => r === null) && autoData === null) {
+        throw new Error('Provider search unavailable');
+      }
     }
 
     const candidateIdList = [];
@@ -285,51 +297,70 @@ export class JioSaavnProvider extends MusicProvider {
 
     // Fetch full song details (batch 1: up to 30 IDs)
     const rawSongs = await fetchDetailsBatch(candidateIdList.slice(0, 30));
+    let formatted = rawSongs.map((c) => this._formatSong(c)).filter(Boolean);
 
-    // Format ALL candidates (including unplayable tracks so UI can show "Not available")
-    const formatAndFilter = (rawList) => {
-      const all = rawList.map((c) => this._formatSong(c)).filter(Boolean);
-      const kept = all.filter((s) => !shouldDropLanguage(s, qLower));
-      return { total: all.length, kept };
-    };
-
-    let { total: p1Total, kept: formatted } = formatAndFilter(rawSongs);
-
-    // If > 30% of page 1 was dropped by language filter, fetch page 2 and merge
-    if (p1Total > 0 && (p1Total - formatted.length) / p1Total > 0.30) {
-      const page2Query = variants[1] || primary;
-      const p2Res = await this._fetchDirect('search.getResults', { q: page2Query, p: '2', n: '20' }).catch(() => null);
-      const newIds = [];
-      for (const r of (p2Res?.results || [])) {
-        if (r?.id && !seenIds.has(r.id)) {
-          seenIds.add(r.id);
-          newIds.push(r.id);
+    // Complementary or page-2 fetch (keeps total calls <= 7)
+    if (!fast && formatted.length > 0) {
+      if (normLang !== 'all') {
+        const nonMatching = formatted.filter((s) => s.language !== normLang).length;
+        if (nonMatching / formatted.length > 0.30) {
+          const page2Query = langHintQuery || variants[1] || primary;
+          const p2Res = await this._fetchDirect('search.getResults', { q: page2Query, p: '2', n: '20' }).catch(() => null);
+          const newIds = [];
+          for (const r of (p2Res?.results || [])) {
+            if (r?.id && !seenIds.has(r.id)) { seenIds.add(r.id); newIds.push(r.id); }
+          }
+          if (newIds.length > 0) {
+            const p2Raw = await fetchDetailsBatch(newIds.slice(0, 20));
+            const mergedById = new Map(formatted.map((s) => [s.id, s]));
+            for (const s of p2Raw.map((c) => this._formatSong(c)).filter(Boolean)) {
+              if (!mergedById.has(s.id)) mergedById.set(s.id, s);
+            }
+            formatted = [...mergedById.values()];
+          }
         }
-      }
-      if (newIds.length > 0) {
-        const p2Raw = await fetchDetailsBatch(newIds.slice(0, 20));
-        const p2Filtered = formatAndFilter(p2Raw).kept;
-        const mergedById = new Map(formatted.map((s) => [s.id, s]));
-        for (const s of p2Filtered) {
-          if (!mergedById.has(s.id)) mergedById.set(s.id, s);
+      } else if (formatted.length >= 2) {
+        const counts = new Map();
+        for (const s of formatted) {
+          counts.set(s.language, (counts.get(s.language) || 0) + 1);
         }
-        formatted = [...mergedById.values()];
+        let dominantLang = null;
+        let dominantCount = 0;
+        for (const [k, v] of counts.entries()) {
+          if (v > dominantCount) { dominantLang = k; dominantCount = v; }
+        }
+        if (dominantLang && dominantCount / formatted.length >= 0.70) {
+          const extraHint = dominantLang === 'tamil' ? `${primary} telugu` : `${primary} tamil`;
+          if (!qLower.includes('tamil') && !qLower.includes('telugu')) {
+            const extraRes = await this._fetchDirect('search.getResults', { q: extraHint, p: '1', n: '15' }).catch(() => null);
+            const newIds = [];
+            for (const r of (extraRes?.results || [])) {
+              if (r?.id && !seenIds.has(r.id)) { seenIds.add(r.id); newIds.push(r.id); }
+            }
+            if (newIds.length > 0) {
+              const extraRaw = await fetchDetailsBatch(newIds.slice(0, 15));
+              const mergedById = new Map(formatted.map((s) => [s.id, s]));
+              for (const s of extraRaw.map((c) => this._formatSong(c)).filter(Boolean)) {
+                if (!mergedById.has(s.id)) mergedById.set(s.id, s);
+              }
+              formatted = [...mergedById.values()];
+            }
+          }
+        }
       }
     }
 
-    // Prioritize authentic Tamil tracks, then playable tracks
+    if (normLang !== 'all') {
+      formatted = formatted.filter((s) => s.language === normLang);
+    }
+
+    // For "All", prioritize Tamil first, then playable tracks; for specific lang, playable first
     formatted.sort((a, b) => {
-      const aTamil = (
-        (a.language && a.language.toLowerCase() === 'tamil') ||
-        a.title.toLowerCase().includes('tamil') ||
-        a.album.toLowerCase().includes('tamil')
-      ) ? 1 : 0;
-      const bTamil = (
-        (b.language && b.language.toLowerCase() === 'tamil') ||
-        b.title.toLowerCase().includes('tamil') ||
-        b.album.toLowerCase().includes('tamil')
-      ) ? 1 : 0;
-      if (bTamil !== aTamil) return bTamil - aTamil;
+      if (normLang === 'all') {
+        const aTamil = a.language === 'tamil' ? 1 : 0;
+        const bTamil = b.language === 'tamil' ? 1 : 0;
+        if (bTamil !== aTamil) return bTamil - aTamil;
+      }
       return (b.isPlayable ? 1 : 0) - (a.isPlayable ? 1 : 0);
     });
 
@@ -341,7 +372,8 @@ export class JioSaavnProvider extends MusicProvider {
 
     // 2. Microservice fallback if needed
     try {
-      const pyUrl = `${this.pythonServiceUrl}/song/?query=${encodeURIComponent(tamilQuery)}`;
+      const fallbackQuery = langHintQuery || primary;
+      const pyUrl = `${this.pythonServiceUrl}/song/?query=${encodeURIComponent(fallbackQuery)}`;
       const pyController = new AbortController();
       const pyTimeout = setTimeout(() => pyController.abort(), 6000);
       const res = await fetch(pyUrl, { signal: pyController.signal });
@@ -350,7 +382,8 @@ export class JioSaavnProvider extends MusicProvider {
       if (res.ok) {
         const songsJson = await res.json();
         if (Array.isArray(songsJson) && songsJson.length > 0) {
-          const pyFormatted = songsJson.map((s) => this._formatSong(s)).filter((s) => s && s.streamUrl);
+          let pyFormatted = songsJson.map((s) => this._formatSong(s)).filter((s) => s && s.streamUrl);
+          if (normLang !== 'all') pyFormatted = pyFormatted.filter((s) => s.language === normLang);
           if (pyFormatted.length > 0) {
             return pyFormatted.slice(0, limit);
           }
@@ -361,11 +394,12 @@ export class JioSaavnProvider extends MusicProvider {
     return [];
   }
 
-  async searchAlbums(query, limit = 20) {
+  async searchAlbums(query, limit = 20, lang = 'all') {
     const qLower = query.toLowerCase();
-    const tamilQuery = qLower.includes('tamil') ? query : `${query} tamil`;
+    const normLang = normalizeSearchLang(lang);
+    const albumQuery = normLang !== 'all' && !qLower.includes(normLang) ? `${query} ${normLang}` : query;
     const data = await this._fetchDirect('search.getAlbumResults', {
-      q: tamilQuery,
+      q: albumQuery,
       p: '1',
       n: limit.toString()
     });
@@ -403,8 +437,8 @@ export class JioSaavnProvider extends MusicProvider {
 
   async search(query, type = 'all', options = {}) {
     const [songs, albums, artists] = await Promise.all([
-      type === 'all' || type === 'songs' ? this.searchSongs(query, 25, { fast: Boolean(options?.fast) }) : Promise.resolve([]),
-      type === 'all' || type === 'albums' ? this.searchAlbums(query, 10) : Promise.resolve([]),
+      type === 'all' || type === 'songs' ? this.searchSongs(query, 25, { fast: Boolean(options?.fast), lang: options?.lang }) : Promise.resolve([]),
+      type === 'all' || type === 'albums' ? this.searchAlbums(query, 10, options?.lang) : Promise.resolve([]),
       type === 'all' || type === 'artists' ? this.searchArtists(query, 6) : Promise.resolve([])
     ]);
 
@@ -419,10 +453,11 @@ export class JioSaavnProvider extends MusicProvider {
    * Provider-side recommendations (JioSaavn `reco.getreco`), used as candidates for the radio.
    * UNTESTED against the live API: it can only be checked from a network that reaches JioSaavn.
    */
-  async getRecommendations(id, limit = 30) {
+  async getRecommendations(id, limit = 30, language = 'tamil') {
     const pid = String(id).replace(/^saavn_/, '');
     if (!pid) return [];
-    const data = await this._fetchDirect('reco.getreco', { pid, language: 'tamil' });
+    const langParam = String(language || 'tamil').toLowerCase().trim() || 'tamil';
+    const data = await this._fetchDirect('reco.getreco', { pid, language: langParam });
     const list = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : Array.isArray(data?.songs) ? data.songs : [];
     return list.map((raw) => this._formatSong(raw)).filter(Boolean).slice(0, limit);
   }

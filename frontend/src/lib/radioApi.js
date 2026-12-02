@@ -1,4 +1,5 @@
 import api from '../services/api';
+import { getPreferredLanguages } from './taste';
 
 /**
  * Related songs for the radio queue. Shaped for `runRefill({ fetchRelated })` in radioQueue.js.
@@ -7,8 +8,14 @@ import api from '../services/api';
  * @returns {Promise<object[]>} songs (each with a `why` label such as "Same singer")
  */
 export async function fetchRelated({ seedId, exclude = [], limit = 50, recent = [] }) {
+  const langs = getPreferredLanguages();
   const { data } = await api.get(`/songs/${encodeURIComponent(seedId)}/related`, {
-    params: { limit, ...(exclude.length ? { exclude: exclude.join(',') } : {}), ...(recent.length ? { recent: recent.join(',') } : {}) },
+    params: {
+      limit,
+      ...(exclude.length ? { exclude: exclude.join(',') } : {}),
+      ...(recent.length ? { recent: recent.join(',') } : {}),
+      ...(langs.length ? { langs: langs.join(',') } : {}),
+    },
   });
   const items = data?.items ?? [];
   items.meta = data?.meta ?? null; // `exhausted` = nothing is left that is not already queued: the panel says "Out of new songs"

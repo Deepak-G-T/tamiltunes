@@ -45,7 +45,18 @@ export function scoreCandidate(seed, cand, ctx = {}, W = WEIGHTS) {
 
   const seedLang = languageOf(seed);
   const candLang = languageOf(cand);
-  if (seedLang && candLang) add(seedLang === candLang ? 'sameLanguage' : 'differentLanguage', seedLang === candLang ? W.sameLanguage : W.differentLanguage);
+  const allowedLangs = Array.isArray(ctx.allowedLanguages) && ctx.allowedLanguages.length
+    ? new Set([...ctx.allowedLanguages, ...(seedLang ? [seedLang] : [])])
+    : null;
+  if (seedLang && candLang) {
+    if (candLang === seedLang) {
+      add('sameLanguage', W.sameLanguage);
+    } else if (allowedLangs && (allowedLangs.has(candLang) || (candLang === 'other' && allowedLangs.has('tamil')))) {
+      // candidate is in the listener's selected languages (e.g. Tamil alongside a Hindi seed); keep without penalty
+    } else {
+      add('differentLanguage', W.differentLanguage);
+    }
+  }
 
   const seedShelves = ctx.shelves?.get(seed.id);
   const candShelves = ctx.shelves?.get(cand.id);

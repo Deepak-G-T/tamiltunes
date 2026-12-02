@@ -8,7 +8,7 @@ import { musicService } from '../services/music/providerManager.js';
 import { videoLookup } from '../services/music/videoLookup.js';
 import { searchPublicPlaylists } from '../services/playlistSearch.js';
 import { withCanonical } from '../services/related/identity.js';
-import { groupSearchResults } from '../services/music/searchHelpers.js';
+import { groupSearchResults, normalizeSearchLang } from '../services/music/searchHelpers.js';
 
 const SONG_LIST_KEYS = [
   'trending', 'latest', 'gana', 'nineties', 'twoThousands',
@@ -63,7 +63,8 @@ export const getHomeFeed = async (req, res, next) => {
 
 export const searchMusic = async (req, res, next) => {
   try {
-    const { query, type = 'all' } = req.query;
+    const { query, type = 'all', lang: rawLang = 'all' } = req.query;
+    const lang = normalizeSearchLang(rawLang);
 
     if (!query || !query.trim()) {
       return res.json({
@@ -73,11 +74,21 @@ export const searchMusic = async (req, res, next) => {
     }
 
     const wantsPlaylists = type === 'all' || type === 'playlists';
-    const [found, playlists] = await Promise.all([
-      type === 'playlists' ? { songs: [], albums: [], artists: [] } : musicService.search(query.trim(), type),
-      wantsPlaylists ? searchPublicPlaylists(query).catch(() => []) : [],
-    ]);
-    const data = { ...found, songs: videoLookup.attach(groupSearchResults(found.songs || [], query.trim())), playlists };
+    let found;
+    let playlists = [];
+    try {
+      [found, playlists] = await Promise.all([
+        type === 'playlists' ? { songs: [], albums: [], artists: [] } : musicService.search(query.trim(), type, { lang }),
+        wantsPlaylists ? searchPublicPlaylists(query).catch(() => []) : [],
+      ]);
+    } catch (err) {
+      return res.status(503).json({
+        success: false,
+        retryable: true,
+        message: 'Search temporarily unavailable. Please try again.'
+      });
+    }
+    const data = { ...found, songs: videoLookup.attach(groupSearchResults(found.songs || [], query.trim(), { lang })), playlists };
     res.json({
       success: true,
       data

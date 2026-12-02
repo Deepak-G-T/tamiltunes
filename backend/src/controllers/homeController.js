@@ -1,5 +1,6 @@
 import { buildHome, TAB_TITLES, MAX_AVOID } from '../services/homeFeed/homeFeedService.js';
 import { videoLookup } from '../services/music/videoLookup.js';
+import { languageIds } from '../services/taste/options.js';
 
 /**
  * GET /api/home?exclude=id1,id2&tab=melodies
@@ -14,7 +15,9 @@ export const getHome = async (req, res, next) => {
     const visit = typeof req.query.visit === 'string' && /^[\w-]{1,24}$/.test(req.query.visit) ? req.query.visit : null; // new on each app open / pull to refresh
     const avoid = idList(req.query.avoid, MAX_AVOID); // songs shown last time
     const hintArtists = String(req.query.artists || '').split(',').map((x) => x.trim().replace(/[^\p{L}\p{N} .'&-]/gu, '')).filter((x) => x.length >= 2 && x.length <= 60).slice(0, 6);
-    const feed = await buildHome({ userId: req.user?.id || null, exclude, tab, visit, avoid, hintArtists: req.user?.id ? [] : hintArtists });
+    const validLangs = new Set(languageIds());
+    const hintLanguages = String(req.query.langs || '').split(',').map((x) => x.trim().toLowerCase()).filter((l) => validLangs.has(l)).slice(0, 6);
+    const feed = await buildHome({ userId: req.user?.id || null, exclude, tab, visit, avoid, hintArtists: req.user?.id ? [] : hintArtists, hintLanguages: req.user?.id ? [] : hintLanguages });
     const withVideo = (items, kind) => (kind === 'songs' ? videoLookup.attach(items) : items);
     res.json({
       success: true,

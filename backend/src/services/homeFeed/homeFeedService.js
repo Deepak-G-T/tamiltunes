@@ -9,6 +9,7 @@ import { CURATED_ARTISTS } from '../music/localAudioProvider.js';
 import { musicCache } from '../cacheService.js';
 import { getSignalsStore } from '../related/signalsStore.js';
 import { getTasteStore } from '../taste/store.js';
+import { DEFAULT_LANGUAGES, languageIds } from '../taste/options.js';
 import { getHomeSignals } from './signals.js';
 import { assembleHome, MIN_ITEMS, ROTATION_PLAYS } from './assemble.js';
 import { dayKey } from './seed.js';
@@ -136,21 +137,23 @@ export function planMixes(artists) {
  *   avoid: songs shown last time: pushed down, not removed, so a thin shelf still fills.
  *   hintArtists: favourite artists of a logged-out listener (kept in the browser), used for Daily Mix.
  */
-export async function buildHome({ userId = null, exclude = [], tab = null, now = Date.now(), visit = null, avoid = [], hintArtists = [] } = {}) {
+export async function buildHome({ userId = null, exclude = [], tab = null, now = Date.now(), visit = null, avoid = [], hintArtists = [], hintLanguages = [] } = {}) {
   const ex = [...new Set(exclude)].slice(0, 60).sort();
   const av = [...new Set(avoid)].slice(0, MAX_AVOID);
   const hints = [...new Set(hintArtists)].slice(0, 6);
+  const validLangSet = new Set(languageIds());
+  const cleanHintLangs = [...new Set((hintLanguages || []).map((l) => String(l).toLowerCase().trim()).filter((l) => validLangSet.has(l)))];
+  const taste = userId ? await getTasteStore().get(userId).catch(() => null) : null; // first-login picks (private)
+  const allowedLanguages = (taste?.languages?.length ? taste.languages : cleanHintLangs.length ? cleanHintLangs : DEFAULT_LANGUAGES).slice().sort();
   const day = dayKey(now);
-  const cacheKey = `${userId || 'guest'}|${tab || 'all'}|${day}|${visit || ''}|${musicService.providerName}|${ex.join(',')}|${av.join(',')}|${hints.join(',')}`;
+  const cacheKey = `${userId || 'guest'}|${tab || 'all'}|${day}|${visit || ''}|${musicService.providerName}|${ex.join(',')}|${av.join(',')}|${hints.join(',')}|${allowedLanguages.join(',')}`;
   const hit = cache.get(cacheKey);
   if (hit && now - hit.at < FEED_TTL_MS) return hit.value;
 
   const signals = getHomeSignals();
-  const feed = await musicService.getHomeFeed();
+  const feed = await musicService.getHomeFeed(allowedLanguages);
   const seed = `${userId || 'guest'}:${day}${visit ? `:${visit}` : ''}`;
   const weekPlays = userId ? await signals.weekPlays(userId, now).catch(() => new Map()) : new Map();
-
-  const taste = userId ? await getTasteStore().get(userId).catch(() => null) : null; // first-login picks (private)
   let plan;
   let pools;
   if (tab === 'videos') {
@@ -172,8 +175,9 @@ export async function buildHome({ userId = null, exclude = [], tab = null, now =
     ]);
     const favourites = mixSeeds({ played: topArtists, taste, hints }); // real plays first, then their picks, then (guests) the artists they play in this browser
     const mixes = planMixes(favourites);
-    const mixPools = await Promise.all(mixes.map(async (m) => playable((await Promise.all(m.artists.flatMap((a) => [search(`${a} tamil songs`), search(`${a} hits`)]))).flat()).filter((s) => !weekPlays.has(s.id))));
-    const mixPool = playable((await Promise.all(favourites.slice(0, 3).map((a) => search(`${a} tamil songs`)))).flat()).filter((s) => !weekPlays.has(s.id));
+    const mixQuerySuffix = allowedLanguages.length === 1 && allowedLanguages[0] === 'tamil' ? 'tamil songs' : 'songs';
+    const mixPools = await Promise.all(mixes.map(async (m) => playable((await Promise.all(m.artists.flatMap((a) => [search(`${a} ${mixQuerySuffix}`), search(`${a} hits`)]))).flat()).filter((s) => !weekPlays.has(s.id))));
+    const mixPool = playable((await Promise.all(favourites.slice(0, 3).map((a) => search(`${a} ${mixQuerySuffix}`)))).flat()).filter((s) => !weekPlays.has(s.id));
     const trending = playable([...trendingNow.map((t) => t.song), ...trendingPool]); // real plays first, the provider's trending fills the rest
     const currentYear = new Date(now).getUTCFullYear();
     pools = { continue: recent, mix: mixPool, ...Object.fromEntries(mixes.map((m, i) => [m.id, mixPools[i]])), trending, new: newPool, nineties: ninetiesPool, aughts: aughtsPool };

@@ -35,25 +35,29 @@ export function createRelatedService({ manager, signals, cache = new LruCacheSer
   const songsOnly = (found) => (Array.isArray(found) ? found : found?.songs || []);
 
   /** Gather and cache candidates (and the non-personal signals) for one seed song. */
-  async function buildPool(seedId) {
-    const cacheKey = `pool_${seedId}`;
-    const cached = cache.get(cacheKey);
-    if (cached) return { ...cached, cached: true };
-
+  async function buildPool(seedId, { allowedLanguages = ['tamil'] } = {}) {
+    const langs = [...new Set((Array.isArray(allowedLanguages) && allowedLanguages.length ? allowedLanguages : ['tamil']).map((l) => String(l).toLowerCase()))].sort();
     const seed = await manager.getSong(seedId);
     if (!seed) throw new NotFoundError();
+
+    const seedLang = languageOf(seed);
+    const effectiveLangs = [...new Set([...langs, ...(seedLang ? [seedLang] : [])])].sort();
+    const cacheKey = `pool_${seedId}_${effectiveLangs.join(',')}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return { ...cached, cached: true };
 
     const singer = singersOf(seed)[0];
     const composer = composerOf(seed);
     const t = LIMITS.sourceTimeoutMs;
+    const searchLang = seedLang || effectiveLangs[0] || 'all';
 
     const [recs, sameFilm, sameSinger, sameComposer, co, feed] = await Promise.all([
-      withTimeout(manager.getRecommendations(seedId, 30), t, []),
-      seed.album ? withTimeout(manager.searchTracks(seed.album, { type: 'songs' }), t, null) : null,
-      singer ? withTimeout(manager.searchTracks(singer, { type: 'songs' }), t, null) : null,
-      composer ? withTimeout(manager.searchTracks(seed.composer, { type: 'songs' }), t, null) : null,
+      withTimeout(manager.getRecommendations(seedId, 30, seedLang || effectiveLangs[0] || 'tamil'), t, []),
+      seed.album ? withTimeout(manager.searchTracks(seed.album, { type: 'songs', lang: searchLang }), t, null) : null,
+      singer ? withTimeout(manager.searchTracks(singer, { type: 'songs', lang: searchLang }), t, null) : null,
+      composer ? withTimeout(manager.searchTracks(seed.composer, { type: 'songs', lang: searchLang }), t, null) : null,
       withTimeout(signals.coListening(seedId), t, new Map()),
-      withTimeout(manager.getHomeFeed(), t, null),
+      withTimeout(manager.getHomeFeed(effectiveLangs), t, null),
     ]);
 
     const coSongs = await withTimeout(signals.songsByIds([...co.keys()]), t, []);
@@ -105,9 +109,12 @@ export function createRelatedService({ manager, signals, cache = new LruCacheSer
     take(songsOnly(sameSinger), 'sameSinger');
     take(songsOnly(sameComposer), 'sameComposer');
 
-    // Same-language shelf songs are the fallback when everything above is thin
-    const seedLang = languageOf(seed);
-    take(shelfSongs.filter((s) => !seedLang || !languageOf(s) || languageOf(s) === seedLang), 'shelves');
+    // Allowed-language shelf songs are the fallback when everything above is thin
+    const effectiveSet = new Set(effectiveLangs);
+    take(shelfSongs.filter((s) => {
+      const sl = languageOf(s);
+      return !sl || effectiveSet.has(sl) || (sl === 'other' && effectiveSet.has('tamil'));
+    }), 'shelves');
 
     const candidates = [...byId.values()].slice(0, LIMITS.candidatePool);
     const pool = { seed, candidates, coListening: co, providerRecIds, shelves, sources };
@@ -124,9 +131,9 @@ export function createRelatedService({ manager, signals, cache = new LruCacheSer
    * @param {{ limit?: number, exclude?: string[], recent?: string[], userId?: string|null, wide?: boolean }} [opts]  exclude = ids already in the queue; recent = last played ids, newest first
    * @returns {Promise<{ items: object[], meta: object }>}
    */
-  async function getRelated(seedId, { limit = LIMITS.defaultLimit, exclude = [], recent = [], userId = null, wide = false } = {}) {
+  async function getRelated(seedId, { limit = LIMITS.defaultLimit, exclude = [], recent = [], userId = null, wide = false, allowedLanguages = ['tamil'] } = {}) {
     const n = Math.max(1, Math.min(LIMITS.maxLimit, Number(limit) || LIMITS.defaultLimit));
-    const pool = await buildPool(seedId);
+    const pool = await buildPool(seedId, { allowedLanguages });
     const t = LIMITS.sourceTimeoutMs;
 
     const userCacheKey = userId ? `sig_${userId}` : null;
@@ -173,7 +180,7 @@ export function createRelatedService({ manager, signals, cache = new LruCacheSer
     // the one soft preference: not the last 20 played, unless that would leave a small pool
     const soft = softAvoidRecent(fresh, recentSongs, { minPool: noRepeat.softMinPool });
 
-    const ctx = { ...pool, liked: user?.liked, recent: user?.recent, skipped: user?.skipped };
+    const ctx = { ...pool, liked: user?.liked, recent: user?.recent, skipped: user?.skipped, allowedLanguages };
     // wrong-language songs never enter a radio batch; recently played / skipped songs only rank lower (they are never dropped for that)
     const ranked = rankCandidates(pool.seed, soft.pool, ctx).filter((r) => !(r.reasons.differentLanguage < 0));
     const picked = diversify(ranked, { limit: n, maxRun: VARIETY.maxRun, discoveryRatio: VARIETY.discoveryRatio });

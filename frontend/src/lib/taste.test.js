@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toggleChoice, picksPayload, totalPicks, shouldOpenPicker, STEPS, RECOMMENDED } from './taste';
+import { toggleChoice, picksPayload, totalPicks, shouldOpenPicker, STEPS, RECOMMENDED, getPreferredLanguages, setPreferredLanguages } from './taste';
 
 const options = { artists: ['Sid Sriram', 'Chinmayi', 'Karthik'], composers: ['Ilaiyaraaja', 'A. R. Rahman'], eras: [{ id: '90s', label: '90s' }, { id: '2000s', label: '2000s' }] };
 
@@ -25,9 +25,16 @@ describe('picker choices', () => {
     expect(totalPicks({ artists: ['a'], composers: ['b', 'c'], eras: [] })).toBe(3);
     expect(totalPicks({})).toBe(0);
   });
-  it('three steps in order', () => {
-    expect(STEPS.map((s) => s.id)).toEqual(['artists', 'composers', 'eras']);
+  it('four steps in order', () => {
+    expect(STEPS.map((s) => s.id)).toEqual(['artists', 'composers', 'eras', 'languages']);
     expect(RECOMMENDED).toBe(3);
+  });
+  it('guest language preferences default to tamil and persist', () => {
+    const mem = new Map();
+    const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+    expect(getPreferredLanguages(storage)).toEqual(['tamil']);
+    expect(setPreferredLanguages(['tamil', 'hindi', 'bogus'], storage)).toEqual(['tamil', 'hindi']);
+    expect(getPreferredLanguages(storage)).toEqual(['tamil', 'hindi']);
   });
 });
 
