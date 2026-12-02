@@ -19,6 +19,11 @@ import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import SongMoreButton from '../components/common/SongMoreButton';
 
+const sortSongsAlphabetically = (list) =>
+  [...(list || [])].sort((a, b) =>
+    String(a?.title || '').localeCompare(String(b?.title || ''), undefined, { sensitivity: 'base' })
+  );
+
 const formatDuration = (seconds) => {
   if (!seconds || isNaN(seconds)) return '3:30';
   const mins = Math.floor(seconds / 60);
@@ -66,7 +71,7 @@ const PlaylistDetail = () => {
 
   const handlePlayAll = () => {
     if (!playlist?.songs || playlist.songs.length === 0) return;
-    const songsList = playlist.songs.map((ps) => ps.song || ps);
+    const songsList = sortSongsAlphabetically(playlist.songs.map((ps) => ps.song || ps));
     playSong(songsList[0], songsList);
   };
 
@@ -143,7 +148,7 @@ const PlaylistDetail = () => {
     );
   }
 
-  const songsList = (playlist.songs || []).map((item) => item.song || item);
+  const songsList = sortSongsAlphabetically((playlist.songs || []).map((item) => item.song || item));
   const isOwner = Boolean(user?.id && (playlist.userId === user.id || playlist.user?.id === user.id));
 
   return (

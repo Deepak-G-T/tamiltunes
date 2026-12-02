@@ -1,5 +1,8 @@
 # TamilTunes Release Notes
 
+## 1.0.46
+- Songs inside playlists are now shown and played in alphabetical order
+
 ## 1.0.45
 - Added volume control on the mobile full-screen player and improved player bar fitting
 - Playlist import now sorts matched songs alphabetically before importing
