@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  canToggleVideo, engineFor, hasAudioStream, isFatalEmbedError, planSwitch, planEmbedError, getVideoId, screenLockNotice
+  canToggleVideo, engineFor, hasAudioStream, isFatalEmbedError, planSwitch, planEmbedError, getVideoId, screenLockNotice, canFallbackToYouTube
 } from './playbackLogic';
 
 const jio = { id: 'j1', source: 'audio', streamUrl: 'https://aac.saavncdn.com/a.mp4' };
@@ -78,5 +78,14 @@ describe('screen-lock notice (YouTube pauses when the screen locks)', () => {
   it('audio-engine songs and no song show nothing', () => {
     expect(screenLockNotice(both, 'audio')).toBeNull();
     expect(screenLockNotice(null, 'youtube')).toBeNull();
+  });
+});
+
+describe('canFallbackToYouTube', () => {
+  it('returns videoId when audio fails and videoId is available and not hidden', () => {
+    expect(canFallbackToYouTube({ id: '1', videoId: 'abc12345678' })).toBe('abc12345678');
+    expect(canFallbackToYouTube({ id: '1', videoId: 'abc12345678' }, new Set(['abc12345678']))).toBeNull();
+    expect(canFallbackToYouTube({ id: '1', videoId: 'abc12345678', _hasFallenBackToYouTube: true })).toBeNull();
+    expect(canFallbackToYouTube({ id: '1' })).toBeNull();
   });
 });

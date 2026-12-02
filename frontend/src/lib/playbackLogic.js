@@ -61,6 +61,13 @@ export const planEmbedError = ({ song, code }) => {
   return { action: 'skip' }; // YouTube-only song or other error codes: keep existing skip-to-next behaviour
 };
 
+// Audio stream error handling: if an audio stream fails and a working YouTube videoId exists, fall back to YouTube once.
+export const canFallbackToYouTube = (song, unavailable = new Set()) => {
+  const vid = getVideoId(song);
+  if (!vid || unavailable?.has?.(vid) || song?._hasFallenBackToYouTube) return null;
+  return vid;
+};
+
 /**
  * YouTube's player pauses when the screen locks or the app goes to the background, and YouTube's rules do not allow working around that.
  * So a song that plays through YouTube gets a small notice instead of silently stopping. `canSwitchToAudio`: the song also has an audio stream.

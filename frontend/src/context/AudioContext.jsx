@@ -26,7 +26,7 @@ import { loadServerQueue, loadServerQueueMeta, saveServerQueue, saveServerQueueO
 import ContinueHerePrompt from '../components/player/ContinueHerePrompt';
 import Toast from '../components/common/Toast';
 import { getCoverColor, rgbVar } from '../lib/coverColor';
-import { engineFor, canToggleVideo, getVideoId, planSwitch, planEmbedError, hasAudioStream } from '../lib/playbackLogic';
+import { engineFor, canToggleVideo, getVideoId, planSwitch, planEmbedError, hasAudioStream, canFallbackToYouTube } from '../lib/playbackLogic';
 import { getToken } from '../lib/tokenStore';
 import { resolveDuration, pauseKind, stallShouldFinish, errorAction, verifyResolvedTrack, PAUSE_FINISH_MS, STALL_FINISH_MS, TRANSITION_WATCHDOG_MS, DEBOUNCE_PAUSE_MS, ERROR_RETRY_BACKOFF_MS } from '../lib/playbackEnd';
 import { getOnlineStatus, subscribeOnlineStatus } from '../lib/networkStatus';
@@ -455,7 +455,23 @@ export const AudioProvider = ({ children }) => {
       logEvent('pause_offline', { trigger: 'offline', songId: song?.id });
       return;
     }
+    const tryYouTubeFallback = () => {
+      const vid = canFallbackToYouTube(song, unavailableVideosRef.current);
+      if (!vid) return false;
+      song._hasFallenBackToYouTube = true;
+      try { audioRef.current?.pause(); } catch {}
+      setPlaybackError(null);
+      setIsBuffering(true);
+      setPlaybackMode('video');
+      setActiveEngine('youtube');
+      setIsPlaying(true);
+      ytPlayerRef.current?.loadVideo(vid, true, resumeAt);
+      logEvent('fallback_youtube', { trigger: 'stream-failed', songId: song.id, videoId: vid });
+      return true;
+    };
+
     if (!song || song._hasRetriedFreshFetch) {
+      if (tryYouTubeFallback()) return;
       setPlaybackError('Stream unavailable or expired. Skipping to next track...');
       showToast(song?.title ? `Couldn't play "${song.title}", skipped.` : "Couldn't play that song, skipped.");
       logEvent('skip', { trigger: 'error-skip', songId: song?.id, detail: 'expired_retry_exhausted' });
@@ -493,6 +509,7 @@ export const AudioProvider = ({ children }) => {
       console.warn(`Refetching expired stream for song ID [${song.id}] failed:`, e.message);
     }
 
+    if (tryYouTubeFallback()) return;
     setPlaybackError('Stream expired. Skipping to next track...');
     showToast(song?.title ? `Couldn't play "${song.title}", skipped.` : "Couldn't play that song, skipped.");
     logEvent('skip', { trigger: 'error-skip', songId: song?.id, detail: 'url_refresh_failed' });
