@@ -39,6 +39,10 @@ app.set('trust proxy', config.trustProxy);
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' }
 }));
+app.use((req, res, next) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  next();
+});
 
 // Allowed origins whitelist
 const ALLOWED_ORIGINS = [

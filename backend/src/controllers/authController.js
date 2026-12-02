@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { db } from '../prisma/client.js';
-import { config, isAdminEmail } from '../config/env.js';
+import { config, isAdminEmail, isEmailAllowed } from '../config/env.js';
 import { verifyGoogleIdToken } from '../services/auth/googleToken.js';
 import { suggestUsername } from '../community/username.js';
 import { normalizeEmail, hashPassword, verifyPassword, spendTimeLikeAVerify, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from '../services/auth/credentials.js';
@@ -38,11 +38,13 @@ export const presentUser = (user) => ({
 });
 
 const EXISTS = { success: false, code: 'EMAIL_EXISTS', message: 'An account with this email already exists' };
+const INVITE_ONLY = { success: false, code: 'INVITE_ONLY', message: 'This app is invite-only.' };
 
 export const register = async (req, res, next) => {
   try {
     const { name, email, password } = req.body; // email is already trimmed and lower-cased by the schema
 
+    if (!isEmailAllowed(email)) return res.status(403).json(INVITE_ONLY);
     if (await db.user.findUnique({ where: { email } })) return res.status(400).json(EXISTS);
 
     const hashedPassword = await hashPassword(password);
@@ -160,6 +162,9 @@ export const googleLogin = async (req, res, next) => {
       return res.status(verified.reason === 'keys_unavailable' ? 503 : 401).json(GOOGLE_FAIL);
     }
     const { sub, email, name } = verified.claims;
+    if (!isEmailAllowed(email)) {
+      return res.status(403).json(INVITE_ONLY);
+    }
 
     let user = await db.user.findUnique({ where: { googleSub: sub } });
     if (!user) {

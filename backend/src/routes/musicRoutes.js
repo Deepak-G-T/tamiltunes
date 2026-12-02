@@ -11,14 +11,14 @@ import {
   missingSongSchema,
 } from '../controllers/musicController.js';
 
-import { songLimiter, resolveLimiter, missingSongLimiter } from '../middleware/rateLimiter.js';
+import { songLimiter, resolveLimiter, missingSongLimiter, searchLimiter } from '../middleware/rateLimiter.js';
 import { validateBody } from '../middleware/validate.js';
 import { resolveSongsRoute, resolveSchema } from '../controllers/queueController.js';
 
 const router = Router();
 
 router.get('/home', getHomeFeed);
-router.get('/search', searchMusic);
+router.get('/search', searchLimiter, searchMusic);
 router.post('/missing-song', missingSongLimiter, validateBody(missingSongSchema), reportMissingSong);
 router.post('/songs/resolve', resolveLimiter, validateBody(resolveSchema), resolveSongsRoute);
 router.get('/song/:id', songLimiter, getSongById);

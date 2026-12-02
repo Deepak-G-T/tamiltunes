@@ -77,6 +77,12 @@ export const relatedLimiter = perUser({
   message: 'Too many radio requests, please slow down.',
 });
 
+export const searchLimiter = perUser({
+  windowMs: 60 * 1000,
+  max: 60,
+  message: 'Too many searches, please slow down.',
+});
+
 // Play reports: one per song play (plus the odd skip), so 120/min per listener is far above normal use
 export const playEventLimiter = perUser({
   windowMs: 60 * 1000,

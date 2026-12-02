@@ -120,6 +120,19 @@ try {
   const blockedTokenAccess = await call('GET', '/home', { token });
   assert.equal(blockedTokenAccess.status, 401, 'deactivated user existing token is rejected (401)');
 
+  // 8. Invite-only email allowlist (ALLOWED_EMAILS) & X-Robots-Tag
+  const origAllowed = config.allowedEmails;
+  config.allowedEmails = new Set(['invited@example.com']);
+  const uninvited = await call('POST', '/auth/register', {
+    body: { name: 'Uninvited', email: `stranger_${tag}@example.com`, password: 'password-12345' }
+  });
+  assert.equal(uninvited.status, 403, 'uninvited email blocked when ALLOWED_EMAILS is set');
+  assert.equal(uninvited.json.code, 'INVITE_ONLY');
+  config.allowedEmails = origAllowed;
+
+  const healthRaw = await fetch(`${BASE}/health`);
+  assert.equal(healthRaw.headers.get('x-robots-tag'), 'noindex, nofollow', 'X-Robots-Tag prevents search engine indexing');
+
   // Clean up throwaway user if delete method exists
   if (typeof db.user.delete === 'function') {
     await db.user.delete({ where: { id: regRes.json.user.id } }).catch(() => {});
