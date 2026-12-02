@@ -1,5 +1,9 @@
 # TamilTunes Release Notes
 
+## 1.0.45
+- Added volume control on the mobile full-screen player and improved player bar fitting
+- Playlist import now sorts matched songs alphabetically before importing
+
 ## 1.0.44
 - Search now supports Telugu, Hindi, Malayalam, Kannada, English, and non-Latin scripts with language filter chips
 - Added a Languages setting for autoplay, Daily Mixes, Home shelves, and Speed dial fallbacks
