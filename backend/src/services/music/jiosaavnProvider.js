@@ -330,7 +330,7 @@ export class JioSaavnProvider extends MusicProvider {
         for (const [k, v] of counts.entries()) {
           if (v > dominantCount) { dominantLang = k; dominantCount = v; }
         }
-        const needsTamilDubFetch = tamilCount === 0 && !qLower.includes('tamil');
+        const needsTamilDubFetch = tamilCount < 5 && !qLower.includes('tamil');
         const needsExtraLangFetch = dominantLang && dominantCount / formatted.length >= 0.70;
         if (needsTamilDubFetch || needsExtraLangFetch) {
           const extraHint = needsTamilDubFetch || dominantLang !== 'tamil' ? `${primary} tamil` : `${primary} telugu`;

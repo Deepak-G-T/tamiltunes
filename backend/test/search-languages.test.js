@@ -139,7 +139,34 @@ import { LruCacheService } from '../src/services/cacheService.js';
   const failProvider = new JioSaavnProvider();
   failProvider._fetchDirect = async () => null;
   await assert.rejects(() => failProvider.searchSongs('kaavaalaa', 25, { lang: 'all' }), /unavailable/i);
-  console.log('✓ search-languages: cache key includes language, call cap <=7, and failure throws for retry');
+
+  // Tamil dubbing albums/songs ("ragalai", "naayak") trigger complementary tamil search when <5 Tamil results in page 1
+  const dubProvider = new JioSaavnProvider();
+  const queried = [];
+  dubProvider._fetchDirect = async (callName, params) => {
+    if (callName === 'search.getResults') {
+      queried.push(params.q);
+      if (String(params.q).includes('tamil')) return { results: [{ id: 'naayak_ta' }] };
+      return { results: [{ id: 'naayak_te' }, { id: 'nayak_hi' }] };
+    }
+    if (callName === 'song.getDetails') {
+      const pids = String(params.pids || '').split(',');
+      return {
+        songs: pids.map((id) => ({
+          id,
+          title: id === 'naayak_ta' ? 'Laila O Laila (From "Naayak - Tamil")' : id === 'naayak_te' ? 'Laila O Laila' : 'Chali Chaliga',
+          album: id === 'naayak_ta' ? 'Naayak (Tamil)' : 'Naayak',
+          language: id === 'naayak_ta' ? 'tamil' : id === 'naayak_te' ? 'telugu' : 'hindi',
+          more_info: { encrypted_media_url: '', music: 'Thaman S' },
+        })),
+      };
+    }
+    return null;
+  };
+  const naayakAll = await dubProvider.searchSongs('naayak', 25, { lang: 'all' });
+  assert.ok(queried.some((q) => q === 'naayak tamil'), 'fetches "<query> tamil" when <5 Tamil songs in page 1');
+  assert.equal(naayakAll[0].id, 'saavn_naayak_ta', 'Tamil dubbing song ranks first in All');
+  console.log('✓ search-languages: cache key includes language, call cap <=7, failure throws, and Tamil dubs found for naayak/ragalai');
 }
 
 // 5. Radio stays in seed song's language + user's selected languages, and Home keeps 'other' backward compatible for Tamil
