@@ -10,9 +10,12 @@ const OFFICIAL_LABELS = [
   'sony', 'saregama', 'think music', 'divo', 'lahari', 't-series',
   'zee music', 'muzik247', 'star music', 'ayngaran', 'five star',
   'mass audios', 'sun pictures', 'lyca', 'trend music', 'noise and grains',
-  'ananda audio', 'rajshri', 'tips', 'universal', 'warner', 'think indie',
+  'ananda audio', 'anand audio', 'rajshri', 'tips', 'universal', 'warner', 'think indie',
   'dvo', 'aditya music', 'v creations', 'gemini', 'junglee music', 'trendmusic',
-  'symphony', 'giri', 'ramana', 'divine'
+  'symphony', 'giri', 'ramana', 'divine',
+  'eros', 'yrf', 'yash raj', 'dharma', 'venus', 'shemaroo', 'ishtar',
+  'satyam', 'manorama', 'mrt music', 'silly monks', 'mango music',
+  'atlantic', 'republic', 'interscope', 'columbia', 'rca', 'emi', 'virgin'
 ];
 
 // Short junk filter for obvious spam audio formats, amateur meme songs, and remix variants
@@ -124,6 +127,11 @@ export const isOfficialFilmRelease = (song, allowedLanguages = ['tamil']) => {
 
   // Curated catalog and verified YouTube collection are pre-verified
   if (song.id && (song.id.startsWith('tt_') || song.id.startsWith('yt_'))) {
+    return true;
+  }
+
+  // Non-Tamil songs explicitly opted-in via Languages setting (already passed spam/remix checks above)
+  if (lang !== 'tamil' && lang !== 'other' && allowed.includes(lang)) {
     return true;
   }
 

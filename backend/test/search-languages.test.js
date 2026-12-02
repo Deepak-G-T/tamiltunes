@@ -146,6 +146,8 @@ import { LruCacheService } from '../src/services/cacheService.js';
   assert.equal(isOfficialFilmRelease({ title: 'Classic Song', album: 'Classic', language: 'other', artist: 'A. R. Rahman' }, ['tamil']), true, 'unknown/other still allowed for Tamil home');
   assert.equal(isOfficialFilmRelease({ title: 'Hindi Song', album: 'Film', language: 'hindi', label: 'T-Series', artist: 'Arijit Singh' }, ['tamil']), false, 'Hindi excluded when only Tamil selected');
   assert.equal(isOfficialFilmRelease({ title: 'Hindi Song', album: 'Film', language: 'hindi', label: 'T-Series', artist: 'Arijit Singh' }, ['tamil', 'hindi']), true, 'Hindi included when Hindi selected');
+  assert.equal(isOfficialFilmRelease({ title: 'Saree Ke Fall Sa', album: 'R... Rajkumar', language: 'hindi', label: 'Eros', artist: 'Pritam, Nakash Aziz, Antara Mitra' }, ['tamil', 'hindi']), true, 'Hindi film songs like Saree Ke Fall Sa allowed when Hindi selected');
+  assert.equal(isOfficialFilmRelease({ title: 'Saree Ke Fall Sa', album: 'R... Rajkumar', language: 'hindi', label: 'Eros', artist: 'Pritam, Nakash Aziz, Antara Mitra' }, ['tamil']), false, 'Hindi songs still excluded from Home when only Tamil selected');
 
   const hindiSeed = { id: 'h_seed', title: 'Tum Hi Ho', artist: 'Arijit Singh', album: 'Aashiqui 2', duration: 260, language: 'hindi', streamUrl: 'https://x/h0.mp4' };
   const tamilSeed = { id: 't_seed', title: 'Why This Kolaveri Di', artist: 'Dhanush', album: '3', duration: 250, language: 'tamil', streamUrl: 'https://x/t0.mp4' };
