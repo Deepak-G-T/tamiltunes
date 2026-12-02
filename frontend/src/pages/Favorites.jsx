@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Heart, Play, Pause, Trash2, Clock, Loader2, Music2, Upload, ListMusic, ArrowUpDown } from 'lucide-react';
+import { Heart, Play, Clock, Loader2, Upload, ListMusic, ArrowUpDown } from 'lucide-react';
 import CoverImage from '../components/common/CoverImage';
 import Equalizer from '../components/common/Equalizer';
 import PlaylistImportModal from '../components/modals/PlaylistImportModal';
@@ -17,7 +17,7 @@ const formatDuration = (seconds) => {
 };
 
 const Favorites = () => {
-  const { currentSong, isPlaying, playSong, togglePlay } = useAudio();
+  const { currentSong, isPlaying, playSong } = useAudio();
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
 

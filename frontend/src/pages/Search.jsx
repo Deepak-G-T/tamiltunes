@@ -1,6 +1,6 @@
 import { VideoGrid } from '../components/cards/VideoThumbCard';
 import React, { useState, useEffect } from 'react';
-import { useSearchParams, useOutletContext, useNavigate } from 'react-router-dom';
+import { useSearchParams, useOutletContext } from 'react-router-dom';
 import { Search as SearchIcon, X, Loader2, Music, Disc, User, Clock, ListMusic } from 'lucide-react';
 import { tileColor } from '../lib/tileColors';
 import SongCard from '../components/cards/SongCard';
@@ -8,7 +8,6 @@ import AlbumCard from '../components/cards/AlbumCard';
 import ArtistCard from '../components/cards/ArtistCard';
 import PlaylistResultCard from '../components/cards/PlaylistResultCard';
 import api from '../services/api';
-import { useAuth } from '../context/AuthContext';
 import { useRecentSearches } from '../hooks/useRecentSearches';
 
 const POPULAR_SEARCHES = [
@@ -31,8 +30,6 @@ const Search = () => {
   const queryParam = searchParams.get('q') || '';
   const langParam = searchParams.get('lang') || 'all';
   const { onOpenAddToPlaylist } = useOutletContext();
-  const { isAuthenticated } = useAuth();
-  const navigate = useNavigate();
 
   const [searchTerm, setSearchTerm] = useState(queryParam);
   const [debouncedTerm, setDebouncedTerm] = useState(queryParam);

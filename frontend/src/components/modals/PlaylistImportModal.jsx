@@ -9,12 +9,8 @@ import {
   Download,
   ListMusic,
   Loader2,
-  ChevronDown,
   Globe,
   Lock,
-  Music2,
-  HelpCircle,
-  RefreshCw,
   Check,
 } from 'lucide-react';
 import api from '../../services/api';
@@ -24,7 +20,6 @@ import {
   isSpotifyLink,
   SPOTIFY_LINK_MESSAGE,
   MAX_IMPORT_BYTES,
-  MAX_IMPORT_SONGS,
 } from '../../lib/playlistParser';
 
 const BATCH_SIZE = 20;
@@ -37,8 +32,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
   const [fileContent, setFileContent] = useState('');
   const [fileType, setFileType] = useState('csv');
 
-  // Parsed songs from Step 1
-  const [parsedSongs, setParsedSongs] = useState([]);
+  // Playlist metadata
   const [playlistName, setPlaylistName] = useState('Imported Playlist');
   const [isPublic, setIsPublic] = useState(false);
 
@@ -72,7 +66,6 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
     setTextContent('');
     setFileName('');
     setFileContent('');
-    setParsedSongs([]);
     setReviewedItems([]);
     setReviewFilter('all');
     setCommitError('');
@@ -141,7 +134,6 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
       return;
     }
 
-    setParsedSongs(parsed.songs);
     if (parsed.suggestedName) {
       setPlaylistName(parsed.suggestedName);
     } else {
@@ -165,7 +157,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
         if (data?.results) {
           allResults.push(...data.results);
         }
-      } catch (err) {
+      } catch {
         // Fallback for failed batch: mark each item as error retry
         for (const item of batch) {
           allResults.push({

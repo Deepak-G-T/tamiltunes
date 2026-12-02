@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavLink, Outlet, Link, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, Link } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
@@ -9,8 +9,7 @@ import {
   ListMusic,
   Settings,
   ArrowLeft,
-  Music2,
-  ExternalLink
+  Music2
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -26,7 +25,6 @@ const NAV_ITEMS = [
 
 const AdminLayout = () => {
   const { user } = useAuth();
-  const navigate = useNavigate();
 
   const navClass = ({ isActive }) =>
     `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
