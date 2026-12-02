@@ -1,5 +1,9 @@
 # TamilTunes Release Notes
 
+## 1.0.47
+- Added A-Z / Recently added sort toggles in Playlists and Favourite Songs, plus filter tabs in Playlist Import
+- Added automatic YouTube fallback when an audio stream fails or when Tamil dubs are missing from JioSaavn
+
 ## 1.0.46
 - Songs inside playlists are now shown and played in alphabetical order
 
