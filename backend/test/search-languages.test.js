@@ -232,3 +232,30 @@ import { LruCacheService } from '../src/services/cacheService.js';
   void getTaste;
   console.log('✓ search-languages: existing onboarded users default to ["tamil"] without re-prompting');
 }
+
+// 7. YouTube fallback search for YouTube-only Tamil dubs (e.g. Ragalai / Racha Tamil dub)
+{
+  const { searchYouTubeFallback, YouTubeIframeProvider } = await import('../src/services/music/youtubeIframeProvider.js');
+  const ytSongs = await searchYouTubeFallback('ragalai', {
+    apiKey: 'test_key',
+    lang: 'tamil',
+    fetchFn: async () => ({
+      ok: true,
+      json: async () => ({
+        items: [{
+          id: { videoId: 'dQw4w9WgXcQ' },
+          snippet: { title: 'Ragalai Tamil Video Song &amp; Audio', channelTitle: 'Tamil Dubs', thumbnails: { high: { url: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg' } } }
+        }]
+      })
+    })
+  });
+  assert.equal(ytSongs.length, 1);
+  assert.equal(ytSongs[0].id, 'yt_dQw4w9WgXcQ');
+  assert.equal(ytSongs[0].source, 'youtube');
+  assert.equal(ytSongs[0].language, 'tamil');
+  assert.equal(ytSongs[0].title, 'Ragalai Tamil Video Song & Audio');
+  const ytProv = new YouTubeIframeProvider();
+  const resolved = await ytProv.getSong('yt_dQw4w9WgXcQ');
+  assert.equal(resolved.videoId, 'dQw4w9WgXcQ');
+  console.log('✓ search-languages: YouTube fallback search & dynamic yt_ resolution');
+}

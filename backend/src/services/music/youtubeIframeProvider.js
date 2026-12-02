@@ -1,4 +1,68 @@
 import { MusicProvider } from './musicProvider.js';
+import { config } from '../../config/env.js';
+import { detectLanguage } from './searchHelpers.js';
+
+const decodeHtml = (s) =>
+  String(s || '')
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    .replace(/&#39;|&#039;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+
+const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+/**
+ * Fallback YouTube Data API search for songs/Tamil dubs not present in JioSaavn's audio catalog.
+ * Returns [] safely when YOUTUBE_API_KEY is not configured or on upstream error.
+ */
+export async function searchYouTubeFallback(query, { apiKey = config.youtubeApiKey, lang = 'all', limit = 6, fetchFn = fetch } = {}) {
+  const q = String(query || '').trim();
+  if (!apiKey || !q) return [];
+  const qLower = q.toLowerCase();
+  const hint = lang === 'tamil' || lang === 'all'
+    ? (qLower.includes('tamil') ? `${q} song` : `${q} tamil song`)
+    : (qLower.includes(lang) ? `${q} song` : `${q} ${lang} song`);
+  const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10&maxResults=${Math.min(10, Math.max(1, limit))}&q=${encodeURIComponent(hint)}&key=${encodeURIComponent(apiKey)}`;
+  try {
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), 5000);
+    const res = await fetchFn(url, { signal: controller.signal });
+    clearTimeout(tid);
+    if (!res?.ok) return [];
+    const json = await res.json();
+    const out = [];
+    for (const item of json?.items || []) {
+      const videoId = item?.id?.videoId;
+      const snippet = item?.snippet;
+      if (!videoId || !YT_ID_RE.test(videoId) || !snippet?.title) continue;
+      const title = decodeHtml(snippet.title);
+      const artist = decodeHtml(snippet.channelTitle || 'YouTube Music');
+      const embedUrl = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&enablejsapi=1`;
+      out.push({
+        id: `yt_${videoId}`,
+        title,
+        artist,
+        singers: artist,
+        album: 'YouTube',
+        duration: 210,
+        durationEstimated: true,
+        image: snippet.thumbnails?.high?.url || snippet.thumbnails?.medium?.url || snippet.thumbnails?.default?.url || '',
+        youtubeId: videoId,
+        videoId,
+        embedUrl,
+        streamUrl: embedUrl,
+        isPlayable: true,
+        provider: 'youtube',
+        source: 'youtube',
+        language: detectLanguage({ title, album: 'YouTube', language: lang !== 'all' ? lang : '' }),
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
 
 export const YOUTUBE_TAMIL_COLLECTION = [
   {
@@ -188,7 +252,30 @@ export class YouTubeIframeProvider extends MusicProvider {
 
   async getSong(id) {
     const clean = id.replace(/^yt_/, '');
-    return YOUTUBE_TAMIL_COLLECTION.find((s) => s.id === id || s.id === `yt_${clean}`) || null;
+    const curated = YOUTUBE_TAMIL_COLLECTION.find((s) => s.id === id || s.id === `yt_${clean}`);
+    if (curated) return curated;
+    if (YT_ID_RE.test(clean)) {
+      const embedUrl = `https://www.youtube-nocookie.com/embed/${clean}?autoplay=1&enablejsapi=1`;
+      return {
+        id: `yt_${clean}`,
+        title: 'YouTube Track',
+        artist: 'YouTube Music',
+        singers: 'YouTube Music',
+        album: 'YouTube',
+        duration: 210,
+        durationEstimated: true,
+        image: `https://i.ytimg.com/vi/${clean}/hqdefault.jpg`,
+        youtubeId: clean,
+        videoId: clean,
+        embedUrl,
+        streamUrl: embedUrl,
+        isPlayable: true,
+        provider: 'youtube',
+        source: 'youtube',
+        language: 'tamil',
+      };
+    }
+    return null;
   }
 
   async getHomeFeed() {

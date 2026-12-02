@@ -1,5 +1,5 @@
 import { JioSaavnProvider } from './jiosaavnProvider.js';
-import { YouTubeIframeProvider } from './youtubeIframeProvider.js';
+import { YouTubeIframeProvider, searchYouTubeFallback } from './youtubeIframeProvider.js';
 import { LocalAudioProvider, CURATED_TAMIL_SONGS, CURATED_ALBUMS, CURATED_ARTISTS } from './localAudioProvider.js';
 import { musicCache } from '../cacheService.js';
 import { config } from '../../config/env.js';
@@ -301,6 +301,16 @@ export class MusicProviderManager {
       for (const a of matchedArtists) {
         if (!result.artists.some((ar) => ar.name.toLowerCase() === a.name.toLowerCase())) {
           result.artists.unshift(a);
+        }
+      }
+    }
+
+    // 3. YouTube fallback when JioSaavn has 0 Tamil matches (e.g. YouTube-only Tamil dubs) and YOUTUBE_API_KEY is configured
+    if ((type === 'all' || type === 'songs') && (lang === 'all' || lang === 'tamil') && !result.songs.some((s) => s.language === 'tamil') && config.youtubeApiKey) {
+      const ytFallback = await searchYouTubeFallback(query, { lang: lang === 'all' ? 'tamil' : lang, limit: 6 }).catch(() => []);
+      for (const s of ytFallback) {
+        if (!result.songs.some((ex) => ex.id === s.id)) {
+          result.songs.push(s);
         }
       }
     }
