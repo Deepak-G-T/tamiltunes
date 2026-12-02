@@ -1,9 +1,46 @@
 // Onboarding picker: pure helpers (no network, no React). The choices come from the server (a fixed list); the rules are here so they can be tested.
 
+export const LANGUAGE_STORAGE_KEY = 'tt_languages';
+export const DEFAULT_LANGUAGES = ['tamil'];
+export const LANGUAGE_CHOICES = [
+  { id: 'tamil', label: 'Tamil' },
+  { id: 'telugu', label: 'Telugu' },
+  { id: 'hindi', label: 'Hindi' },
+  { id: 'malayalam', label: 'Malayalam' },
+  { id: 'kannada', label: 'Kannada' },
+  { id: 'english', label: 'English' },
+];
+
+export function getPreferredLanguages(storage = typeof window !== 'undefined' ? window.localStorage : null) {
+  try {
+    const raw = storage?.getItem?.(LANGUAGE_STORAGE_KEY);
+    if (!raw) return [...DEFAULT_LANGUAGES];
+    const parsed = JSON.parse(raw);
+    const valid = new Set(LANGUAGE_CHOICES.map((l) => l.id));
+    const clean = Array.isArray(parsed) ? [...new Set(parsed.filter((l) => valid.has(l)))] : [];
+    return clean.length ? clean : [...DEFAULT_LANGUAGES];
+  } catch {
+    return [...DEFAULT_LANGUAGES];
+  }
+}
+
+export function setPreferredLanguages(langs, storage = typeof window !== 'undefined' ? window.localStorage : null) {
+  const valid = new Set(LANGUAGE_CHOICES.map((l) => l.id));
+  const clean = Array.isArray(langs) ? [...new Set(langs.filter((l) => valid.has(l)))] : [];
+  const next = clean.length ? clean : [...DEFAULT_LANGUAGES];
+  try {
+    storage?.setItem?.(LANGUAGE_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore quota / unavailable localStorage
+  }
+  return next;
+}
+
 export const STEPS = [
   { id: 'artists', title: 'Who do you love to hear?', hint: 'Pick a few singers. This shapes your first Daily Mixes.' },
   { id: 'composers', title: 'Which music directors?', hint: 'Whose music do you play again and again?' },
   { id: 'eras', title: 'Which eras?', hint: 'Pick the decades you like most.' },
+  { id: 'languages', title: 'Which languages?', hint: 'Pick the languages for your Daily Mixes, Home and autoplay.' },
 ];
 export const RECOMMENDED = 3; // we suggest at least this many singers; it is never forced
 
@@ -18,11 +55,16 @@ export function toggleChoice(list, value, max) {
 /** What gets saved. Anything the server did not offer is dropped, so a stale list never produces a 400. */
 export function picksPayload(picks, options) {
   const keep = (list, allowed) => (list || []).filter((v) => allowed.includes(v));
-  return {
-    artists: keep(picks.artists, options.artists),
-    composers: keep(picks.composers, options.composers),
-    eras: keep(picks.eras, options.eras.map((e) => e.id)),
+  const out = {
+    artists: keep(picks.artists, options.artists || []),
+    composers: keep(picks.composers, options.composers || []),
+    eras: keep(picks.eras, (options.eras || []).map((e) => e.id)),
   };
+  if (Array.isArray(options.languages)) {
+    const langs = keep(picks.languages, options.languages.map((l) => l.id));
+    out.languages = langs.length ? langs : [...DEFAULT_LANGUAGES];
+  }
+  return out;
 }
 
 export const totalPicks = (picks) => (picks.artists?.length || 0) + (picks.composers?.length || 0) + (picks.eras?.length || 0);

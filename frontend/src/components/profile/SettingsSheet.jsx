@@ -1,4 +1,4 @@
-import React, { useState, useId } from 'react';
+import React, { useState, useId, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, Trash2, Loader2, Copy, Check } from 'lucide-react';
 import BottomSheet from '../common/BottomSheet';
@@ -10,6 +10,8 @@ import VideoSettings from '../player/VideoSettings';
 import BlockedSongs from './BlockedSongs';
 import { sameText } from '../../lib/lastSeen';
 import { formatPlaybackLog, getPlaybackLog } from '../../lib/playbackLog';
+import { LANGUAGE_CHOICES, getPreferredLanguages, setPreferredLanguages } from '../../lib/taste';
+import { loadTaste, saveTaste } from '../../lib/tasteApi';
 
 const Toggle = ({ label, hint, checked, onChange, disabled }) => {
   const id = useId();
@@ -41,7 +43,52 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [logCopied, setLogCopied] = useState(false);
+  const [languages, setLanguages] = useState(() => getPreferredLanguages());
+  const [tasteSnapshot, setTasteSnapshot] = useState(null);
+  const [savingLangs, setSavingLangs] = useState(false);
   const pid = useId();
+
+  useEffect(() => {
+    if (!open || !user) return;
+    let active = true;
+    loadTaste()
+      .then((d) => {
+        if (!active) return;
+        setTasteSnapshot(d.taste || { artists: [], composers: [], eras: [], skipped: false });
+        if (d.taste?.languages?.length) {
+          setLanguages(d.taste.languages);
+          setPreferredLanguages(d.taste.languages);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [open, user]);
+
+  const toggleLanguage = async (langId) => {
+    const has = languages.includes(langId);
+    if (has && languages.length === 1) return; // keep at least 1 language selected
+    const next = has ? languages.filter((l) => l !== langId) : [...languages, langId];
+    setLanguages(next);
+    setPreferredLanguages(next);
+    if (!user) return;
+    setSavingLangs(true);
+    setError('');
+    try {
+      const base = tasteSnapshot || { artists: [], composers: [], eras: [], skipped: false };
+      const saved = await saveTaste({
+        artists: base.artists || [],
+        composers: base.composers || [],
+        eras: base.eras || [],
+        languages: next,
+        skipped: base.skipped,
+      });
+      setTasteSnapshot(saved);
+    } catch (e) {
+      setError(e?.message || 'Could not save languages.');
+    } finally {
+      setSavingLangs(false);
+    }
+  };
 
   const copyPlaybackLog = async () => {
     try {
@@ -145,6 +192,32 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
         </div>
         <h3 className="pt-4 text-xs uppercase tracking-wider font-bold text-zinc-500">Video</h3>
         <VideoSettings />
+        <div className="py-3" data-testid="settings-languages">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-white">Languages</h3>
+            {savingLangs && <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400" />}
+          </div>
+          <p className="text-xs text-zinc-400 mt-0.5">Used for autoplay, Daily Mixes, Home shelves, and Speed dial fallbacks.</p>
+          <div className="mt-2.5 flex flex-wrap gap-2" role="group" aria-label="Languages">
+            {LANGUAGE_CHOICES.map((lang) => {
+              const active = languages.includes(lang.id);
+              return (
+                <button
+                  key={lang.id}
+                  type="button"
+                  onClick={() => toggleLanguage(lang.id)}
+                  aria-pressed={active}
+                  data-testid={`settings-lang-${lang.id}`}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                    active ? 'bg-brand-500 text-black' : 'bg-white/10 text-zinc-300 hover:bg-white/15 hover:text-white'
+                  }`}
+                >
+                  {lang.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <h3 className="mt-4 text-sm font-semibold text-white">Your favourites</h3>
         <p className="text-xs text-zinc-400">Singers, music directors and eras that shape your Daily Mixes.</p>
         <button type="button" onClick={() => { onClose(); navigate('/welcome?edit=1'); }} data-testid="edit-favourites" className="press mt-2 min-h-11 px-4 rounded-full bg-white/10 hover:bg-white/15 text-sm font-semibold text-white">Choose your favourites</button>

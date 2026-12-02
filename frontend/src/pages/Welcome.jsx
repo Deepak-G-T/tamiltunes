@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, X, Loader2 } from 'lucide-react';
 import { loadTaste, saveTaste } from '../lib/tasteApi';
-import { STEPS, RECOMMENDED, toggleChoice, picksPayload, totalPicks, stepProgress } from '../lib/taste';
+import { STEPS, RECOMMENDED, DEFAULT_LANGUAGES, toggleChoice, picksPayload, totalPicks, stepProgress, setPreferredLanguages } from '../lib/taste';
 import { haptic } from '../lib/haptics';
 import { useQueue } from '../context/AudioContext';
 
@@ -17,7 +17,7 @@ const Welcome = () => {
   const editing = params.get('edit') === '1';
   const { showToast } = useQueue();
   const [data, setData] = useState({ status: 'loading', options: null });
-  const [picks, setPicks] = useState({ artists: [], composers: [], eras: [] });
+  const [picks, setPicks] = useState({ artists: [], composers: [], eras: [], languages: DEFAULT_LANGUAGES });
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -29,7 +29,11 @@ const Welcome = () => {
       .then((d) => {
         if (!live) return;
         setData({ status: 'ready', options: d.options });
-        if (d.taste) setPicks({ artists: d.taste.artists, composers: d.taste.composers, eras: d.taste.eras });
+        if (d.taste) {
+          const langs = d.taste.languages?.length ? d.taste.languages : DEFAULT_LANGUAGES;
+          setPicks({ artists: d.taste.artists, composers: d.taste.composers, eras: d.taste.eras, languages: langs });
+          setPreferredLanguages(langs);
+        }
       })
       .catch(() => { if (live) setData({ status: 'error', options: null }); });
     return () => { live = false; };
@@ -40,14 +44,19 @@ const Welcome = () => {
   const choices = useMemo(() => {
     if (!options) return [];
     if (current.id === 'eras') return options.eras.map((e) => ({ value: e.id, label: e.label }));
+    if (current.id === 'languages') return (options.languages || []).map((l) => ({ value: l.id, label: l.label }));
     return options[current.id].map((n) => ({ value: n, label: n }));
   }, [options, current.id]);
   const max = options?.limits?.[current.id] ?? 12;
-  const chosen = picks[current.id];
+  const chosen = picks[current.id] || [];
   const last = step === STEPS.length - 1;
 
   const toggle = (value) => {
     haptic(8);
+    if (current.id === 'languages' && chosen.includes(value) && chosen.length === 1) {
+      setLimitNote('Pick at least 1 language.');
+      return;
+    }
     const r = toggleChoice(chosen, value, max);
     setPicks((p) => ({ ...p, [current.id]: r.list }));
     setLimitNote(r.atLimit ? `You can pick up to ${max}.` : '');
@@ -58,7 +67,9 @@ const Welcome = () => {
   const save = async (skip = false) => {
     setSaving(true); setError('');
     try {
-      await saveTaste(skip ? { artists: [], composers: [], eras: [], skipped: true } : picksPayload(picks, options));
+      const payload = skip ? { artists: [], composers: [], eras: [], languages: DEFAULT_LANGUAGES, skipped: true } : picksPayload(picks, options);
+      await saveTaste(payload);
+      setPreferredLanguages(payload.languages || DEFAULT_LANGUAGES);
       done(skip ? '' : totalPicks(picks) ? 'Your Daily Mixes are being built from your picks.' : '');
     } catch {
       if (skip) done(''); // never trap someone in the picker
