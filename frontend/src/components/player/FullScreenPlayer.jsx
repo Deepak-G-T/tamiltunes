@@ -477,12 +477,13 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         )}
 
         {/* Volume */}
-        <div className="hidden sm:flex justify-center pb-2">
+        <div className="flex justify-center pb-2">
           <VolumeSlider
             volume={volume}
             isMuted={isMuted}
             onVolumeChange={setVolume}
             onToggleMute={toggleMute}
+            trackClassName="w-44 sm:w-48"
           />
         </div>
       </div>

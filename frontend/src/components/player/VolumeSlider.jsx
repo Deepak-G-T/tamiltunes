@@ -1,7 +1,7 @@
 import React from 'react';
 import { Volume2, Volume1, VolumeX } from 'lucide-react';
 
-const VolumeSlider = ({ volume, isMuted, onVolumeChange, onToggleMute }) => {
+const VolumeSlider = ({ volume, isMuted, onVolumeChange, onToggleMute, className = '', trackClassName = 'w-20 sm:w-24' }) => {
   const currentVolume = isMuted ? 0 : volume;
 
   const getIcon = () => {
@@ -15,17 +15,19 @@ const VolumeSlider = ({ volume, isMuted, onVolumeChange, onToggleMute }) => {
   };
 
   return (
-    <div className="flex items-center gap-2 group">
+    <div className={`flex items-center gap-2 group ${className}`} data-testid="volume-slider">
       <button
+        type="button"
         onClick={onToggleMute}
         title={isMuted ? 'Unmute' : 'Mute'}
-        className="p-1 rounded-md text-zinc-400 hover:text-white transition-colors"
+        aria-label={isMuted ? 'Unmute' : 'Mute'}
+        className="p-1.5 rounded-md text-zinc-400 hover:text-white transition-colors flex-shrink-0"
       >
         {getIcon()}
       </button>
 
-      <div className="relative w-20 sm:w-24 flex items-center">
-        <div className="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
+      <div className={`relative h-7 flex items-center ${trackClassName}`}>
+        <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
           <div
             className="h-full bg-zinc-400 group-hover:bg-brand-400 rounded-full transition-colors"
             style={{ width: `${currentVolume * 100}%` }}
@@ -38,7 +40,8 @@ const VolumeSlider = ({ volume, isMuted, onVolumeChange, onToggleMute }) => {
           step="0.01"
           value={currentVolume}
           onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+          aria-label="Volume"
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer touch-pan-x"
           title={`Volume ${Math.round(currentVolume * 100)}%`}
         />
       </div>

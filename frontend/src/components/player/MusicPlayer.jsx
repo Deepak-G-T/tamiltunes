@@ -281,7 +281,7 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
         </div>
 
         {/* Right: Tools & Volume */}
-        <div className="flex items-center justify-end gap-3 w-1/4">
+        <div className="flex items-center justify-end gap-2 lg:gap-3 w-1/4 min-w-0">
           <button
             onClick={() => setIsQueueOpen(!isQueueOpen)}
             title="Toggle Queue"
