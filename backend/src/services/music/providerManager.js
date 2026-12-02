@@ -3,6 +3,7 @@ import { YouTubeIframeProvider } from './youtubeIframeProvider.js';
 import { LocalAudioProvider, CURATED_TAMIL_SONGS, CURATED_ALBUMS, CURATED_ARTISTS } from './localAudioProvider.js';
 import { musicCache } from '../cacheService.js';
 import { config } from '../../config/env.js';
+import { detectLanguage, normalizeSearchLang } from './searchHelpers.js';
 
 // Recognized official Tamil cinema distributors, indie channels, and devotional labels
 const OFFICIAL_LABELS = [
@@ -97,24 +98,20 @@ export const extractCreditedArtists = (song) => {
  * Uses positive signals (official label, "From <film>", recognized composer/singer)
  * with a short junk filter for obvious spam.
  */
-export const isOfficialFilmRelease = (song) => {
+export const isOfficialFilmRelease = (song, allowedLanguages = ['tamil']) => {
   if (!song) return false;
   const combined = `${song.title || ''} ${song.artist || ''} ${song.album || ''} ${song.singers || ''}`.toLowerCase();
 
-  // Reject non-Tamil languages (must be Tamil or unclassified single)
-  const lang = (song.language || song.more_info?.language || '').toLowerCase().trim();
-  if (lang && lang !== 'tamil' && lang !== 'unknown') {
+  // Reject non-allowed languages; songs with no language/script signal ('other') stay allowed when Tamil is selected
+  const lang = detectLanguage(song);
+  const allowed = Array.isArray(allowedLanguages) && allowedLanguages.length ? allowedLanguages : ['tamil'];
+  if (!allowed.includes(lang) && !(lang === 'other' && allowed.includes('tamil'))) {
     return false;
   }
-  if (
-    combined.includes('[telugu]') ||
-    combined.includes('[hindi]') ||
-    combined.includes('[kannada]') ||
-    combined.includes('[malayalam]') ||
-    combined.includes('[punjabi]') ||
-    combined.includes('[marathi]')
-  ) {
-    return false;
+  for (const tagLang of ['telugu', 'hindi', 'kannada', 'malayalam', 'punjabi', 'marathi']) {
+    if (combined.includes(`[${tagLang}]`) && !allowed.includes(tagLang)) {
+      return false;
+    }
   }
 
   // Reject obvious spam audio formats and amateur remix variants
@@ -226,7 +223,8 @@ export class MusicProviderManager {
   async searchTracks(query, options = {}) {
     const q = (query || '').toLowerCase().trim();
     const type = options.type || 'all';
-    const cacheKey = `search_${this.providerName}_${q}_${type}`;
+    const lang = normalizeSearchLang(options.lang);
+    const cacheKey = `search_${this.providerName}_${q}_${type}_${lang}`;
 
     const cached = musicCache.get(cacheKey);
     if (cached) return cached;
@@ -238,10 +236,11 @@ export class MusicProviderManager {
     }
 
     let result = { songs: [], albums: [], artists: [] };
+    let providerFailed = false;
 
     // 1. Query active provider
     try {
-      const liveData = await this.activeProvider.search(query, type, options);
+      const liveData = await this.activeProvider.search(query, type, { ...options, lang });
       if (liveData) {
         result.songs = (liveData.songs || []).filter((s) => {
           if (!s) return false;
@@ -252,16 +251,19 @@ export class MusicProviderManager {
         result.artists = liveData.artists || [];
       }
     } catch (err) {
+      providerFailed = true;
       console.warn(`Provider [${this.providerName}] search query error:`, err.message);
     }
 
-    // 2. Augment with curated authentic Tamil tracks if matched
-    const curatedMatches = CURATED_TAMIL_SONGS.filter(
-      (s) =>
-        s.title.toLowerCase().includes(q) ||
-        s.artist.toLowerCase().includes(q) ||
-        (s.album && s.album.toLowerCase().includes(q))
-    );
+    // 2. Augment with curated authentic Tamil tracks if matched (only for All or Tamil)
+    const curatedMatches = (lang === 'all' || lang === 'tamil')
+      ? CURATED_TAMIL_SONGS.filter(
+        (s) =>
+          s.title.toLowerCase().includes(q) ||
+          s.artist.toLowerCase().includes(q) ||
+          (s.album && s.album.toLowerCase().includes(q))
+      )
+      : [];
 
     const normTitle = (str) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const existingTitles = new Set(result.songs.map((s) => normTitle(s.title)));
@@ -295,7 +297,11 @@ export class MusicProviderManager {
       }
     }
 
-    musicCache.set(cacheKey, result, 600); // 10 minute TTL
+    if (providerFailed && result.songs.length === 0 && result.albums.length === 0 && result.artists.length === 0) {
+      throw new Error('Provider search unavailable');
+    }
+
+    musicCache.set(cacheKey, result, 180); // 3 minute TTL
     return result;
   }
 
