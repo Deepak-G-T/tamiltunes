@@ -32,6 +32,7 @@ import { resolveDuration, pauseKind, stallShouldFinish, errorAction, verifyResol
 import { getOnlineStatus, subscribeOnlineStatus } from '../lib/networkStatus';
 import { logPlaybackEvent } from '../lib/playbackLog';
 import { loadCrossfadeSec, saveCrossfadeSec, isIosBrowser, shouldCrossfade, computeCrossfadeVolumes } from '../lib/crossfade';
+import { recordStreamBreadcrumb } from '../lib/monitoring';
 
 const AudioContext = createContext();
 const QUEUE_ACTIONS = ['jumpToUid', 'removeUids', 'moveUidsToQueue', 'reorderByUid', 'clearQueue', 'refreshRecommendations', 'removeCurrentSong', 'playFromHistoryAt', 'saveQueueAsPlaylist', 'toggleStopAfter', 'startSleepTimer', 'cancelSleepTimer', 'setAutoplay', 'continueWithRadio', 'startRadio', 'addToQueue', 'playNext', 'blockSong', 'retryMore'];
@@ -135,6 +136,14 @@ export const AudioProvider = ({ children }) => {
       duration: extra.duration ?? audio?.duration,
       ...extra,
     });
+    if (event === 'playing' || event === 'error' || event === 'skip') {
+      recordStreamBreadcrumb({
+        outcome: event === 'playing' ? 'ok' : event,
+        songId: extra.songId ?? song?.id ?? null,
+        url: extra.url || '',
+        trigger: extra.trigger || event,
+      });
+    }
   }, []);
 
   // Video/Audio mode (only meaningful for songs that have both an audio stream and a videoId)

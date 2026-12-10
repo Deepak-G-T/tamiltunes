@@ -52,6 +52,42 @@ export function scrubBreadcrumb(crumb) {
 
 let sentry = null; // the loaded SDK, or null while monitoring is off
 let starting = null;
+const streamStats = { attempts: 0, failures: 0 };
+
+function hostOnly(url) {
+  if (!url || typeof url !== 'string') return '';
+  try {
+    return new URL(url, 'https://localhost').hostname || '';
+  } catch {
+    return '';
+  }
+}
+
+/** Record a sanitized stream outcome breadcrumb (host + track id + rolling failure rate; never full URLs or PII). */
+export function recordStreamBreadcrumb({ outcome = 'ok', songId = null, url = '', trigger = '' } = {}) {
+  streamStats.attempts += 1;
+  const failed = outcome === 'error' || outcome === 'skip';
+  if (failed) streamStats.failures += 1;
+  const failureRatePct = Math.round((streamStats.failures / streamStats.attempts) * 100);
+  const data = {
+    outcome: String(outcome),
+    attempts: streamStats.attempts,
+    failures: streamStats.failures,
+    failureRatePct,
+    ...(songId ? { songId: String(songId) } : {}),
+    ...(url ? { host: hostOnly(url) } : {}),
+    ...(trigger ? { trigger: redactText(String(trigger)).slice(0, 60) } : {}),
+  };
+  try {
+    sentry?.addBreadcrumb?.({
+      category: 'audio.stream',
+      level: failed ? 'warning' : 'info',
+      message: `stream_${outcome}`,
+      data,
+    });
+  } catch { /* ignore */ }
+  return data;
+}
 
 /** Start monitoring. Safe to call many times; never throws; loads the SDK only when a DSN exists. */
 export function initMonitoring({ dsn = import.meta.env?.VITE_SENTRY_DSN, loader = () => import('@sentry/react') } = {}) {
@@ -80,4 +116,9 @@ export function captureError(error, context = {}) {
 }
 
 export const monitoringOn = () => Boolean(sentry);
-export const resetMonitoringForTests = () => { sentry = null; starting = null; };
+export const resetMonitoringForTests = () => {
+  sentry = null;
+  starting = null;
+  streamStats.attempts = 0;
+  streamStats.failures = 0;
+};
