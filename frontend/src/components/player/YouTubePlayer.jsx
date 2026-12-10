@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef, useImperativeHandle, forwardRef } from 'react';
 import { RotateCcw, RotateCw, Play, Pause, Lock, Unlock, Scaling, Minimize2 } from 'lucide-react';
 import { aspectLabel, aspectScale } from '../../lib/vlcVideo';
+import { enterVideoFullscreen } from '../../lib/videoFullscreen';
 
 /**
  * YouTubePlayer Component
@@ -43,7 +44,13 @@ const YouTubePlayer = forwardRef(({
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 768);
     const handleFs = () => {
-      const active = typeof document !== 'undefined' && document.fullscreenElement?.id === 'yt-player-container';
+      if (typeof document === 'undefined') return;
+      const fsEl = document.fullscreenElement;
+      if (fsEl && (fsEl.id === 'yt-player-iframe' || (fsEl.tagName === 'IFRAME' && fsEl.closest?.('#yt-player-container')))) {
+        document.exitFullscreen?.().then(() => enterVideoFullscreen()).catch(() => {});
+        return;
+      }
+      const active = fsEl?.id === 'yt-player-container';
       setIsFs(active);
       if (!active) setFsLocked(false);
     };
@@ -332,6 +339,8 @@ const YouTubePlayer = forwardRef(({
       <div
         data-testid="yt-aspect-wrap"
         style={{
+          position: 'relative',
+          zIndex: 1,
           width: '100%',
           height: '100%',
           transform: `scale(${aspectScale(aspect)})`,
