@@ -1,5 +1,8 @@
 # TamilTunes Release Notes
 
+## 1.0.54
+- Fixed Vercel frontend build and published responsive 2-column player, VLC fullscreen video controls, playback speed, and notification improvements
+
 ## 1.0.50
 - Added VLC-style fullscreen video controls (-10s/+10s, Fit/Fill/Zoom scaling, speed, and lock) inside the fullscreen video player
 
