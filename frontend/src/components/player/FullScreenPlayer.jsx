@@ -310,7 +310,12 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           onTouchEnd={artSwipe.onTouchEnd}
           onTouchCancel={artSwipe.onTouchCancel}
         >
-          <div aria-hidden="true" className={`cover-glow absolute -inset-10 pointer-events-none ${isPlaying ? 'breathe' : ''}`} />
+          <div aria-hidden="true" className={`cover-glow absolute -inset-10 pointer-events-none ${isPlaying ? 'breathe ambient-pulse' : ''}`} />
+          <div
+            aria-hidden="true"
+            className={`absolute -inset-1.5 rounded-xl pointer-events-none transition-opacity duration-500 ${isPlaying ? 'opacity-100 ambient-pulse' : 'opacity-0'}`}
+            style={{ background: 'radial-gradient(circle, rgb(var(--cover-rgb, 29 185 84) / 0.55) 0%, transparent 72%)' }}
+          />
           <div
             aria-hidden="true"
             data-testid="vinyl"
@@ -404,6 +409,19 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         )}
       {/* Bottom Controls */}
       <div data-testid="fs-bottom" className="relative z-10 w-full pb-[max(0.5rem,var(--safe-bottom))]">
+        {/* Animated music visualizer bars when playing */}
+        <div aria-hidden="true" data-testid="fs-visualizer" className="flex items-end justify-center gap-1 h-4 mb-2">
+          {[0, 0.15, 0.3, 0.1, 0.25, 0.05, 0.2, 0.35, 0.12].map((delay, idx) => (
+            <span
+              key={idx}
+              className={`w-1 h-full rounded-full transition-all duration-300 ${
+                isPlaying ? 'wave-bar bg-brand-400/90' : 'scale-y-[0.2] bg-white/20'
+              }`}
+              style={isPlaying ? { animationDelay: `${delay}s` } : undefined}
+            />
+          ))}
+        </div>
+
         {/* Scrubber */}
         <div className="mb-2">
           <ProgressBar

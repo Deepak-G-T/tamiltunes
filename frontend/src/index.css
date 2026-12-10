@@ -266,7 +266,7 @@ input[type="range"]:active::-moz-range-thumb {
   [data-queue-row] { transition: none !important; }
   .slide-up, .stagger > *, .shimmer, .art-in, .breathe, .nav-pop, .heart-pop { animation: none !important; }
   .press:active { transform: none; }
-  .eq-bar, .vinyl-spin, .page-in, .ambient-drift { animation: none !important; }
+  .eq-bar, .vinyl-spin, .page-in, .ambient-drift, .ambient-pulse, .wave-bar { animation: none !important; }
   .lift:hover { transform: none; }
   .cover-wash, .cover-glow { transition: none; }
 }
@@ -282,6 +282,23 @@ input[type="range"]:active::-moz-range-thumb {
 }
 .ambient-drift {
   animation: ambient-drift 18s ease-in-out infinite;
+}
+
+@keyframes ambient-pulse {
+  0%, 100% { opacity: 0.45; transform: scale(0.98); }
+  50% { opacity: 0.85; transform: scale(1.06); }
+}
+.ambient-pulse {
+  animation: ambient-pulse 3.6s ease-in-out infinite;
+}
+
+@keyframes wave-bounce {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(1); }
+}
+.wave-bar {
+  transform-origin: bottom;
+  animation: wave-bounce 0.9s ease-in-out infinite;
 }
 
 .marquee-slide { animation: marquee-slide 10s ease-in-out infinite; }

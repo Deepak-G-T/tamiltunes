@@ -1,5 +1,8 @@
 # TamilTunes Release Notes
 
+## 1.0.57
+- Added animated music visualizer bars and a pulsing cover-color halo around the artwork in the full-screen player
+
 ## 1.0.56
 - Enhanced FullScreenPlayer with dual-layer drifting ambient album-art glow and frosted control panel on desktop
 
