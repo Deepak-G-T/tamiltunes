@@ -33,6 +33,7 @@ import { getOnlineStatus, subscribeOnlineStatus } from '../lib/networkStatus';
 import { logPlaybackEvent } from '../lib/playbackLog';
 import { loadCrossfadeSec, saveCrossfadeSec, isIosBrowser, shouldCrossfade, computeCrossfadeVolumes } from '../lib/crossfade';
 import { recordStreamBreadcrumb } from '../lib/monitoring';
+import { loadPlaybackRate, savePlaybackRate, nextPlaybackRate } from '../lib/playbackRate';
 
 const AudioContext = createContext();
 const QUEUE_ACTIONS = ['jumpToUid', 'removeUids', 'moveUidsToQueue', 'reorderByUid', 'clearQueue', 'refreshRecommendations', 'removeCurrentSong', 'playFromHistoryAt', 'saveQueueAsPlaylist', 'toggleStopAfter', 'startSleepTimer', 'cancelSleepTimer', 'setAutoplay', 'continueWithRadio', 'startRadio', 'addToQueue', 'playNext', 'blockSong', 'retryMore'];
@@ -46,6 +47,20 @@ export const AudioProvider = ({ children }) => {
   const preloadRef = useRef(null);
   const ytPlayerRef = useRef(null);
   const [crossfadeSec, setCrossfadeSecState] = useState(() => loadCrossfadeSec(typeof window !== 'undefined' ? window.localStorage : null));
+  const [playbackRate, setPlaybackRateState] = useState(() => loadPlaybackRate(typeof window !== 'undefined' ? window.localStorage : null));
+  const playbackRateRef = useRef(playbackRate);
+  const setPlaybackRate = useCallback((rate) => {
+    const next = savePlaybackRate(typeof window !== 'undefined' ? window.localStorage : null, rate);
+    playbackRateRef.current = next;
+    setPlaybackRateState(next);
+    if (audioRef.current) audioRef.current.playbackRate = next;
+    if (ytPlayerRef.current?.setPlaybackRate) {
+      try { ytPlayerRef.current.setPlaybackRate(next); } catch {}
+    }
+  }, []);
+  const cyclePlaybackRate = useCallback(() => {
+    setPlaybackRate(nextPlaybackRate(playbackRateRef.current));
+  }, [setPlaybackRate]);
   const crossfadeSecRef = useRef(crossfadeSec);
   const crossfadeActiveRef = useRef(false);
   const crossfadeTimerRef = useRef(null);
@@ -751,6 +766,7 @@ export const AudioProvider = ({ children }) => {
         clearTimeout(endTimersRef.current.pause);
         endTransition(); // the next song is really playing
         isTransitioningRef.current = false;
+        if (audio.playbackRate !== playbackRateRef.current) audio.playbackRate = playbackRateRef.current;
         setIsPlaying(true);
         setIsBuffering(false);
         setPlaybackError(null);
@@ -1716,9 +1732,37 @@ export const AudioProvider = ({ children }) => {
           el.src = resolvedUrl;
         }
       } catch { /* preloading is best effort */ }
-    }, 2000);
+    }, 400);
     return () => { cancelled = true; clearTimeout(t); };
   }, [nextUpUid, nextUpId, currentSong?.id, logEvent]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Pre-resolve the 2nd upcoming track's URL so double-skips start immediately (URL only, no extra Audio element)
+  const secondUpUid = qs.upcoming[1]?.uid;
+  const secondUpId = qs.upcoming[1]?.song?.id;
+  useEffect(() => {
+    const entry = qs.upcoming[1];
+    const next = entry?.song;
+    if (!entry?.uid || !next || !currentSong || engineFor(next, 'audio', unavailableVideosRef.current) === 'youtube') return undefined;
+    if (prefetchedUrlsRef.current.has(entry.uid)) return undefined;
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      try {
+        let url = buildCandidateUrls(next)[0];
+        if (!url || !url.startsWith('http')) {
+          const res = await api.get(`/music/song/${encodeURIComponent(next.id)}?fresh=1`);
+          const resolved = res.data?.data || res.data?.song || res.data;
+          const stillSame = qsRef.current.upcoming[1]?.uid === entry.uid && qsRef.current.upcoming[1]?.song?.id === next.id;
+          if (!cancelled && stillSame && resolved?.streamUrl && verifyResolvedTrack(next, resolved).ok) {
+            url = resolved.streamUrl;
+          }
+        }
+        if (url && !cancelled) {
+          prefetchedUrlsRef.current.set(entry.uid, new URL(url, window.location.origin).href);
+        }
+      } catch { /* best effort */ }
+    }, 2500);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [secondUpUid, secondUpId, currentSong?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // In video mode, fetch the next song's thumbnail ahead of time (the embed API cannot preload a second video without replacing the
   // current one, so the video itself starts when the song does)
@@ -1846,6 +1890,9 @@ export const AudioProvider = ({ children }) => {
         audioInstance: audioRef.current,
         crossfadeSec,
         setCrossfadeSec,
+        playbackRate,
+        setPlaybackRate,
+        cyclePlaybackRate,
         currentSong,
         isPlaying,
         currentTime,
