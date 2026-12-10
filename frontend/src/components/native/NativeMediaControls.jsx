@@ -3,8 +3,8 @@ import { Bell, BellOff } from 'lucide-react';
 import { Preferences } from '@capacitor/preferences';
 import { useAudio } from '../../context/AudioContext';
 import { isNativeApp } from '../../lib/platform';
-import { controlsOptions, actionForEvent, shouldShowControls } from '../../lib/nativeMedia';
-import { NOTIFICATION_WAIT_MS, DEBOUNCE_PAUSE_MS, TRANSITION_WATCHDOG_MS, syntheticNextDelayMs } from '../../lib/playbackEnd';
+import { controlsOptions, actionForEvent, shouldShowControls, shouldRecreateControls } from '../../lib/nativeMedia';
+import { DEBOUNCE_PAUSE_MS, TRANSITION_WATCHDOG_MS, syntheticNextDelayMs } from '../../lib/playbackEnd';
 import { logPlaybackEvent, currentNetworkLabel } from '../../lib/playbackLog';
 
 const PREF_PROMPT_SHOWN = 'music_notification_prompt_shown';
@@ -18,9 +18,12 @@ const PREF_HINT_SHOWN = 'music_notification_denied_hint_shown';
 const NativeMediaControls = () => {
   const audio = useAudio();
   const latest = useRef(audio);
-  latest.current = audio;
+  useEffect(() => {
+    latest.current = audio;
+  });
   const plugin = useRef(null);
   const created = useRef(false);
+  const lastMetaRef = useRef(null);
   const native = isNativeApp();
   const song = audio.currentSong;
   const show = shouldShowControls({ native, song, engine: audio.activeEngine });
@@ -121,11 +124,17 @@ const NativeMediaControls = () => {
         const controls = plugin.current;
         if (cancelled || !controls) return;
         if (show) {
-          const a = latest.current;
-          await controls.create(controlsOptions(a.currentSong, { isPlaying: a.isPlaying, duration: a.duration, currentTime: a.currentTime }));
-          created.current = true;
+          const nextMeta = { songId: song?.id, title: song?.title, artist: song?.artist, durationSec };
+          if (!created.current || shouldRecreateControls(lastMetaRef.current, nextMeta)) {
+            const a = latest.current;
+            await controls.create(controlsOptions(a.currentSong, { isPlaying: a.isPlaying, duration: a.duration, currentTime: a.currentTime }));
+            if (cancelled) return;
+            created.current = true;
+            lastMetaRef.current = nextMeta;
+          }
         } else if (created.current) {
           created.current = false;
+          lastMetaRef.current = null;
           await controls.destroy();
         }
       } catch (err) {
@@ -176,7 +185,7 @@ const NativeMediaControls = () => {
       }
       push(true);
     } else {
-      if (audio.isUserPaused?.()) {
+      if (latest.current.isUserPaused?.()) {
         if (pauseDebounceRef.current) {
           clearTimeout(pauseDebounceRef.current);
           pauseDebounceRef.current = null;
@@ -193,7 +202,13 @@ const NativeMediaControls = () => {
     }
 
     const t = audio.isPlaying ? setInterval(() => push(), 10000) : null;
-    return () => { if (t) clearInterval(t); };
+    return () => {
+      if (t) clearInterval(t);
+      if (pauseDebounceRef.current) {
+        clearTimeout(pauseDebounceRef.current);
+        pauseDebounceRef.current = null;
+      }
+    };
   }, [native, show, audio.isPlaying, song?.id, ensure]);
 
   // Track transition events for native handover
@@ -289,7 +304,7 @@ const NativeMediaControls = () => {
         <div
           role="dialog"
           aria-label="Notification permission"
-          className="fixed bottom-24 left-4 right-4 md:left-auto md:right-4 md:w-96 z-50 p-4 rounded-2xl bg-zinc-900 border border-white/10 shadow-2xl space-y-3 animate-in fade-in slide-in-from-bottom duration-200"
+          className="fixed bottom-24 left-4 right-4 md:left-auto md:right-4 md:w-96 z-[100001] p-4 rounded-2xl bg-zinc-900 border border-white/10 shadow-2xl space-y-3 animate-in fade-in slide-in-from-bottom duration-200"
         >
           <div className="flex items-start gap-3">
             <Bell className="w-5 h-5 text-brand-400 mt-0.5 flex-shrink-0" />
@@ -304,14 +319,14 @@ const NativeMediaControls = () => {
             <button
               type="button"
               onClick={handleDismissPrompt}
-              className="press px-3 py-1.5 rounded-full text-xs font-semibold text-zinc-400 hover:text-white"
+              className="press min-h-11 px-4 rounded-full text-xs font-semibold text-zinc-400 hover:text-white"
             >
               Not now
             </button>
             <button
               type="button"
               onClick={handleAllowNotifications}
-              className="press px-4 py-1.5 rounded-full bg-brand-500 hover:bg-brand-400 text-xs font-bold text-black"
+              className="press min-h-11 px-5 rounded-full bg-brand-500 hover:bg-brand-400 text-xs font-bold text-black"
             >
               Allow
             </button>
@@ -323,7 +338,7 @@ const NativeMediaControls = () => {
       {showDeniedHint && (
         <div
           role="status"
-          className="fixed bottom-24 left-4 right-4 md:left-auto md:right-4 md:w-96 z-50 p-4 rounded-2xl bg-zinc-900 border border-white/10 shadow-2xl space-y-3 animate-in fade-in slide-in-from-bottom duration-200"
+          className="fixed bottom-24 left-4 right-4 md:left-auto md:right-4 md:w-96 z-[100001] p-4 rounded-2xl bg-zinc-900 border border-white/10 shadow-2xl space-y-3 animate-in fade-in slide-in-from-bottom duration-200"
         >
           <div className="flex items-start gap-3">
             <BellOff className="w-5 h-5 text-zinc-400 mt-0.5 flex-shrink-0" />
@@ -338,14 +353,14 @@ const NativeMediaControls = () => {
             <button
               type="button"
               onClick={() => setShowDeniedHint(false)}
-              className="press px-3 py-1.5 rounded-full text-xs font-semibold text-zinc-400 hover:text-white"
+              className="press min-h-11 px-4 rounded-full text-xs font-semibold text-zinc-400 hover:text-white"
             >
               Dismiss
             </button>
             <button
               type="button"
               onClick={handleOpenSettings}
-              className="press px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white"
+              className="press min-h-11 px-4 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white"
             >
               Open settings
             </button>

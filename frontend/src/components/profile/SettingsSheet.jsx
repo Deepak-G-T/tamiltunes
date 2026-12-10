@@ -127,6 +127,17 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
 
   const signOut = () => { onClose(); logout(); navigate('/'); };
 
+  const openNotificationSettings = async () => {
+    try {
+      const { CapacitorMusicControls } = await import('capacitor-music-controls-plugin');
+      if (typeof CapacitorMusicControls?.openNotificationSettings === 'function') {
+        await CapacitorMusicControls.openNotificationSettings();
+      }
+    } catch (e) {
+      console.warn('Failed to open notification settings:', e?.message || e);
+    }
+  };
+
   const openBattery = async () => {
     try {
       const { CapacitorMusicControls } = await import('capacitor-music-controls-plugin');
@@ -184,19 +195,34 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
           </div>
         </div>
         {isNativeApp() && (
-          <div className="flex items-center justify-between gap-4 py-3">
-            <div className="min-w-0">
-              <span className="block text-sm font-semibold text-white">Background playback</span>
-              <p className="text-xs text-zinc-400">Set battery to Unrestricted if playback stops with the screen off</p>
+          <>
+            <div className="flex items-center justify-between gap-4 py-3">
+              <div className="min-w-0">
+                <span className="block text-sm font-semibold text-white">Lock-screen notifications</span>
+                <p className="text-xs text-zinc-400">Allow notifications to control playback from the lock screen</p>
+              </div>
+              <button
+                type="button"
+                onClick={openNotificationSettings}
+                className="press min-h-11 px-3 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex-shrink-0"
+              >
+                Notification settings
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={openBattery}
-              className="press px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex-shrink-0"
-            >
-              Battery settings
-            </button>
-          </div>
+            <div className="flex items-center justify-between gap-4 py-3">
+              <div className="min-w-0">
+                <span className="block text-sm font-semibold text-white">Background playback</span>
+                <p className="text-xs text-zinc-400">Set battery to Unrestricted if playback stops with the screen off</p>
+              </div>
+              <button
+                type="button"
+                onClick={openBattery}
+                className="press min-h-11 px-3 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex-shrink-0"
+              >
+                Battery settings
+              </button>
+            </div>
+          </>
         )}
         <div className="flex items-center justify-between gap-4 py-3">
           <div className="min-w-0">

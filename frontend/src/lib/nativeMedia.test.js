@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { controlsOptions, actionForEvent, shouldShowControls } from './nativeMedia';
+import { controlsOptions, actionForEvent, shouldShowControls, shouldRecreateControls } from './nativeMedia';
 
 describe('media notification', () => {
   const song = { title: 'Innum Konjam Neram', artist: 'Vijay Prakash', album: 'Maryan', image: 'https://c.example/a.jpg' };
@@ -29,5 +29,14 @@ describe('media notification', () => {
     expect(shouldShowControls({ native: true, song, engine: 'youtube' })).toBe(false);
     expect(shouldShowControls({ native: false, song, engine: 'audio' })).toBe(false);
     expect(shouldShowControls({ native: true, song: null, engine: 'audio' })).toBe(false);
+  });
+  it('sanitizes non-http cover URLs and avoids rebuilding controls on 1s duration jitter', () => {
+    expect(controlsOptions({ title: 'T', image: 'data:image/png;base64,abc' }).cover).toBe('');
+    expect(controlsOptions({ title: 'T', image: 'https://c.example/a.jpg' }).cover).toBe('https://c.example/a.jpg');
+    const prev = { songId: 's1', title: 'T', artist: 'A', durationSec: 200 };
+    expect(shouldRecreateControls(prev, { songId: 's1', title: 'T', artist: 'A', durationSec: 201 })).toBe(false);
+    expect(shouldRecreateControls(prev, { songId: 's1', title: 'T', artist: 'A', durationSec: 202 })).toBe(true);
+    expect(shouldRecreateControls({ songId: 's1', title: 'T', artist: 'A', durationSec: 0 }, { songId: 's1', title: 'T', artist: 'A', durationSec: 1 })).toBe(true);
+    expect(shouldRecreateControls(prev, { songId: 's2', title: 'T', artist: 'A', durationSec: 200 })).toBe(true);
   });
 });

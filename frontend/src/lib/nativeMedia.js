@@ -1,5 +1,10 @@
 /** Pure helpers for the Android media notification (capacitor-music-controls-plugin). */
 
+function safeRemoteCover(url) {
+  if (!url || typeof url !== 'string') return '';
+  return /^https?:\/\//i.test(url.trim()) ? url.trim() : '';
+}
+
 /** What the notification shows. `cover` is the song's picture (an https address; the plugin downloads it). */
 export function controlsOptions(song, { isPlaying = false, duration = 0, currentTime = 0 } = {}) {
   const artist = song?.artist || song?.singers || 'TamilTunes';
@@ -7,7 +12,7 @@ export function controlsOptions(song, { isPlaying = false, duration = 0, current
     track: song?.title || '',
     artist,
     album: song?.album || 'TamilTunes',
-    cover: song?.image || '',
+    cover: safeRemoteCover(song?.image),
     hasPrev: true,
     hasNext: true,
     hasClose: false,
@@ -39,3 +44,13 @@ export function actionForEvent(event) {
 
 /** The notification is only for songs the audio engine plays: YouTube's player stops when the screen locks, so it gets no controls. */
 export const shouldShowControls = ({ native, song, engine }) => Boolean(native && song && engine !== 'youtube');
+
+/** Avoid rebuilding the notification on 1s rounding jitter; rebuild on track change or meaningful duration change (0 <-> >0 or >= 2s). */
+export function shouldRecreateControls(prev, next) {
+  if (!prev) return true;
+  if (prev.songId !== next.songId || prev.title !== next.title || prev.artist !== next.artist) return true;
+  const prevDur = Number(prev.durationSec) || 0;
+  const nextDur = Number(next.durationSec) || 0;
+  if ((prevDur === 0) !== (nextDur === 0)) return true;
+  return Math.abs(prevDur - nextDur) >= 2;
+}
