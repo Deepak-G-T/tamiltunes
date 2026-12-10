@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { scrubEvent, scrubBreadcrumb, redactText, stripQuery, IGNORED_ERRORS, initMonitoring, captureError, monitoringOn, resetMonitoringForTests } from './monitoring';
+import { scrubEvent, scrubBreadcrumb, redactText, stripQuery, IGNORED_ERRORS, initMonitoring, captureError, monitoringOn, resetMonitoringForTests, recordStreamBreadcrumb } from './monitoring';
 
 const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnopqrstuv';
 
@@ -45,7 +45,7 @@ describe('monitoring: start and report', () => {
     expect(() => captureError(new Error('x'))).not.toThrow();
   });
   it('starts with safe settings and reports through the SDK', async () => {
-    const mod = { init: vi.fn(), setTag: vi.fn(), captureException: vi.fn() };
+    const mod = { init: vi.fn(), setTag: vi.fn(), captureException: vi.fn(), addBreadcrumb: vi.fn() };
     expect(await initMonitoring({ dsn: 'https://k@o.ingest.sentry.io/1', loader: async () => mod })).toBe(true);
     const opts = mod.init.mock.calls[0][0];
     expect(opts.sendDefaultPii).toBe(false);
@@ -59,5 +59,19 @@ describe('monitoring: start and report', () => {
   it('a failing SDK load never breaks the app', async () => {
     expect(await initMonitoring({ dsn: 'https://k@o.ingest.sentry.io/1', loader: async () => { throw new Error('blocked by an ad blocker'); } })).toBe(false);
     expect(monitoringOn()).toBe(false);
+  });
+
+  it('records sanitized stream-failure rate breadcrumbs without full URLs or PII', async () => {
+    const mod = { init: vi.fn(), setTag: vi.fn(), captureException: vi.fn(), addBreadcrumb: vi.fn() };
+    await initMonitoring({ dsn: 'https://k@o.ingest.sentry.io/1', loader: async () => mod });
+
+    const ok = recordStreamBreadcrumb({ outcome: 'ok', songId: 's1', url: 'https://aac.saavncdn.com/a/b.mp4?token=secret', trigger: 'playing' });
+    expect(ok).toEqual({ outcome: 'ok', attempts: 1, failures: 0, failureRatePct: 0, songId: 's1', host: 'aac.saavncdn.com', trigger: 'playing' });
+
+    const err = recordStreamBreadcrumb({ outcome: 'error', songId: 's2', url: 'https://aac.saavncdn.com/c.mp4?auth=123', trigger: 'user@example.com' });
+    expect(err).toEqual({ outcome: 'error', attempts: 2, failures: 1, failureRatePct: 50, songId: 's2', host: 'aac.saavncdn.com', trigger: '[email]' });
+    expect(mod.addBreadcrumb).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(mod.addBreadcrumb.mock.calls[1][0])).not.toContain('token=secret');
+    expect(JSON.stringify(mod.addBreadcrumb.mock.calls[1][0])).not.toContain('user@example.com');
   });
 });

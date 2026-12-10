@@ -31,6 +31,7 @@ import { getToken } from '../lib/tokenStore';
 import { resolveDuration, pauseKind, stallShouldFinish, errorAction, verifyResolvedTrack, PAUSE_FINISH_MS, STALL_FINISH_MS, TRANSITION_WATCHDOG_MS, DEBOUNCE_PAUSE_MS, ERROR_RETRY_BACKOFF_MS } from '../lib/playbackEnd';
 import { getOnlineStatus, subscribeOnlineStatus } from '../lib/networkStatus';
 import { logPlaybackEvent } from '../lib/playbackLog';
+import { recordStreamBreadcrumb } from '../lib/monitoring';
 
 const AudioContext = createContext();
 const QUEUE_ACTIONS = ['jumpToUid', 'removeUids', 'moveUidsToQueue', 'reorderByUid', 'clearQueue', 'refreshRecommendations', 'removeCurrentSong', 'playFromHistoryAt', 'saveQueueAsPlaylist', 'toggleStopAfter', 'startSleepTimer', 'cancelSleepTimer', 'setAutoplay', 'continueWithRadio', 'startRadio', 'addToQueue', 'playNext', 'blockSong', 'retryMore'];
@@ -110,6 +111,14 @@ export const AudioProvider = ({ children }) => {
       duration: extra.duration ?? audio?.duration,
       ...extra,
     });
+    if (event === 'playing' || event === 'error' || event === 'skip') {
+      recordStreamBreadcrumb({
+        outcome: event === 'playing' ? 'ok' : event,
+        songId: extra.songId ?? song?.id ?? null,
+        url: extra.url || '',
+        trigger: extra.trigger || event,
+      });
+    }
   }, []);
 
   // Video/Audio mode (only meaningful for songs that have both an audio stream and a videoId)
