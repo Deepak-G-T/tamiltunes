@@ -1,5 +1,8 @@
 # TamilTunes Release Notes
 
+## 1.0.58
+- Expanded the full-screen player with an 18-bar spectrum visualizer and radiating cover ripple rings while playing
+
 ## 1.0.57
 - Added animated music visualizer bars and a pulsing cover-color halo around the artwork in the full-screen player
 

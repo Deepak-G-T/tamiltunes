@@ -311,6 +311,19 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           onTouchCancel={artSwipe.onTouchCancel}
         >
           <div aria-hidden="true" className={`cover-glow absolute -inset-10 pointer-events-none ${isPlaying ? 'breathe ambient-pulse' : ''}`} />
+          {isPlaying && (
+            <>
+              <div
+                aria-hidden="true"
+                className="cover-ripple absolute -inset-2 rounded-xl border border-brand-400/40 pointer-events-none"
+              />
+              <div
+                aria-hidden="true"
+                className="cover-ripple absolute -inset-2 rounded-xl border border-white/25 pointer-events-none"
+                style={{ animationDelay: '1.6s' }}
+              />
+            </>
+          )}
           <div
             aria-hidden="true"
             className={`absolute -inset-1.5 rounded-xl pointer-events-none transition-opacity duration-500 ${isPlaying ? 'opacity-100 ambient-pulse' : 'opacity-0'}`}
@@ -409,13 +422,13 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         )}
       {/* Bottom Controls */}
       <div data-testid="fs-bottom" className="relative z-10 w-full pb-[max(0.5rem,var(--safe-bottom))]">
-        {/* Animated music visualizer bars when playing */}
-        <div aria-hidden="true" data-testid="fs-visualizer" className="flex items-end justify-center gap-1 h-4 mb-2">
-          {[0, 0.15, 0.3, 0.1, 0.25, 0.05, 0.2, 0.35, 0.12].map((delay, idx) => (
+        {/* Animated spectrum visualizer bars */}
+        <div aria-hidden="true" data-testid="fs-visualizer" className="flex items-end justify-center gap-1.5 h-6 mb-2.5">
+          {[0, 0.14, 0.28, 0.08, 0.22, 0.36, 0.12, 0.26, 0.04, 0.18, 0.32, 0.1, 0.24, 0.38, 0.16, 0.3, 0.06, 0.2].map((delay, idx) => (
             <span
               key={idx}
-              className={`w-1 h-full rounded-full transition-all duration-300 ${
-                isPlaying ? 'wave-bar bg-brand-400/90' : 'scale-y-[0.2] bg-white/20'
+              className={`w-1.5 h-full rounded-full transition-all duration-300 ${
+                isPlaying ? 'wave-bar bg-gradient-to-t from-brand-500 to-brand-300' : 'scale-y-[0.22] bg-white/25'
               }`}
               style={isPlaying ? { animationDelay: `${delay}s` } : undefined}
             />
