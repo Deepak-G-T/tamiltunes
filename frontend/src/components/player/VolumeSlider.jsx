@@ -21,12 +21,12 @@ const VolumeSlider = ({ volume, isMuted, onVolumeChange, onToggleMute, className
         onClick={onToggleMute}
         title={isMuted ? 'Unmute' : 'Mute'}
         aria-label={isMuted ? 'Unmute' : 'Mute'}
-        className="p-1.5 rounded-md text-zinc-400 hover:text-white transition-colors flex-shrink-0"
+        className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition-colors flex-shrink-0"
       >
         {getIcon()}
       </button>
 
-      <div className={`relative h-7 flex items-center ${trackClassName}`}>
+      <div className={`relative h-11 flex items-center ${trackClassName}`}>
         <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
           <div
             className="h-full bg-zinc-400 group-hover:bg-brand-400 rounded-full transition-colors"
