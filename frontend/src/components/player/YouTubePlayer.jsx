@@ -118,7 +118,7 @@ const YouTubePlayer = forwardRef(({
         start: Math.max(0, Math.floor(startSeconds || 0)),
         controls: 1,
         disablekb: 0,
-        fs: 1,
+        fs: 0,
         modestbranding: 1,
         playsinline: 1,
         rel: 0,
@@ -281,25 +281,34 @@ const YouTubePlayer = forwardRef(({
   // Default: floating player (mobile bottom 154px above mini player + nav + >= 12px buffer; desktop 96px).
   // `rect` (full-screen player open): pinned over the registered slot instead.
   const computedBottom = visible ? (isMobile ? '154px' : '96px') : '-400px';
-  const placement = rect
+  const placement = isFs
     ? {
-        top: rect.top,
-        left: rect.left,
-        width: Math.max(rect.width, 200),
-        height: Math.max(rect.height, 200),
+        inset: 0,
+        width: '100vw',
+        height: '100vh',
         opacity: 1,
         pointerEvents: 'auto',
         zIndex: 100000
       }
-    : {
-        bottom: computedBottom,
-        right: '16px',
-        width: '240px',
-        height: '200px',
-        opacity: visible ? 1 : 0,
-        pointerEvents: visible ? 'auto' : 'none',
-        zIndex: visible ? 45 : -1
-      };
+    : rect
+      ? {
+          top: rect.top,
+          left: rect.left,
+          width: Math.max(rect.width, 200),
+          height: Math.max(rect.height, 200),
+          opacity: 1,
+          pointerEvents: 'auto',
+          zIndex: 100000
+        }
+      : {
+          bottom: computedBottom,
+          right: '16px',
+          width: '240px',
+          height: '200px',
+          opacity: visible ? 1 : 0,
+          pointerEvents: visible ? 'auto' : 'none',
+          zIndex: visible ? 45 : -1
+        };
 
   return (
     <div
@@ -311,30 +320,33 @@ const YouTubePlayer = forwardRef(({
         minWidth: '200px',
         minHeight: '200px',
         ...placement,
-        borderRadius: '12px',
+        borderRadius: isFs ? 0 : '12px',
         overflow: 'hidden',
         backgroundColor: '#09090b',
-        border: '1px solid #27272a',
-        boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.8), 0 8px 10px -6px rgba(0, 0, 0, 0.6)',
-        transition: rect ? 'none' : 'opacity 0.25s ease, bottom 0.25s ease'
+        border: isFs ? 'none' : '1px solid #27272a',
+        boxShadow: isFs ? 'none' : '0 20px 25px -5px rgba(0, 0, 0, 0.8), 0 8px 10px -6px rgba(0, 0, 0, 0.6)',
+        transition: rect || isFs ? 'none' : 'opacity 0.25s ease, bottom 0.25s ease'
       }}
       aria-label="YouTube Video Player"
     >
       <div
-        id="yt-player-iframe"
+        data-testid="yt-aspect-wrap"
         style={{
           width: '100%',
           height: '100%',
-          minWidth: '200px',
-          minHeight: '200px',
           transform: `scale(${aspectScale(aspect)})`,
           transition: 'transform 0.2s ease',
         }}
-      />
+      >
+        <div
+          id="yt-player-iframe"
+          style={{ width: '100%', height: '100%', minWidth: '200px', minHeight: '200px' }}
+        />
+      </div>
       {isFs && (
         <div
           data-testid="vlc-fullscreen-hud"
-          className="fixed bottom-16 left-1/2 -translate-x-1/2 z-[100002] flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 shadow-2xl text-white"
+          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[100002] flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/80 backdrop-blur-md border border-white/15 shadow-2xl text-white"
         >
           {!fsLocked && (
             <>
