@@ -249,6 +249,11 @@ const YouTubePlayer = forwardRef(({
       return playerRef.current && typeof playerRef.current.getDuration === 'function'
         ? playerRef.current.getDuration()
         : 0;
+    },
+    setPlaybackRate(rate) {
+      if (playerRef.current && typeof playerRef.current.setPlaybackRate === 'function') {
+        try { playerRef.current.setPlaybackRate(rate); } catch { /* ignore unsupported rate */ }
+      }
     }
   }));
 
