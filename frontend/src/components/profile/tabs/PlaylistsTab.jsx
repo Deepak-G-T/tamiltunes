@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ListMusic, Plus, Pencil, Trash2, Lock, Globe, Check, X, Upload } from 'lucide-react';
 import ListShell from './ListShell';
 import SafeImage from '../../common/SafeImage';
-import PlaylistImportModal from '../../modals/PlaylistImportModal';
+const PlaylistImportModal = lazy(() => import('../../modals/PlaylistImportModal'));
 import { usePagedList } from '../../../hooks/usePagedList';
 import { usersApi, playlistsApi } from '../../../lib/communityApi';
 
@@ -87,15 +87,19 @@ const PlaylistsTab = ({ username, isSelf, onCountChange }) => {
           )}
         </div>
       )}
-      <PlaylistImportModal
-        isOpen={importing}
-        onClose={() => setImporting(false)}
-        onImported={(p) => {
-          list.setItems((prev) => [{ id: p.id, name: p.name, description: null, isPublic: p.isPublic, songCount: 0, cover: null, createdAt: p.createdAt }, ...prev]);
-          list.setTotal((t) => t + 1);
-          onCountChange?.(1);
-        }}
-      />
+      {importing && (
+        <Suspense fallback={null}>
+          <PlaylistImportModal
+            isOpen={importing}
+            onClose={() => setImporting(false)}
+            onImported={(p) => {
+              list.setItems((prev) => [{ id: p.id, name: p.name, description: null, isPublic: p.isPublic, songCount: 0, cover: null, createdAt: p.createdAt }, ...prev]);
+              list.setTotal((t) => t + 1);
+              onCountChange?.(1);
+            }}
+          />
+        </Suspense>
+      )}
       {error && <p role="alert" className="text-xs text-rose-400 mb-2">{error}</p>}
       <ListShell list={list} label="playlists" emptyIcon={ListMusic} emptyTitle={isSelf ? 'No playlists yet' : 'No public playlists'}
         emptyText={isSelf ? 'Create one to collect your favourite songs.' : 'Playlists shared publicly will appear here.'}>
