@@ -400,33 +400,36 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           <div className="flex items-center justify-center gap-5 sm:gap-8 mb-2 text-zinc-300">
             {onAddToPlaylist && (
               <button
+                type="button"
                 onClick={() => {
                   haptic(10);
                   onClose(); // the playlist dialog sits below this full-screen layer
                   onAddToPlaylist(currentSong);
                 }}
                 aria-label="Add to playlist"
-                className="flex flex-col items-center gap-1 text-[11px] hover:text-white active:scale-90 transition-transform"
+                className="min-w-11 min-h-11 px-2 rounded-full flex flex-col items-center justify-center gap-1 text-[11px] hover:text-white hover:bg-white/10 active:scale-90 transition-transform"
               >
                 <ListPlus className="w-6 h-6" />
                 <span className="[@media(max-height:900px)]:hidden">Playlist</span>
               </button>
             )}
             <button
+              type="button"
               onClick={() => { haptic(10); setSleepOpen(true); }}
               aria-label={sleepTimer ? `Sleep timer: ${sleepLabel(sleepTimer)}` : 'Sleep timer'}
               data-testid="open-sleep"
-              className={`flex flex-col items-center gap-1 text-[11px] hover:text-white active:scale-90 transition-transform ${sleepTimer ? 'text-brand-300' : ''}`}
+              className={`min-w-11 min-h-11 px-2 rounded-full flex flex-col items-center justify-center gap-1 text-[11px] hover:text-white hover:bg-white/10 active:scale-90 transition-transform ${sleepTimer ? 'text-brand-300' : ''}`}
             >
               <Timer className="w-6 h-6" />
               <span className="[@media(max-height:900px)]:hidden">{sleepTimer ? sleepLabel(sleepTimer) : 'Sleep'}</span>
             </button>
             {currentSong.lyrics && (
               <button
+                type="button"
                 onClick={() => { haptic(10); setLyricsOpen(true); }}
                 aria-label="Lyrics"
                 data-testid="open-lyrics"
-                className="flex flex-col items-center gap-1 text-[11px] hover:text-white active:scale-90 transition-transform"
+                className="min-w-11 min-h-11 px-2 rounded-full flex flex-col items-center justify-center gap-1 text-[11px] hover:text-white hover:bg-white/10 active:scale-90 transition-transform"
               >
                 <FileText className="w-6 h-6" />
                 <span className="[@media(max-height:900px)]:hidden">Lyrics</span>
@@ -434,9 +437,10 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             )}
             {canShare && (
               <button
+                type="button"
                 onClick={shareSong}
                 aria-label="Share song"
-                className="flex flex-col items-center gap-1 text-[11px] hover:text-white active:scale-90 transition-transform"
+                className="min-w-11 min-h-11 px-2 rounded-full flex flex-col items-center justify-center gap-1 text-[11px] hover:text-white hover:bg-white/10 active:scale-90 transition-transform"
               >
                 <Share2 className="w-6 h-6" />
                 <span className="[@media(max-height:900px)]:hidden">Share</span>
