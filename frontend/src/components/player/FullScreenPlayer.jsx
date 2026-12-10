@@ -66,7 +66,9 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
     videoBlocked,
     queue,
     queueIndex,
-    queueSections
+    queueSections,
+    playbackRate,
+    cyclePlaybackRate,
   } = useAudio();
 
   // The full source name: the playlist or album being played, or the radio and what it started from
@@ -444,6 +446,21 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
               >
                 <Share2 className="w-6 h-6" />
                 <span className="[@media(max-height:900px)]:hidden">Share</span>
+              </button>
+            )}
+            {cyclePlaybackRate && (
+              <button
+                type="button"
+                onClick={() => {
+                  haptic(8);
+                  cyclePlaybackRate();
+                }}
+                aria-label={`Playback speed ${playbackRate || 1}x`}
+                data-testid="playback-speed"
+                className={`min-w-11 min-h-11 px-2 rounded-full flex flex-col items-center justify-center gap-1 text-[11px] font-bold hover:text-white hover:bg-white/10 active:scale-90 transition-transform ${(playbackRate || 1) !== 1 ? 'text-brand-300' : ''}`}
+              >
+                <span className="text-sm tabular-nums leading-none">{playbackRate || 1}x</span>
+                <span className="[@media(max-height:900px)]:hidden font-normal">Speed</span>
               </button>
             )}
           </div>
