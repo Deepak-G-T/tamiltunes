@@ -1,5 +1,9 @@
 # TamilTunes Release Notes
 
+## 1.0.59
+- Added a dynamic song theme that adapts player colors, backgrounds, and controls from each track's artwork
+- Added a Reduce effects setting to pause visualizer and ambient background effects when saving battery
+
 ## 1.0.58
 - Expanded the full-screen player with an 18-bar spectrum visualizer and radiating cover ripple rings while playing
 

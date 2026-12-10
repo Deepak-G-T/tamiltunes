@@ -57,7 +57,7 @@ const QueueMenu = ({ anchor, items, onClose, label = 'Options', heading = null }
             className={`w-full min-h-11 px-3 flex items-center gap-2.5 text-left text-sm disabled:opacity-40 hover:bg-white/10 focus-visible:bg-white/10 focus-visible:outline-none ${it.danger ? 'text-rose-400' : 'text-zinc-100'}`}>
             {Icon && <Icon className="w-4 h-4 flex-shrink-0" aria-hidden="true" />}
             <span className="flex-1 truncate">{it.label}</span>
-            {it.checked && <span aria-hidden="true" className="text-brand-400 text-xs font-bold">On</span>}
+            {it.checked && <span aria-hidden="true" style={{ color: 'var(--theme-accent)' }} className="text-xs font-bold">On</span>}
           </button>
         );
       })}

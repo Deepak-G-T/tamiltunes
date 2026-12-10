@@ -26,14 +26,16 @@ import {
 const Tab = ({ id, active, onSelect, children }) => (
   <button type="button" role="tab" id={`queue-tab-${id}`} aria-selected={active} aria-controls={`queue-panel-${id}`} tabIndex={active ? 0 : -1} onClick={() => onSelect(id)}
     onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); onSelect(id === 'queue' ? 'history' : 'queue'); } }}
-    className={`min-h-9 px-4 rounded-full text-sm font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-400 ${active ? 'bg-white text-black' : 'bg-white/10 text-zinc-200 hover:bg-white/15'}`}>
+    style={active ? { backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' } : { backgroundColor: 'var(--theme-glass)', color: 'var(--theme-text)' }}
+    className="min-h-9 px-4 rounded-full text-sm font-bold transition-colors focus-visible:outline focus-visible:outline-2">
     {children}
   </button>
 );
 
 const ToolButton = ({ icon: Icon, children, short, onClick, disabled, pressed }) => (
   <button type="button" onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-label={short ? children : undefined}
-    className={`press min-h-9 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-semibold disabled:opacity-40 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-400 ${pressed ? 'bg-brand-500 text-black' : 'bg-white/10 text-zinc-100 hover:bg-white/15'}`}>
+    style={pressed ? { backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' } : { backgroundColor: 'var(--theme-glass)', color: 'var(--theme-text)', borderColor: 'var(--theme-border)' }}
+    className="press min-h-9 px-3 inline-flex items-center gap-1.5 rounded-full border text-xs font-semibold disabled:opacity-40 transition-colors focus-visible:outline focus-visible:outline-2">
     <Icon className="w-4 h-4" aria-hidden="true" />
     {short ? (<><span aria-hidden="true" className="sm:hidden">{short}</span><span aria-hidden="true" className="hidden sm:inline">{children}</span></>) : children}
   </button>
@@ -233,7 +235,7 @@ const QueueContent = ({ onClose, embedded = false }) => {
             <Tab id="history" active={tab === 'history'} onSelect={setTab}>History</Tab>
           </div>
           {onClose && !embedded && (
-            <button type="button" onClick={onClose} aria-label="Close queue" className="press p-2 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-400"><X className="w-5 h-5" /></button>
+            <button type="button" onClick={onClose} aria-label="Close queue" className="press p-2 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 focus-visible:outline focus-visible:outline-2"><X className="w-5 h-5" /></button>
           )}
         </div>
 
@@ -244,18 +246,19 @@ const QueueContent = ({ onClose, embedded = false }) => {
               <ToolButton icon={Save} short="Save" onClick={onSave} disabled={empty}>Save as playlist</ToolButton>
               <ToolButton icon={CheckSquare} onClick={() => setSelectMode((s) => !s)} pressed={selectMode} disabled={!total}>Select</ToolButton>
               <button type="button" aria-haspopup="menu" aria-label="More queue options" onClick={(e) => setMenu({ kind: 'more', anchor: e.currentTarget })}
-                className="press min-h-9 min-w-9 inline-flex items-center justify-center rounded-full bg-white/10 hover:bg-white/15 text-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-400"><MoreHorizontal className="w-4 h-4" /></button>
+                className="press min-h-9 min-w-9 inline-flex items-center justify-center rounded-full bg-white/10 hover:bg-white/15 text-zinc-100 focus-visible:outline focus-visible:outline-2"><MoreHorizontal className="w-4 h-4" /></button>
             </div>
             <div className="flex items-center justify-between gap-3 text-xs text-zinc-400">
               <span data-testid="queue-remaining" aria-live="off">
                 {currentSong ? <TimeLeft current={currentSong} upcoming={upcomingSongs} /> : 'Nothing queued'}
-                {sleepTimer && <span className="ml-2 text-accent-300">· Sleep: {sleepLabel(sleepTimer)}</span>}
-                {queueSections.stopAfter && sleepTimer?.id !== 'song' && <span className="ml-2 text-accent-300">· Stops after this song</span>}
+                {sleepTimer && <span className="ml-2" style={{ color: 'var(--theme-accent-2)' }}>· Sleep: {sleepLabel(sleepTimer)}</span>}
+                {queueSections.stopAfter && sleepTimer?.id !== 'song' && <span className="ml-2" style={{ color: 'var(--theme-accent-2)' }}>· Stops after this song</span>}
               </span>
               <label className="inline-flex items-center gap-2 cursor-pointer select-none">
                 <span className="font-semibold text-zinc-200">Autoplay</span>
                 <button type="button" role="switch" aria-checked={autoplay} aria-label="Autoplay similar songs" onClick={() => setAutoplay(!autoplay)}
-                  className={`relative w-10 h-6 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-400 ${autoplay ? 'bg-brand-500' : 'bg-zinc-600'}`}>
+                  style={autoplay ? { backgroundColor: 'var(--theme-accent)' } : undefined}
+                  className={`relative w-10 h-6 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${autoplay ? '' : 'bg-zinc-600'}`}>
                   <span className={`absolute top-1 left-1 w-4 h-4 rounded-full bg-white transition-transform ${autoplay ? 'translate-x-4' : ''}`} />
                 </button>
               </label>
@@ -268,10 +271,15 @@ const QueueContent = ({ onClose, embedded = false }) => {
         <div id="queue-panel-queue" role="tabpanel" aria-labelledby="queue-tab-queue" className="flex-1 min-h-0 flex flex-col">
           {/* Now playing */}
           {currentSong && (
-            <div className="flex-shrink-0 mx-4 mb-2 flex items-center gap-3 p-2 sm:p-3 rounded-xl bg-brand-500/10 ring-1 ring-brand-500/40" data-testid="queue-now-playing" aria-label="Now playing">
+            <div
+              style={{ backgroundColor: 'var(--theme-glass)', borderColor: 'var(--theme-border)' }}
+              className="flex-shrink-0 mx-4 mb-2 flex items-center gap-3 p-2 sm:p-3 rounded-xl border"
+              data-testid="queue-now-playing"
+              aria-label="Now playing"
+            >
               <SafeImage src={currentSong.image} alt="" className="w-14 h-14 sm:w-20 sm:h-20 rounded-lg object-cover flex-shrink-0 bg-surface-4 shadow-lg" />
               <div className="min-w-0 flex-1">
-                <p className="text-[11px] uppercase tracking-wider font-bold text-brand-300 mb-0.5">Now playing</p>
+                <p className="text-[11px] uppercase tracking-wider font-bold mb-0.5" style={{ color: 'var(--theme-accent)' }}>Now playing</p>
                 <p dir="auto" className="text-base font-bold text-white truncate">{currentSong.title}</p>
                 <p dir="auto" className="text-sm text-zinc-300 truncate">{currentSong.artist || currentSong.singers}</p>
               </div>
@@ -286,15 +294,15 @@ const QueueContent = ({ onClose, embedded = false }) => {
           {!exhausted && refillError && (
             <div role="alert" data-testid="queue-banner-error" className="flex-shrink-0 mx-4 mb-2 pl-3 pr-1 min-h-11 rounded-lg bg-white/5 flex items-center justify-between gap-2">
               <span className="text-xs text-zinc-300">Couldn't load more songs</span>
-              <button type="button" onClick={retryMore} className="press min-h-11 px-3 text-xs font-bold text-brand-300 hover:text-brand-200">Retry</button>
+              <button type="button" onClick={retryMore} style={{ color: 'var(--theme-accent)' }} className="press min-h-11 px-3 text-xs font-bold">Retry</button>
             </div>
           )}
 
           {offerRadio && (
             <div className="flex-shrink-0 mx-4 mb-2 flex items-center gap-3 rounded-xl bg-white/5 p-3">
-              <Radio className="w-5 h-5 text-brand-400 flex-shrink-0" aria-hidden="true" />
+              <Radio className="w-5 h-5 flex-shrink-0" style={{ color: 'var(--theme-accent)' }} aria-hidden="true" />
               <p className="flex-1 text-sm text-zinc-200">That list has finished. Keep going with similar songs?</p>
-              <button type="button" onClick={continueWithRadio} className="press px-3 py-1.5 rounded-full bg-brand-500 text-black text-xs font-bold">Start radio</button>
+              <button type="button" onClick={continueWithRadio} style={{ backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' }} className="press px-3 py-1.5 rounded-full text-xs font-bold">Start radio</button>
             </div>
           )}
 
@@ -303,7 +311,7 @@ const QueueContent = ({ onClose, embedded = false }) => {
               <ListMusic className="w-10 h-10 text-zinc-500" aria-hidden="true" />
               <p className="text-sm text-zinc-300">Queue is empty - play something or add songs</p>
               {lastPlayed && (
-                <button type="button" onClick={() => startRadio(lastPlayed)} className="press inline-flex items-center gap-2 min-h-11 px-5 rounded-full bg-brand-500 hover:bg-brand-400 text-black text-sm font-bold">
+                <button type="button" onClick={() => startRadio(lastPlayed)} style={{ backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' }} className="press inline-flex items-center gap-2 min-h-11 px-5 rounded-full text-sm font-bold">
                   <Radio className="w-4 h-4" aria-hidden="true" /> Start radio from "{lastPlayed.title}"
                 </button>
               )}
@@ -313,7 +321,7 @@ const QueueContent = ({ onClose, embedded = false }) => {
               {selectMode && (
                 <div className="flex-shrink-0 mx-4 mb-1 flex flex-wrap items-center gap-2 rounded-xl bg-white/5 p-2" role="toolbar" aria-label="Actions for selected songs">
                   <span className="text-xs font-semibold text-white px-1" aria-live="polite">{selected.size} selected</span>
-                  <button type="button" onClick={() => setSelected(allSelected ? new Set() : new Set(songRows.map((r) => r.uid)))} className="text-xs text-brand-300 font-semibold px-1">{allSelected ? 'None' : 'All'}</button>
+                  <button type="button" onClick={() => setSelected(allSelected ? new Set() : new Set(songRows.map((r) => r.uid)))} style={{ color: 'var(--theme-accent)' }} className="text-xs font-semibold px-1">{allSelected ? 'None' : 'All'}</button>
                   <span className="flex-1" />
                   <ToolButton icon={ListStart} disabled={!selected.size} onClick={() => { moveUidsToQueue(selectedList, 'next'); setLive(`${selected.size} songs will play next.`); setSelectMode(false); }}>Play next</ToolButton>
                   <ToolButton icon={ChevronsDown} disabled={!selected.size} onClick={() => { moveUidsToQueue(selectedList, 'end'); setSelectMode(false); }}>Play last</ToolButton>
@@ -335,7 +343,7 @@ const QueueContent = ({ onClose, embedded = false }) => {
                               <h3 title={r.title} className="min-w-0 text-[11px] uppercase tracking-wider font-bold text-zinc-400 truncate">{r.title}</h3>
                               {r.canRefresh && (
                                 <button type="button" onClick={refreshRecommendations} disabled={queueSections.refill.pending} aria-label="Refresh recommendations"
-                                  className="flex-shrink-0 ml-2 inline-flex items-center gap-1 min-h-11 px-1 text-[11px] font-semibold text-zinc-300 hover:text-white disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-400 rounded">
+                                  className="flex-shrink-0 ml-2 inline-flex items-center gap-1 min-h-11 px-1 text-[11px] font-semibold text-zinc-300 hover:text-white disabled:opacity-40 focus-visible:outline focus-visible:outline-2 rounded">
                                   <RefreshCw className={`w-3 h-3 ${queueSections.refill.pending ? 'animate-spin' : ''}`} aria-hidden="true" /> <span className="hidden min-[400px]:inline">Refresh recommendations</span><span className="min-[400px]:hidden">Refresh</span>
                                 </button>
                               )}
@@ -378,7 +386,7 @@ const QueueContent = ({ onClose, embedded = false }) => {
               {history.map((song, i) => (
                 <li key={`${song.id}-${i}`} style={{ listStyle: 'none' }}>
                   <button type="button" onClick={() => playFromHistoryAt(history.length - 1 - i)} aria-label={`Play ${song.title} again`}
-                    className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-white/5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-400">
+                    className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-white/5 text-left focus-visible:outline focus-visible:outline-2">
                     <SafeImage src={song.image} alt="" className="w-11 h-11 rounded-md object-cover flex-shrink-0 bg-surface-4" />
                     <span className="min-w-0 flex-1">
                       <span dir="auto" className="block text-sm font-semibold text-white truncate leading-[1.4]">{song.title}</span>
@@ -436,9 +444,9 @@ const SaveQueueDialog = ({ open, onClose, onSave, count }) => {
       <form onSubmit={submit} className="py-3 space-y-3">
         <label className="block text-sm font-semibold text-white" htmlFor="queue-playlist-name">Playlist name</label>
         <input id="queue-playlist-name" data-autofocus value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required
-          className="w-full min-h-11 px-3 rounded-lg bg-surface-4 text-white text-sm outline-none focus:ring-2 focus:ring-brand-400" />
+          className="w-full min-h-11 px-3 rounded-lg bg-surface-4 text-white text-sm outline-none focus:ring-2" />
         {error && <p role="alert" className="text-xs text-rose-400">{error}</p>}
-        <button type="submit" disabled={busy || !name.trim()} className="press w-full min-h-11 rounded-full bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-black text-sm font-bold inline-flex items-center justify-center gap-2">
+        <button type="submit" disabled={busy || !name.trim()} style={{ backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' }} className="press w-full min-h-11 rounded-full disabled:opacity-50 text-sm font-bold inline-flex items-center justify-center gap-2">
           {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />} Save playlist
         </button>
       </form>

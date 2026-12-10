@@ -5,6 +5,7 @@ import BottomSheet from '../common/BottomSheet';
 import { profileApi } from '../../lib/communityApi';
 import { useAuth } from '../../context/AuthContext';
 import { useAudio } from '../../context/AudioContext';
+import { useTheme } from '../../context/ThemeContext';
 import { isNativeApp } from '../../lib/platform';
 import VideoSettings from '../player/VideoSettings';
 import BlockedSongs from './BlockedSongs';
@@ -37,6 +38,7 @@ const Toggle = ({ label, hint, checked, onChange, disabled }) => {
 const SettingsSheet = ({ profile, open, onClose, onChange }) => {
   const { logout, user } = useAuth();
   const { autoplay, setAutoplay, crossfadeSec, setCrossfadeSec } = useAudio();
+  const { reduceEffects, setReduceEffects } = useTheme();
   const navigate = useNavigate();
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -172,6 +174,7 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
         <Toggle label="Public profile" hint="Anyone with your link can see your profile. Off shows only your name and photo." checked={profile.isPublicProfile} onChange={(v) => update({ isPublicProfile: v })} />
         <Toggle label="Show listening history" hint="Let visitors see your recently played songs." checked={profile.showHistory} disabled={!profile.isPublicProfile} onChange={(v) => update({ showHistory: v })} />
         <Toggle label="Autoplay similar songs" hint="When your songs run out, keep playing songs like them. Also in the play queue." checked={autoplay} onChange={setAutoplay} />
+        <Toggle label="Reduce effects" hint="Turn off visualizer motion and ambient blur to save battery." checked={reduceEffects} onChange={setReduceEffects} />
         <div className="flex items-center justify-between gap-4 py-3" data-testid="settings-crossfade">
           <div className="min-w-0">
             <span className="block text-sm font-semibold text-white">Crossfade</span>

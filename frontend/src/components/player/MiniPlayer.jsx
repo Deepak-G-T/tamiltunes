@@ -51,7 +51,13 @@ const MiniPlayer = () => {
   return (
     <div className="md:hidden fixed bottom-[var(--nav-h)] left-0 right-0 z-40 px-2 pb-1 pointer-events-auto slide-up">
       <div
-        className="bg-surface-4 rounded-lg p-2 shadow-[0_8px_24px_rgba(0,0,0,0.5)] flex items-center justify-between cursor-pointer active:scale-[0.98] transition-transform select-none touch-manipulation"
+        data-testid="mini-player-card"
+        style={{
+          background: 'linear-gradient(135deg, var(--theme-bg-1) 0%, var(--theme-bg-2) 100%)',
+          borderColor: 'var(--theme-border)',
+          color: 'var(--theme-text)',
+        }}
+        className="theme-transition rounded-lg border p-2 shadow-[0_8px_24px_rgba(0,0,0,0.5)] flex items-center justify-between cursor-pointer active:scale-[0.98] transition-transform select-none touch-manipulation"
         onClick={handleOpenFull}
         onTouchStart={swipe.onTouchStart}
         onTouchEnd={swipe.onTouchEnd}
@@ -80,10 +86,10 @@ const MiniPlayer = () => {
           )}
         </div>
           <div className="min-w-0 flex-1">
-            <h4 className="text-xs font-semibold text-white truncate">
+            <h4 className="text-xs font-semibold truncate" style={{ color: 'var(--theme-text)' }}>
               {currentSong.title}
             </h4>
-            <p className="text-[11px] text-zinc-400 truncate">
+            <p className="text-[11px] truncate" style={{ color: 'var(--theme-text-muted)' }}>
               {currentSong.artist || currentSong.singers}
             </p>
           </div>
@@ -96,15 +102,16 @@ const MiniPlayer = () => {
               haptic(10);
               togglePlay();
             }}
-            className="w-11 h-11 rounded-full bg-white hover:bg-zinc-100 text-black flex items-center justify-center shadow-md active:scale-90 transition-transform"
+            style={{ backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' }}
+            className="w-11 h-11 rounded-full flex items-center justify-center shadow-md active:scale-90 transition-transform"
             aria-label={isPlaying ? 'Pause' : 'Play'}
           >
             {isBuffering ? (
-              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
             ) : isPlaying ? (
-              <Pause className="w-4 h-4 fill-black" />
+              <Pause className="w-4 h-4 fill-current" />
             ) : (
-              <Play className="w-4 h-4 fill-black ml-0.5" />
+              <Play className="w-4 h-4 fill-current ml-0.5" />
             )}
           </button>
 
@@ -126,7 +133,8 @@ const MiniPlayer = () => {
 
           <button
             onClick={handleOpenFull}
-            className="hidden min-[400px]:inline-flex w-11 h-11 items-center justify-center text-brand-400 hover:text-brand-300 active:scale-90 transition-transform" /* the whole bar already opens the player: this arrow only shows where there is room for a 44px target */
+            style={{ color: 'var(--theme-accent)' }}
+            className="hidden min-[400px]:inline-flex w-11 h-11 items-center justify-center active:scale-90 transition-transform" /* the whole bar already opens the player: this arrow only shows where there is room for a 44px target */
             title="Expand player"
             aria-label="Expand player"
           >
@@ -138,8 +146,8 @@ const MiniPlayer = () => {
       {/* Mini bottom progress bar */}
       <div className="w-full h-0.5 bg-white/20 rounded-full overflow-hidden mt-0.5">
         <div
-          className="h-full bg-white transition-all duration-100"
-          style={{ width: `${progressPercent}%` }}
+          className="h-full transition-all duration-100"
+          style={{ width: `${progressPercent}%`, backgroundColor: 'var(--theme-accent)' }}
         />
       </div>
     </div>

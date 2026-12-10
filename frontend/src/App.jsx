@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { AudioProvider } from './context/AudioContext';
+import { ThemeProvider } from './context/ThemeContext';
 import MainLayout from './components/layout/MainLayout';
 import PlayTracker from './components/player/PlayTracker';
 import { SongActionsProvider } from './components/common/SongActionsSheet';
@@ -46,7 +47,8 @@ function App() {
     <BrowserRouter>
       <AuthProvider>
         <AudioProvider>
-          <PlayTracker />
+          <ThemeProvider>
+            <PlayTracker />
           <SongActionsProvider>
             <Suspense fallback={<PageLoader />}>
               <Routes>
@@ -103,6 +105,7 @@ function App() {
               </Routes>
             </Suspense>
           </SongActionsProvider>
+          </ThemeProvider>
         </AudioProvider>
       </AuthProvider>
     </BrowserRouter>

@@ -1,5 +1,62 @@
 @import "tailwindcss";
 
+@property --theme-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e4e4e7;
+}
+@property --theme-accent-2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #a1a1aa;
+}
+@property --theme-bg-1 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #141417;
+}
+@property --theme-bg-2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #09090b;
+}
+
+:root {
+  --theme-accent: #e4e4e7;
+  --theme-accent-rgb: 228 228 231;
+  --theme-accent-2: #a1a1aa;
+  --theme-accent-2-rgb: 161 161 170;
+  --theme-on-accent: #09090b;
+  --theme-bg-1: #141417;
+  --theme-bg-1-rgb: 20 20 23;
+  --theme-bg-2: #09090b;
+  --theme-bg-2-rgb: 9 9 11;
+  --theme-glass: rgba(28, 28, 32, 0.56);
+  --theme-border: rgba(228, 228, 231, 0.16);
+  --theme-text: #f4f4f5;
+  --theme-text-muted: #b4b4bc;
+}
+
+.theme-transition {
+  transition: --theme-accent 800ms ease, --theme-accent-2 800ms ease, --theme-bg-1 800ms ease, --theme-bg-2 800ms ease, --theme-text 800ms ease;
+}
+
+:root[data-reduce-effects="true"] .theme-transition {
+  transition: none !important;
+}
+
+:root[data-reduce-effects="true"] .ambient-drift,
+:root[data-reduce-effects="true"] .ambient-pulse,
+:root[data-reduce-effects="true"] .wave-bar,
+:root[data-reduce-effects="true"] .cover-ripple,
+:root[data-reduce-effects="true"] .vinyl-spin,
+[data-page-hidden="true"] .wave-bar,
+[data-page-hidden="true"] .ambient-drift,
+[data-page-hidden="true"] .ambient-pulse,
+[data-page-hidden="true"] .cover-ripple {
+  animation: none !important;
+}
+
 /* TamilTunes design tokens (Spotify-style dark UI, green accent).
    Layout/feel only: no third-party brand assets, name or fonts. */
 @theme {
@@ -262,6 +319,7 @@ input[type="range"]:active::-moz-range-thumb {
 [data-queue-row] > div { animation: queue-row-in 0.18s ease-out both; }
 
 @media (prefers-reduced-motion: reduce) {
+  :root { transition: none !important; }
   .queue-panel-in, [data-queue-row] > div { animation: none !important; }
   [data-queue-row] { transition: none !important; }
   .slide-up, .stagger > *, .shimmer, .art-in, .breathe, .nav-pop, .heart-pop { animation: none !important; }

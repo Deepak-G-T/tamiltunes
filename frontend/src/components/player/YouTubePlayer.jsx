@@ -406,7 +406,8 @@ const YouTubePlayer = forwardRef(({
             onClick={() => setFsLocked((v) => !v)}
             aria-label={fsLocked ? 'Unlock video controls' : 'Lock video controls'}
             aria-pressed={fsLocked}
-            className={`min-w-11 min-h-11 inline-flex items-center justify-center rounded-full ${fsLocked ? 'bg-brand-500 text-black' : 'hover:bg-white/15'}`}
+            style={fsLocked ? { backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' } : undefined}
+            className={`min-w-11 min-h-11 inline-flex items-center justify-center rounded-full ${fsLocked ? '' : 'hover:bg-white/15'}`}
           >
             {fsLocked ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
           </button>

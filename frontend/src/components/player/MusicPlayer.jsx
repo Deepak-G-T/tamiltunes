@@ -132,7 +132,8 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
             onClick={() => setIsQueueOpen(!isQueueOpen)}
             title="Toggle Queue"
             aria-label="Toggle Queue"
-            className={`p-2 rounded-lg transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none ${isQueueOpen ? 'text-brand-400 bg-brand-500/10' : 'text-zinc-400 hover:text-white'}`}
+            style={isQueueOpen ? { color: 'var(--theme-accent)', backgroundColor: 'rgb(var(--theme-accent-rgb) / 0.14)' } : undefined}
+            className={`p-2 rounded-lg transition-colors focus-visible:outline-none ${isQueueOpen ? '' : 'text-zinc-400 hover:text-white'}`}
           >
             <ListMusic className="w-5 h-5" />
           </button>
@@ -187,7 +188,7 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
               nextUp ? (
                 <button type="button" onClick={() => setIsQueueOpen(true)} title="Open the queue" data-testid="next-up"
                   className="text-[10px] text-zinc-400 hover:text-white flex items-center gap-1 max-w-full text-left">
-                  <span className="font-semibold text-brand-300 flex-shrink-0">Next up</span>
+                  <span className="font-semibold flex-shrink-0" style={{ color: 'var(--theme-accent)' }}>Next up</span>
                   <span dir="auto" className="truncate">{nextUp.title}</span>
                 </button>
               ) : (
@@ -203,12 +204,11 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
             onClick={() => toggleFavorite(currentSong)}
             title={isFavorite ? 'Remove from Favourites' : 'Add to Favourites'}
             aria-label={isFavorite ? 'Remove from Favourites' : 'Add to Favourites'}
-            className="p-2 rounded-full hover:bg-zinc-800/60 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none transition-colors"
+            className="p-2 rounded-full hover:bg-zinc-800/60 focus-visible:outline-none transition-colors"
           >
             <Heart
-              className={`w-4 h-4 transition-colors ${
-                isFavorite ? 'fill-rose-500 text-rose-500' : 'text-zinc-400 hover:text-white'
-              }`}
+              style={isFavorite ? { color: 'var(--theme-accent)', fill: 'var(--theme-accent)' } : undefined}
+              className={`w-4 h-4 transition-colors ${isFavorite ? '' : 'text-zinc-400 hover:text-white'}`}
             />
           </button>
         </div>
@@ -220,8 +220,9 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
               onClick={toggleShuffle}
               title={`Shuffle ${isShuffle ? 'On' : 'Off'}`}
               aria-label={`Shuffle ${isShuffle ? 'On' : 'Off'}`}
-              className={`p-1.5 rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none ${
-                isShuffle ? 'text-brand-400' : 'text-zinc-500 hover:text-zinc-300'
+              style={isShuffle ? { color: 'var(--theme-accent)' } : undefined}
+              className={`p-1.5 rounded-full transition-colors focus-visible:outline-none ${
+                isShuffle ? '' : 'text-zinc-500 hover:text-zinc-300'
               }`}
             >
               <Shuffle className="w-4 h-4" />
@@ -231,7 +232,7 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
               onClick={previousTrack}
               title="Previous song"
               aria-label="Previous track"
-              className="p-1.5 rounded-full text-zinc-300 hover:text-white focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none transition-colors"
+              className="p-1.5 rounded-full text-zinc-300 hover:text-white focus-visible:outline-none transition-colors"
             >
               <SkipBack className="w-5 h-5" />
             </button>
@@ -240,10 +241,11 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
               onClick={togglePlay}
               title={isPlaying ? 'Pause' : 'Play'}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="w-10 h-10 rounded-full bg-white hover:bg-zinc-100 text-black flex items-center justify-center hover:scale-105 active:scale-95 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none transition-all"
+              style={{ backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' }}
+              className="w-10 h-10 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 focus-visible:outline-none transition-all"
             >
               {isBuffering ? (
-                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
               ) : isPlaying ? (
                 <Pause className="w-5 h-5" />
               ) : (
@@ -255,7 +257,7 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
               onClick={nextTrack}
               title="Next song"
               aria-label="Next track"
-              className="p-1.5 rounded-full text-zinc-300 hover:text-white focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none transition-colors"
+              className="p-1.5 rounded-full text-zinc-300 hover:text-white focus-visible:outline-none transition-colors"
             >
               <SkipForward className="w-5 h-5" />
             </button>
@@ -264,8 +266,9 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
               onClick={toggleRepeat}
               title={`Repeat: ${repeatMode}`}
               aria-label={`Repeat: ${repeatMode}`}
-              className={`p-1.5 rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none ${
-                repeatMode !== 'off' ? 'text-brand-400' : 'text-zinc-500 hover:text-zinc-300'
+              style={repeatMode !== 'off' ? { color: 'var(--theme-accent)' } : undefined}
+              className={`p-1.5 rounded-full transition-colors focus-visible:outline-none ${
+                repeatMode !== 'off' ? '' : 'text-zinc-500 hover:text-zinc-300'
               }`}
             >
               {repeatMode === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
@@ -286,8 +289,9 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
             onClick={() => setIsQueueOpen(!isQueueOpen)}
             title="Toggle Queue"
             aria-label="Toggle Queue"
-            className={`p-2 rounded-lg transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none ${
-              isQueueOpen ? 'text-brand-400 bg-brand-500/10' : 'text-zinc-400 hover:text-white'
+            style={isQueueOpen ? { color: 'var(--theme-accent)', backgroundColor: 'rgb(var(--theme-accent-rgb) / 0.14)' } : undefined}
+            className={`p-2 rounded-lg transition-colors focus-visible:outline-none ${
+              isQueueOpen ? '' : 'text-zinc-400 hover:text-white'
             }`}
           >
             <ListMusic className="w-5 h-5" />
@@ -304,7 +308,7 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
             onClick={() => setIsFullScreen(true)}
             title="Full screen view"
             aria-label="Full screen view"
-            className="p-2 rounded-lg text-zinc-400 hover:text-white focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none transition-colors hidden lg:inline-block"
+            className="p-2 rounded-lg text-zinc-400 hover:text-white focus-visible:outline-none transition-colors hidden lg:inline-block"
           >
             <Maximize2 className="w-4 h-4" />
           </button>

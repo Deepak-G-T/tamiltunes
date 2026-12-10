@@ -10,7 +10,8 @@ const Switch = ({ label, hint, checked, onChange, testId }) => {
         <p className="text-xs text-zinc-400">{hint}</p>
       </div>
       <button type="button" role="switch" aria-checked={checked} aria-labelledby={`${id}-l`} data-testid={testId} onClick={() => onChange(!checked)}
-        className={`relative w-12 h-7 rounded-full flex-shrink-0 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-400 ${checked ? 'bg-brand-500' : 'bg-zinc-600'}`}>
+        style={checked ? { backgroundColor: 'var(--theme-accent)' } : undefined}
+        className={`relative w-12 h-7 rounded-full flex-shrink-0 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${checked ? '' : 'bg-zinc-600'}`}>
         <span className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white transition-transform ${checked ? 'translate-x-5' : ''}`} />
       </button>
     </div>

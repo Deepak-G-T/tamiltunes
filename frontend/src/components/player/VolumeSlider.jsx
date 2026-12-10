@@ -6,12 +6,12 @@ const VolumeSlider = ({ volume, isMuted, onVolumeChange, onToggleMute, className
 
   const getIcon = () => {
     if (isMuted || currentVolume === 0) {
-      return <VolumeX className="w-4 h-4 text-zinc-400 hover:text-white" />;
+      return <VolumeX className="w-4 h-4" />;
     }
     if (currentVolume < 0.5) {
-      return <Volume1 className="w-4 h-4 text-zinc-400 hover:text-white" />;
+      return <Volume1 className="w-4 h-4" />;
     }
-    return <Volume2 className="w-4 h-4 text-zinc-400 hover:text-white" />;
+    return <Volume2 className="w-4 h-4" />;
   };
 
   return (
@@ -21,7 +21,8 @@ const VolumeSlider = ({ volume, isMuted, onVolumeChange, onToggleMute, className
         onClick={onToggleMute}
         title={isMuted ? 'Unmute' : 'Mute'}
         aria-label={isMuted ? 'Unmute' : 'Mute'}
-        className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition-colors flex-shrink-0"
+        style={{ color: 'var(--theme-text-muted)' }}
+        className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full hover:bg-white/10 transition-colors flex-shrink-0"
       >
         {getIcon()}
       </button>
@@ -29,8 +30,8 @@ const VolumeSlider = ({ volume, isMuted, onVolumeChange, onToggleMute, className
       <div className={`relative h-11 flex items-center ${trackClassName}`}>
         <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
           <div
-            className="h-full bg-zinc-400 group-hover:bg-brand-400 rounded-full transition-colors"
-            style={{ width: `${currentVolume * 100}%` }}
+            className="h-full rounded-full transition-colors"
+            style={{ width: `${currentVolume * 100}%`, backgroundColor: 'var(--theme-accent)' }}
           />
         </div>
         <input

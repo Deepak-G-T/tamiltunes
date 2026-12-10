@@ -54,7 +54,7 @@ const QueueItem = ({ entry, index, tabStop, selectMode, selected, onPlay, onRemo
   };
 
   const tab = tabStop ? 0 : -1;
-  const btn = 'rounded-full text-zinc-400 hover:text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-400';
+  const btn = 'rounded-full text-zinc-400 hover:text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2';
   return (
     <li
       ref={setNodeRef}
@@ -65,21 +65,22 @@ const QueueItem = ({ entry, index, tabStop, selectMode, selected, onPlay, onRemo
       onFocus={() => onFocusRow(uid)}
       aria-label={`${song.title}, ${song.artist || song.singers || 'unknown artist'}, position ${index + 1}`}
       style={{ transform: CSS.Transform.toString(transform), transition, height: ROW_HEIGHT, zIndex: isDragging ? 5 : undefined, listStyle: 'none' }}
-      className={`relative rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-400 ${isDragging ? 'scale-[1.02] shadow-2xl bg-surface-4 ring-1 ring-brand-500/60 opacity-95' : ''}`}
+      className={`relative rounded-lg focus-visible:outline focus-visible:outline-2 ${isDragging ? 'scale-[1.02] shadow-2xl bg-surface-4 ring-1 opacity-95' : ''}`}
     >
-      {dropHere && <span aria-hidden="true" data-testid="drop-line" className={`absolute left-2 right-2 h-0.5 rounded-full bg-brand-400 z-10 ${lineAtBottom ? '-bottom-px' : '-top-px'}`} />}
+      {dropHere && <span aria-hidden="true" data-testid="drop-line" style={{ backgroundColor: 'var(--theme-accent)' }} className={`absolute left-2 right-2 h-0.5 rounded-full z-10 ${lineAtBottom ? '-bottom-px' : '-top-px'}`} />}
       {/* what a left swipe reveals: it grows as the row slides away */}
       <div aria-hidden="true" className="absolute inset-0 rounded-lg bg-rose-500/20 flex items-center justify-end gap-1.5 pr-4 text-rose-300 text-xs font-bold" style={{ opacity: dx < 0 ? Math.min(1, -dx / SWIPE_REMOVE_PX) : 0 }}>
         <Trash2 className="w-4 h-4" /> Remove
       </div>
       <div
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
-        style={{ transform: dx ? `translateX(${dx}px)` : undefined, touchAction: 'pan-y', transition: dx ? 'none' : 'transform 0.18s' }}
-        className={`group relative flex items-center gap-1 h-full px-0.5 rounded-lg bg-surface-2 hover:bg-surface-3 ${selected ? 'bg-brand-500/15 ring-1 ring-brand-500/60' : ''} ${dx <= -SWIPE_REMOVE_PX ? 'bg-rose-500/20' : ''}`}
+        style={{ transform: dx ? `translateX(${dx}px)` : undefined, touchAction: 'pan-y', transition: dx ? 'none' : 'transform 0.18s', ...(selected ? { backgroundColor: 'rgb(var(--theme-accent-rgb) / 0.16)', borderColor: 'var(--theme-border)' } : {}) }}
+        className={`group relative flex items-center gap-1 h-full px-0.5 rounded-lg bg-surface-2 hover:bg-surface-3 ${selected ? 'border' : ''} ${dx <= -SWIPE_REMOVE_PX ? 'bg-rose-500/20' : ''}`}
       >
         {selectMode ? (
           <button type="button" role="checkbox" aria-checked={selected} aria-label={`Select ${song.title}`} tabIndex={tab} onClick={() => onToggleSelect(uid)}
-            className={`w-6 h-6 flex-shrink-0 rounded-md border flex items-center justify-center ${selected ? 'bg-brand-500 border-brand-500 text-black' : 'border-zinc-500 text-transparent'}`}>
+            style={selected ? { backgroundColor: 'var(--theme-accent)', borderColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' } : undefined}
+            className={`w-6 h-6 flex-shrink-0 rounded-md border flex items-center justify-center ${selected ? '' : 'border-zinc-500 text-transparent'}`}>
             <Check className="w-4 h-4" aria-hidden="true" />
           </button>
         ) : (
@@ -92,15 +93,15 @@ const QueueItem = ({ entry, index, tabStop, selectMode, selected, onPlay, onRemo
         )}
 
         <button type="button" tabIndex={tab} onClick={() => (selectMode ? onToggleSelect(uid) : onPlay(uid))} aria-label={selectMode ? `Select ${song.title}` : `Play ${song.title} now`}
-          className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-400">
+          className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-md focus-visible:outline focus-visible:outline-2">
           <SafeImage src={song.image} alt="" className="w-11 h-11 rounded-md object-cover flex-shrink-0 bg-surface-4" />
           <span className="min-w-0 flex-1">
             {/* the title wraps to two lines; the artists stay on one line (the full list is in the tooltip and at the top of the "..." menu) */}
             <span dir="auto" title={song.title} className="text-sm font-semibold text-white leading-snug line-clamp-2 break-words" data-testid="queue-row-title">{song.title}</span>
             <span dir="auto" title={song.artist || song.singers} className="flex items-center gap-1.5 text-xs text-zinc-400 leading-[1.4]" data-testid="queue-row-artist">
-              {origin === 'radio' && <span className="flex-shrink-0 px-1.5 rounded bg-brand-500/15 text-brand-300 text-[10px] font-bold uppercase tracking-wide">Autoplay</span>}
+              {origin === 'radio' && <span style={{ backgroundColor: 'rgb(var(--theme-accent-rgb) / 0.16)', color: 'var(--theme-accent)' }} className="flex-shrink-0 px-1.5 rounded text-[10px] font-bold uppercase tracking-wide">Autoplay</span>}
               {song.videoId && <Video className="w-3.5 h-3.5 flex-shrink-0 text-zinc-300" aria-label="Has a video" role="img" data-testid="row-video-icon" />}
-              <span className="truncate">{song.artist || song.singers}{song.why && <span className="text-brand-300/90"> · {song.why}</span>}</span>
+              <span className="truncate">{song.artist || song.singers}{song.why && <span style={{ color: 'var(--theme-accent-2)' }}> · {song.why}</span>}</span>
             </span>
           </span>
         </button>

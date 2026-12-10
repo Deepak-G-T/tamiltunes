@@ -41,7 +41,7 @@ const ProgressBar = ({ currentTime, duration, onSeek, isBuffering }) => {
   const stopDrag = () => setDragging(false);
 
   return (
-    <div className="w-full flex items-center gap-2.5 text-xs text-zinc-400 select-none">
+    <div className="w-full flex items-center gap-2.5 text-xs select-none" style={{ color: 'var(--theme-text-muted)' }}>
       <span className="w-10 flex-shrink-0 text-right text-[11px] tabular-nums font-medium">
         {formatTime(shown)}
       </span>
@@ -56,27 +56,39 @@ const ProgressBar = ({ currentTime, duration, onSeek, isBuffering }) => {
           <div aria-hidden="true" data-testid="buffered" className="absolute left-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-white/25 pointer-events-none" style={{ width: `${bufferedPercent}%` }} />
           <div
             className={`relative h-full rounded-full transition-[width] duration-75 ${
-              isBuffering ? 'bg-brand-400/70 animate-pulse' : dragging ? 'bg-brand-400' : 'bg-brand-500 group-hover:bg-brand-400'
+              isBuffering ? 'animate-pulse opacity-75' : ''
             }`}
-            style={{ width: `${progressPercent}%` }}
+            style={{
+              width: `${progressPercent}%`,
+              backgroundColor: 'var(--theme-accent)',
+              boxShadow: '0 0 12px rgb(var(--theme-accent-rgb) / 0.55)',
+            }}
           />
         </div>
 
         {/* Thumb: always visible on touch screens, on hover/drag with a mouse */}
         <span
           aria-hidden="true"
-          className={`pointer-events-none absolute top-1/2 w-4 h-4 rounded-full bg-white shadow-md -translate-x-1/2 -translate-y-1/2 transition-opacity [@media(hover:none)]:opacity-100 ${
+          className={`pointer-events-none absolute top-1/2 w-4 h-4 rounded-full shadow-md -translate-x-1/2 -translate-y-1/2 transition-opacity [@media(hover:none)]:opacity-100 ${
             dragging ? 'opacity-100 scale-125' : 'opacity-0 group-hover:opacity-100'
           }`}
-          style={{ left: `${progressPercent}%` }}
+          style={{
+            left: `${progressPercent}%`,
+            backgroundColor: 'var(--theme-text)',
+            boxShadow: '0 0 10px rgb(var(--theme-accent-rgb) / 0.65)',
+          }}
         />
 
         {/* Time bubble while scrubbing */}
         {dragging && (
           <span
             data-testid="scrub-time"
-            className="pointer-events-none absolute -top-6 -translate-x-1/2 px-2 py-0.5 rounded-md bg-white text-black text-[11px] font-bold tabular-nums shadow-lg"
-            style={{ left: `${Math.min(92, Math.max(8, progressPercent))}%` }}
+            className="pointer-events-none absolute -top-6 -translate-x-1/2 px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums shadow-lg"
+            style={{
+              left: `${Math.min(92, Math.max(8, progressPercent))}%`,
+              backgroundColor: 'var(--theme-accent)',
+              color: 'var(--theme-on-accent)',
+            }}
           >
             {formatTime(dragTime)}
           </span>

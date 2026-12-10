@@ -56,7 +56,8 @@ const BottomSheet = ({ open, onClose, title, subtitle, children, footer, tall = 
         aria-modal="true"
         aria-labelledby={bare ? undefined : titleId}
         aria-label={bare ? title : undefined}
-        className={`slide-up relative w-full sm:max-w-lg bg-surface-2 border border-white/10 rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col ${
+        style={{ backgroundColor: 'var(--theme-bg-1)', borderColor: 'var(--theme-border)' }}
+        className={`slide-up relative w-full sm:max-w-lg border rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col ${
           tall ? 'h-[min(84dvh,calc(100dvh-var(--safe-top)-0.5rem))]' : 'max-h-[min(84dvh,calc(100dvh-var(--safe-top)-0.5rem))]'
         } sm:max-h-[85dvh]`}
       >

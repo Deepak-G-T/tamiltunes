@@ -467,7 +467,7 @@ async function feel(browser) {
   await page.getByRole('button', { name: 'Undo' }).click();
   await sleep(page, 300);
   check(`${tag} Undo puts the reordered song back`, (await titles(page)).join('|') === beforeOrder.join('|'));
-  check(`${tag} the playing song is still pinned and highlighted with its equalizer`, (await nowPlaying(page)) === 'Queue Song 1' && await page.locator('[data-testid=queue-now-playing] [data-testid=equalizer]').count() === 1 && /brand-500/.test(await page.locator('[data-testid=queue-now-playing]').getAttribute('class')));
+  check(`${tag} the playing song is still pinned and highlighted with its equalizer`, (await nowPlaying(page)) === 'Queue Song 1' && await page.locator('[data-testid=queue-now-playing] [data-testid=equalizer]').count() === 1 && /--theme-glass/.test(await page.locator('[data-testid=queue-now-playing]').getAttribute('style') || ''));
   // Undo stops working if the list changed since (never undoes something else)
   await page.locator('[data-testid=queue-row]').first().focus();
   await page.keyboard.press('Alt+ArrowDown');

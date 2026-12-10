@@ -25,7 +25,6 @@ import { toSaved, fromSaved, sameQueue, savedIds, readGuestQueue, writeGuestQueu
 import { loadServerQueue, loadServerQueueMeta, saveServerQueue, saveServerQueueOnExit, resolveSongIds } from '../lib/queueApi';
 import ContinueHerePrompt from '../components/player/ContinueHerePrompt';
 import Toast from '../components/common/Toast';
-import { getCoverColor, rgbVar } from '../lib/coverColor';
 import { engineFor, canToggleVideo, getVideoId, planSwitch, planEmbedError, hasAudioStream, canFallbackToYouTube } from '../lib/playbackLogic';
 import { getToken } from '../lib/tokenStore';
 import { resolveDuration, pauseKind, stallShouldFinish, errorAction, verifyResolvedTrack, PAUSE_FINISH_MS, STALL_FINISH_MS, TRANSITION_WATCHDOG_MS, DEBOUNCE_PAUSE_MS, ERROR_RETRY_BACKOFF_MS } from '../lib/playbackEnd';
@@ -212,23 +211,6 @@ export const AudioProvider = ({ children }) => {
     volumeRef.current = volume;
     mutedRef.current = isMuted;
   }, [volume, isMuted]);
-
-  // Page-wide colour wash follows the playing song's artwork (falls back to a stable seed colour)
-  useEffect(() => {
-    if (typeof document === 'undefined') return undefined;
-    const root = document.documentElement;
-    if (!currentSong) {
-      root.style.removeProperty('--cover-rgb');
-      return undefined;
-    }
-    let cancelled = false;
-    getCoverColor(currentSong.image, currentSong.id).then((rgb) => {
-      if (!cancelled) root.style.setProperty('--cover-rgb', rgbVar(rgb));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentSong?.id, currentSong?.image]);
 
   const showToast = useCallback((message, action = null) => setToast({ id: Date.now(), message, action }), []);
   useEffect(() => {

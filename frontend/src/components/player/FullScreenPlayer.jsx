@@ -26,6 +26,7 @@ import {
   Scaling
 } from 'lucide-react';
 import { useAudio, useQueue } from '../../context/AudioContext';
+import { useTheme } from '../../context/ThemeContext';
 import BottomSheet from '../common/BottomSheet';
 import { SLEEP_OPTIONS, sleepLabel } from '../../lib/sleepTimer';
 import ProgressBar from './ProgressBar';
@@ -88,6 +89,17 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
 
   const navigate = useNavigate();
   const { showToast, sleepTimer, startSleepTimer, cancelSleepTimer } = useQueue();
+  const { reduceEffects } = useTheme();
+  const [pageVisible, setPageVisible] = useState(
+    () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
+  );
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const onVis = () => setPageVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+  const animateVisuals = isPlaying && pageVisible && !reduceEffects;
   const [sleepOpen, setSleepOpen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [view, setView] = useState('player'); // 'player' | 'queue' (the Queue tab inside Now Playing)
@@ -153,33 +165,40 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
 
   const content = (
     <div
-      style={{ zIndex: 99999 }}
+      style={{
+        zIndex: 99999,
+        background: 'linear-gradient(165deg, var(--theme-bg-1) 0%, var(--theme-bg-2) 100%)',
+        color: 'var(--theme-text)',
+      }}
       data-testid="fs-root"
-      className="fixed inset-0 bg-black flex flex-col justify-between px-4 pb-4 pt-[calc(0.5rem+var(--safe-top))] sm:px-8 sm:pb-8 sm:pt-[calc(2rem+var(--safe-top))] select-none overflow-y-auto overflow-x-hidden slide-up"
+      data-page-hidden={pageVisible ? undefined : 'true'}
+      className="theme-transition fixed inset-0 flex flex-col justify-between px-4 pb-4 pt-[calc(0.5rem+var(--safe-top))] sm:px-8 sm:pb-8 sm:pt-[calc(2rem+var(--safe-top))] select-none overflow-y-auto overflow-x-hidden slide-up"
     >
-      {/* Cover-colour wash (follows the artwork) */}
-      <div aria-hidden="true" data-testid="fs-background" className="fixed inset-0 cover-wash-strong pointer-events-none" />
-
-      {/* Blurred ambient background effect (dual drifting album-art layers) */}
-      <div
-        className={`fixed inset-0 opacity-50 saturate-150 filter blur-3xl pointer-events-none ${isPlaying ? 'ambient-drift' : 'scale-125'} transition-transform duration-1000`}
-        style={{
-          backgroundImage: `url(${currentSong.image || MUSIC_COVER_FALLBACK})`,
-          backgroundPosition: 'center',
-          backgroundSize: 'cover'
-        }}
-      />
+      {/* Dynamic theme gradient layer (single source of truth via CSS variables) */}
       <div
         aria-hidden="true"
-        className="fixed -inset-16 opacity-35 saturate-200 filter blur-[90px] pointer-events-none scale-125 rotate-180"
+        data-testid="fs-background"
+        className="fixed inset-0 pointer-events-none"
         style={{
-          backgroundImage: `url(${currentSong.image || MUSIC_COVER_FALLBACK})`,
-          backgroundPosition: 'center',
-          backgroundSize: 'cover'
+          background:
+            'radial-gradient(circle at 50% 28%, rgb(var(--theme-accent-rgb) / 0.24) 0%, rgb(var(--theme-accent-2-rgb) / 0.14) 45%, transparent 78%)',
         }}
       />
+
+      {/* Single static blurred ambient background layer (rasterized once; disabled when Reduce effects is on) */}
+      {!reduceEffects && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 opacity-30 blur-2xl scale-110 pointer-events-none"
+          style={{
+            backgroundImage: `url(${currentSong.image || MUSIC_COVER_FALLBACK})`,
+            backgroundPosition: 'center',
+            backgroundSize: 'cover',
+          }}
+        />
+      )}
       {/* Soft vignette so foreground text & controls stay crisp */}
-      <div aria-hidden="true" className="fixed inset-0 bg-gradient-to-t from-black/75 via-black/25 to-black/45 pointer-events-none" />
+      <div aria-hidden="true" className="fixed inset-0 bg-gradient-to-t from-black/70 via-black/20 to-black/40 pointer-events-none" />
 
       {/* Top bar: collapse, "Playing from" (centred, one line), more, queue. Every button is a 44px target. */}
       <div
@@ -191,14 +210,15 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         <button
           onClick={onClose}
           aria-label="Close now playing"
-          className="flex-shrink-0 w-12 h-12 inline-flex items-center justify-center rounded-full bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white transition-all active:scale-90"
+          style={{ backgroundColor: 'var(--theme-glass)', borderColor: 'var(--theme-border)', color: 'var(--theme-text)' }}
+          className="flex-shrink-0 w-12 h-12 inline-flex items-center justify-center rounded-full border transition-all active:scale-90"
         >
           <ChevronDown className="w-7 h-7" />
         </button>
 
         <div data-testid="fs-source" className="text-center px-1 min-w-0 flex-1">
-          <p className="text-[10px] sm:text-xs uppercase tracking-widest text-zinc-400 font-semibold">Playing from</p>
-          <MarqueeText text={sourceName} className="text-xs sm:text-sm uppercase tracking-widest text-zinc-200 font-semibold" />
+          <p className="text-[10px] sm:text-xs uppercase tracking-widest font-semibold" style={{ color: 'var(--theme-text-muted)' }}>Playing from</p>
+          <MarqueeText text={sourceName} className="text-xs sm:text-sm uppercase tracking-widest font-semibold" style={{ color: 'var(--theme-text)' }} />
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">
@@ -206,7 +226,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             onClick={() => songActions.open(currentSong, { onAddToPlaylist })}
             aria-label="More actions for this song"
             aria-haspopup="menu"
-            className="w-11 h-11 inline-flex items-center justify-center rounded-full bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white transition-all active:scale-90"
+            style={{ backgroundColor: 'var(--theme-glass)', borderColor: 'var(--theme-border)', color: 'var(--theme-text)' }}
+            className="w-11 h-11 inline-flex items-center justify-center rounded-full border transition-all active:scale-90"
           >
             <MoreHorizontal className="w-6 h-6" />
           </button>
@@ -214,7 +235,12 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             onClick={() => setView((v) => (v === 'queue' ? 'player' : 'queue'))}
             aria-label={view === 'queue' ? 'Show now playing' : 'Open queue'}
             aria-pressed={view === 'queue'}
-            className={`w-11 h-11 inline-flex items-center justify-center rounded-full transition-all active:scale-90 ${view === 'queue' ? 'bg-brand-500 text-black' : 'bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white'}`}
+            style={
+              view === 'queue'
+                ? { backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)', borderColor: 'var(--theme-accent)' }
+                : { backgroundColor: 'var(--theme-glass)', borderColor: 'var(--theme-border)', color: 'var(--theme-text)' }
+            }
+            className="w-11 h-11 inline-flex items-center justify-center rounded-full border transition-all active:scale-90"
           >
             <ListMusic className="w-6 h-6" />
           </button>
@@ -222,7 +248,11 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
       </div>
 
       {view === 'queue' && (
-        <div data-testid="fs-queue" className="fixed inset-x-0 bottom-0 top-[calc(4.75rem+var(--safe-top))] z-20 bg-black/80 backdrop-blur-md">
+        <div
+          data-testid="fs-queue"
+          style={{ backgroundColor: 'rgb(var(--theme-bg-2-rgb) / 0.88)' }}
+          className="fixed inset-x-0 bottom-0 top-[calc(4.75rem+var(--safe-top))] z-20 backdrop-blur-md"
+        >
           <div className="h-full max-w-2xl mx-auto">
             <QueueContent embedded />
           </div>
@@ -284,9 +314,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
                   aria-label={videoLocked ? 'Unlock video controls' : 'Lock video controls'}
                   aria-pressed={videoLocked}
                   data-testid="video-lock"
-                  className={`press min-w-11 min-h-11 px-2.5 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold transition-colors ${
-                    videoLocked ? 'bg-brand-500 text-black' : 'text-zinc-300 hover:text-white hover:bg-white/10'
-                  }`}
+                  style={videoLocked ? { backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' } : { color: 'var(--theme-text-muted)' }}
+                  className="press min-w-11 min-h-11 px-2.5 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold transition-colors hover:bg-white/10"
                 >
                   {videoLocked ? <Unlock className="w-4 h-4" aria-hidden="true" /> : <Lock className="w-4 h-4" aria-hidden="true" />}
                 </button>
@@ -303,36 +332,36 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         {activeEngine !== 'youtube' && (
         <div
           key={currentSong.id}
-          className="relative w-[min(62vw,20rem,28svh)] h-[min(62vw,20rem,28svh)] md:w-[min(36vw,22rem,52svh)] md:h-[min(36vw,22rem,52svh)] lg:w-[min(38vw,25rem,58svh)] lg:h-[min(38vw,25rem,58svh)] mb-3 md:mb-5 art-in"
+          className="relative flex-shrink-0 w-[min(62vw,20rem,28svh)] h-[min(62vw,20rem,28svh)] md:w-[min(36vw,22rem,52svh)] md:h-[min(36vw,22rem,52svh)] lg:w-[min(38vw,25rem,58svh)] lg:h-[min(38vw,25rem,58svh)] mb-3 md:mb-5 art-in"
           data-testid="fs-artwork"
           style={{ touchAction: 'none' }}
           onTouchStart={artSwipe.onTouchStart}
           onTouchEnd={artSwipe.onTouchEnd}
           onTouchCancel={artSwipe.onTouchCancel}
         >
-          <div aria-hidden="true" className={`cover-glow absolute -inset-10 pointer-events-none ${isPlaying ? 'breathe ambient-pulse' : ''}`} />
-          {isPlaying && (
-            <>
-              <div
-                aria-hidden="true"
-                className="cover-ripple absolute -inset-2 rounded-xl border border-brand-400/40 pointer-events-none"
-              />
-              <div
-                aria-hidden="true"
-                className="cover-ripple absolute -inset-2 rounded-xl border border-white/25 pointer-events-none"
-                style={{ animationDelay: '1.6s' }}
-              />
-            </>
+          <div
+            aria-hidden="true"
+            className="cover-glow absolute -inset-10 pointer-events-none"
+            style={{
+              background: 'radial-gradient(circle, rgb(var(--theme-accent-rgb) / 0.48) 0%, rgb(var(--theme-accent-2-rgb) / 0.16) 45%, transparent 72%)',
+            }}
+          />
+          {animateVisuals && (
+            <div
+              aria-hidden="true"
+              className="cover-ripple absolute -inset-2 rounded-xl border pointer-events-none"
+              style={{ borderColor: 'rgb(var(--theme-accent-rgb) / 0.45)' }}
+            />
           )}
           <div
             aria-hidden="true"
-            className={`absolute -inset-1.5 rounded-xl pointer-events-none transition-opacity duration-500 ${isPlaying ? 'opacity-100 ambient-pulse' : 'opacity-0'}`}
-            style={{ background: 'radial-gradient(circle, rgb(var(--cover-rgb, 29 185 84) / 0.55) 0%, transparent 72%)' }}
+            className={`absolute -inset-1.5 rounded-xl pointer-events-none transition-opacity duration-500 ${animateVisuals ? 'opacity-90' : 'opacity-0'}`}
+            style={{ background: 'radial-gradient(circle, rgb(var(--theme-accent-rgb) / 0.55) 0%, transparent 72%)' }}
           />
           <div
             aria-hidden="true"
             data-testid="vinyl"
-            className={`vinyl absolute top-1/2 -translate-y-1/2 right-[-12%] w-[90%] h-[90%] rounded-full shadow-[0_12px_32px_rgba(0,0,0,0.6)] ${isPlaying ? 'vinyl-spin' : ''}`}
+            className={`vinyl absolute top-1/2 -translate-y-1/2 right-[-12%] w-[90%] h-[90%] rounded-full shadow-[0_12px_32px_rgba(0,0,0,0.6)] ${animateVisuals ? 'vinyl-spin' : ''}`}
           />
           <div data-testid="fs-cover" data-playing={isPlaying ? 'true' : 'false'} className={`relative w-full h-full rounded-lg overflow-hidden shadow-[0_24px_64px_rgba(0,0,0,0.7)] group bg-surface-3 transition-transform duration-500 ease-out ${isPlaying ? 'scale-100' : 'scale-[0.94]'}`}>
           <img
@@ -347,7 +376,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           />
           {isBuffering && (
             <div className="absolute inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center">
-              <div className="w-10 h-10 border-4 border-brand-500 border-t-transparent rounded-full animate-spin" />
+              <div className="w-10 h-10 border-4 border-t-transparent rounded-full animate-spin" style={{ borderColor: 'var(--theme-accent)', borderTopColor: 'transparent' }} />
             </div>
           )}
           </div>
@@ -387,7 +416,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             </p>
             {showAlbumChip && (
               <button type="button" onClick={() => openSearch(currentSong.album)} aria-label={`Open ${currentSong.album}`} data-testid="fs-album-chip"
-                className="inline-flex max-w-full mt-1.5 px-2.5 py-1 rounded-full bg-brand-500/15 hover:bg-brand-500/25 text-brand-300 text-xs font-semibold">
+                style={{ backgroundColor: 'rgb(var(--theme-accent-rgb) / 0.16)', color: 'var(--theme-accent)', borderColor: 'var(--theme-border)' }}
+                className="inline-flex max-w-full mt-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold hover:opacity-90 transition-opacity">
                 <span className="truncate">{currentSong.album}</span>
               </button>
             )}
@@ -406,9 +436,12 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             >
               <Heart
                 key={isFavorite ? 'on' : 'off'}
-                className={`w-8 h-8 transition-colors ${
-                  isFavorite ? 'fill-brand-500 text-brand-500 heart-pop' : 'text-zinc-300 hover:text-white'
-                }`}
+                style={
+                  isFavorite
+                    ? { color: 'var(--theme-accent)', fill: 'var(--theme-accent)', filter: 'drop-shadow(0 0 8px rgb(var(--theme-accent-rgb) / 0.55))' }
+                    : { color: 'var(--theme-text-muted)' }
+                }
+                className={`w-8 h-8 transition-colors ${isFavorite ? 'heart-pop' : 'hover:opacity-100'}`}
               />
             </button>
           )}
@@ -422,18 +455,33 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         )}
       {/* Bottom Controls */}
       <div data-testid="fs-bottom" className="relative z-10 w-full pb-[max(0.5rem,var(--safe-bottom))]">
-        {/* Animated spectrum visualizer bars */}
-        <div aria-hidden="true" data-testid="fs-visualizer" className="flex items-end justify-center gap-1.5 h-6 mb-2.5">
-          {[0, 0.14, 0.28, 0.08, 0.22, 0.36, 0.12, 0.26, 0.04, 0.18, 0.32, 0.1, 0.24, 0.38, 0.16, 0.3, 0.06, 0.2].map((delay, idx) => (
+        {/* Decorative play/pause visualizer bars (CSS-driven; not an audio spectrum analyzer).
+            Frozen when paused, stopped when page is hidden or Reduce effects is active. */}
+        {!reduceEffects ? (
+          <div aria-hidden="true" data-testid="fs-visualizer" className="flex items-end justify-center gap-1.5 h-6 mb-2.5">
+            {[0, 0.14, 0.28, 0.08, 0.22, 0.36, 0.12, 0.26, 0.04, 0.18, 0.32, 0.1, 0.24, 0.38, 0.16, 0.3, 0.06, 0.2].map((delay, idx) => (
+              <span
+                key={idx}
+                className={`w-1.5 h-full rounded-full transition-transform duration-300 ${
+                  animateVisuals ? 'wave-bar' : 'scale-y-[0.22]'
+                }`}
+                style={{
+                  background: animateVisuals
+                    ? 'linear-gradient(to top, var(--theme-accent), var(--theme-accent-2))'
+                    : 'rgb(var(--theme-accent-rgb) / 0.28)',
+                  ...(animateVisuals ? { animationDelay: `${delay}s` } : {}),
+                }}
+              />
+            ))}
+          </div>
+        ) : (
+          <div aria-hidden="true" data-testid="fs-visualizer" className="flex items-center justify-center h-2 mb-2.5">
             <span
-              key={idx}
-              className={`w-1.5 h-full rounded-full transition-all duration-300 ${
-                isPlaying ? 'wave-bar bg-gradient-to-t from-brand-500 to-brand-300' : 'scale-y-[0.22] bg-white/25'
-              }`}
-              style={isPlaying ? { animationDelay: `${delay}s` } : undefined}
+              className="w-20 h-1 rounded-full"
+              style={{ background: isPlaying ? 'var(--theme-accent)' : 'var(--theme-border)' }}
             />
-          ))}
-        </div>
+          </div>
+        )}
 
         {/* Scrubber */}
         <div className="mb-2">
@@ -451,12 +499,11 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             onClick={toggleShuffle}
             aria-label={`Shuffle ${isShuffle ? 'On' : 'Off'}`}
             aria-pressed={isShuffle}
-            className={`relative w-11 h-11 inline-flex items-center justify-center transition-colors active:scale-90 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none ${
-              isShuffle ? 'text-brand-400' : 'text-zinc-400 hover:text-white'
-            }`}
+            style={{ color: isShuffle ? 'var(--theme-accent)' : 'var(--theme-text-muted)' }}
+            className="relative w-11 h-11 inline-flex items-center justify-center transition-colors active:scale-90 focus-visible:outline-none"
           >
             <Shuffle className="w-5 h-5" />
-            {isShuffle && <span aria-hidden="true" data-testid="shuffle-dot" className="absolute bottom-1 w-1 h-1 rounded-full bg-brand-400" />}
+            {isShuffle && <span aria-hidden="true" data-testid="shuffle-dot" style={{ backgroundColor: 'var(--theme-accent)' }} className="absolute bottom-1 w-1 h-1 rounded-full" />}
           </button>
 
           <button
@@ -465,7 +512,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
               previousTrack();
             }}
             aria-label="Previous track"
-            className="w-12 h-12 inline-flex items-center justify-center text-zinc-300 hover:text-white active:scale-90 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none transition-all"
+            style={{ color: 'var(--theme-text)' }}
+            className="w-12 h-12 inline-flex items-center justify-center active:scale-90 focus-visible:outline-none transition-all opacity-90 hover:opacity-100"
           >
             <SkipBack className="w-7 h-7" />
           </button>
@@ -477,7 +525,12 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             }}
             aria-label={isPlaying ? 'Pause' : 'Play'}
             data-testid="fs-play"
-            className="w-16 h-16 flex-shrink-0 rounded-full bg-white hover:bg-zinc-100 text-black flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none transition-all"
+            style={{
+              backgroundColor: 'var(--theme-accent)',
+              color: 'var(--theme-on-accent)',
+              boxShadow: '0 10px 28px rgb(var(--theme-accent-rgb) / 0.38)',
+            }}
+            className="w-16 h-16 flex-shrink-0 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 focus-visible:outline-none transition-all"
           >
             {isPlaying ? <Pause className="w-7 h-7" /> : <Play className="w-7 h-7 ml-1" />}
           </button>
@@ -488,7 +541,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
               nextTrack();
             }}
             aria-label="Next track"
-            className="w-12 h-12 inline-flex items-center justify-center text-zinc-300 hover:text-white active:scale-90 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none transition-all"
+            style={{ color: 'var(--theme-text)' }}
+            className="w-12 h-12 inline-flex items-center justify-center active:scale-90 focus-visible:outline-none transition-all opacity-90 hover:opacity-100"
           >
             <SkipForward className="w-7 h-7" />
           </button>
@@ -497,18 +551,17 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             onClick={toggleRepeat}
             aria-label={`Repeat: ${repeatMode}`}
             aria-pressed={repeatMode !== 'off'}
-            className={`relative w-11 h-11 inline-flex items-center justify-center transition-colors active:scale-90 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none ${
-              repeatMode !== 'off' ? 'text-brand-400' : 'text-zinc-400 hover:text-white'
-            }`}
+            style={{ color: repeatMode !== 'off' ? 'var(--theme-accent)' : 'var(--theme-text-muted)' }}
+            className="relative w-11 h-11 inline-flex items-center justify-center transition-colors active:scale-90 focus-visible:outline-none"
           >
             {repeatMode === 'one' ? <Repeat1 className="w-5 h-5" /> : <Repeat className="w-5 h-5" />}
-            {repeatMode !== 'off' && <span aria-hidden="true" data-testid="repeat-dot" className="absolute bottom-1 w-1 h-1 rounded-full bg-brand-400" />}
+            {repeatMode !== 'off' && <span aria-hidden="true" data-testid="repeat-dot" style={{ backgroundColor: 'var(--theme-accent)' }} className="absolute bottom-1 w-1 h-1 rounded-full" />}
           </button>
         </div>
 
         {/* Quick actions */}
         {(
-          <div className="flex items-center justify-center gap-5 sm:gap-8 mb-2 text-zinc-300">
+          <div className="flex items-center justify-center gap-5 sm:gap-8 mb-2" style={{ color: 'var(--theme-text-muted)' }}>
             {onAddToPlaylist && (
               <button
                 type="button"
@@ -529,7 +582,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
               onClick={() => { haptic(10); setSleepOpen(true); }}
               aria-label={sleepTimer ? `Sleep timer: ${sleepLabel(sleepTimer)}` : 'Sleep timer'}
               data-testid="open-sleep"
-              className={`min-w-11 min-h-11 px-2 rounded-full flex flex-col items-center justify-center gap-1 text-[11px] hover:text-white hover:bg-white/10 active:scale-90 transition-transform ${sleepTimer ? 'text-brand-300' : ''}`}
+              style={sleepTimer ? { color: 'var(--theme-accent)' } : undefined}
+              className="min-w-11 min-h-11 px-2 rounded-full flex flex-col items-center justify-center gap-1 text-[11px] hover:bg-white/10 active:scale-90 transition-transform"
             >
               <Timer className="w-6 h-6" />
               <span className="[@media(max-height:900px)]:hidden">{sleepTimer ? sleepLabel(sleepTimer) : 'Sleep'}</span>
@@ -566,7 +620,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
                 }}
                 aria-label={`Playback speed ${playbackRate || 1}x`}
                 data-testid="playback-speed"
-                className={`min-w-11 min-h-11 px-2 rounded-full flex flex-col items-center justify-center gap-1 text-[11px] font-bold hover:text-white hover:bg-white/10 active:scale-90 transition-transform ${(playbackRate || 1) !== 1 ? 'text-brand-300' : ''}`}
+                style={(playbackRate || 1) !== 1 ? { color: 'var(--theme-accent)' } : undefined}
+                className="min-w-11 min-h-11 px-2 rounded-full flex flex-col items-center justify-center gap-1 text-[11px] font-bold hover:bg-white/10 active:scale-90 transition-transform"
               >
                 <span className="text-sm tabular-nums leading-none">{playbackRate || 1}x</span>
                 <span className="[@media(max-height:900px)]:hidden font-normal">Speed</span>
@@ -584,7 +639,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             }}
             aria-label={`Up next: ${upNext.title}. Open the queue`}
             data-testid="up-next"
-            className="w-full flex items-center gap-3 p-1.5 mb-2 rounded-lg bg-white/10 hover:bg-white/15 active:scale-[0.98] transition text-left [@media(max-height:700px)]:hidden"
+            style={{ backgroundColor: 'var(--theme-glass)', borderColor: 'var(--theme-border)' }}
+            className="w-full flex items-center gap-3 p-1.5 mb-2 rounded-lg border hover:opacity-95 active:scale-[0.98] transition text-left [@media(max-height:700px)]:hidden"
           >
             <img
               src={upNext.image || MUSIC_COVER_FALLBACK}
@@ -597,12 +653,12 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
               className="w-10 h-10 rounded object-cover flex-shrink-0 bg-surface-3"
             />
             <span className="min-w-0 flex-1">
-              <span className="block text-[10px] uppercase tracking-wider font-bold text-accent-300">Up next</span>
-              <span className="block text-sm font-semibold text-white truncate">{upNext.title}</span>
-              <span className="block text-xs text-zinc-400 truncate">{upNext.artist || upNext.singers}</span>
-              {upNext.why && <span data-testid="up-next-why" className="inline-block mt-0.5 px-1.5 py-px rounded-full bg-white/10 text-[10px] font-semibold text-zinc-300">{upNext.why}</span>}
+              <span className="block text-[10px] uppercase tracking-wider font-bold" style={{ color: 'var(--theme-accent-2)' }}>Up next</span>
+              <span className="block text-sm font-semibold truncate" style={{ color: 'var(--theme-text)' }}>{upNext.title}</span>
+              <span className="block text-xs truncate" style={{ color: 'var(--theme-text-muted)' }}>{upNext.artist || upNext.singers}</span>
+              {upNext.why && <span data-testid="up-next-why" className="inline-block mt-0.5 px-1.5 py-px rounded-full bg-white/10 text-[10px] font-semibold" style={{ color: 'var(--theme-text-muted)' }}>{upNext.why}</span>}
             </span>
-            <ListMusic className="w-5 h-5 text-zinc-400 flex-shrink-0" aria-hidden="true" />
+            <ListMusic className="w-5 h-5 flex-shrink-0" style={{ color: 'var(--theme-text-muted)' }} aria-hidden="true" />
           </button>
         )}
 
@@ -631,7 +687,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             <li key={o.id}>
               <button type="button" onClick={() => { startSleepTimer(o.id); setSleepOpen(false); showToast(`Sleep timer: ${o.label}.`); }}
                 aria-pressed={sleepTimer?.id === o.id}
-                className={`w-full min-h-11 px-3 text-left text-sm rounded-lg hover:bg-white/10 ${sleepTimer?.id === o.id ? 'text-brand-300 font-semibold' : 'text-white'}`}>{o.label}</button>
+                style={{ color: sleepTimer?.id === o.id ? 'var(--theme-accent)' : 'var(--theme-text)' }}
+                className={`w-full min-h-11 px-3 text-left text-sm rounded-lg hover:bg-white/10 ${sleepTimer?.id === o.id ? 'font-semibold' : ''}`}>{o.label}</button>
             </li>
           ))}
           {sleepTimer && (
