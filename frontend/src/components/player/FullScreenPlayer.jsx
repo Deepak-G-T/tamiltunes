@@ -18,7 +18,12 @@ import {
   Maximize,
   Settings2,
   Timer,
-  FileText
+  FileText,
+  RotateCcw,
+  RotateCw,
+  Lock,
+  Unlock,
+  Scaling
 } from 'lucide-react';
 import { useAudio, useQueue } from '../../context/AudioContext';
 import BottomSheet from '../common/BottomSheet';
@@ -27,6 +32,7 @@ import ProgressBar from './ProgressBar';
 import VolumeSlider from './VolumeSlider';
 import VideoSlot from './VideoSlot';
 import { enterVideoFullscreen } from '../../lib/videoFullscreen';
+import { nextAspectMode, aspectLabel, seekByDelta } from '../../lib/vlcVideo';
 import VideoSettings from './VideoSettings';
 import VideoModeToggle from './VideoModeToggle';
 import ScreenLockNotice from './ScreenLockNotice';
@@ -83,7 +89,9 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
   const [view, setView] = useState('player'); // 'player' | 'queue' (the Queue tab inside Now Playing)
   const songActions = useSongActions();
   const [showVideoSettings, setShowVideoSettings] = useState(false);
-  useEffect(() => { if (!isOpen) setView('player'); }, [isOpen]);
+  const [videoAspect, setVideoAspect] = useState('fit');
+  const [videoLocked, setVideoLocked] = useState(false);
+  useEffect(() => { if (!isOpen) { setView('player'); setVideoLocked(false); } }, [isOpen]);
   const onClose = () => { setSleepOpen(false); setLyricsOpen(false); onCloseProp(); };
   // Songs carry no artist or album ids, so a name opens the search for it (artist and album cards are the first results)
   const openSearch = (name) => { haptic(10); onClose(); navigate(`/search?q=${encodeURIComponent(name)}`); };
@@ -213,11 +221,68 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         {activeEngine === 'youtube' && (
           <>
             {/* 16:9 space reserved before the video loads, so nothing jumps */}
-            <VideoSlot className="w-full aspect-video mb-2 shadow-2xl border border-zinc-800/80" />
-            <button type="button" onClick={() => enterVideoFullscreen()} aria-label="Full screen video" data-testid="video-fullscreen"
-              className="press self-end mb-4 inline-flex items-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/10">
-              <Maximize className="w-4 h-4" aria-hidden="true" /> Full screen
-            </button>
+            <div className="w-full overflow-hidden rounded-xl mb-2">
+              <VideoSlot
+                className={`w-full aspect-video shadow-2xl border border-zinc-800/80 transition-transform duration-200 ${
+                  videoAspect === 'zoom' ? 'scale-125' : videoAspect === 'fill' ? 'scale-110' : 'scale-100'
+                }`}
+              />
+            </div>
+            <div className="w-full flex items-center justify-between gap-1 mb-3 flex-wrap" data-testid="vlc-video-controls">
+              <div className="flex items-center gap-1">
+                {!videoLocked && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => { haptic(8); seek(seekByDelta({ currentTime, duration, deltaSec: -10 })); }}
+                      aria-label="Seek back 10 seconds"
+                      data-testid="video-seek-back"
+                      className="press min-w-11 min-h-11 px-2.5 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/10"
+                    >
+                      <RotateCcw className="w-4 h-4" aria-hidden="true" /> 10s
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { haptic(8); seek(seekByDelta({ currentTime, duration, deltaSec: 10 })); }}
+                      aria-label="Seek forward 10 seconds"
+                      data-testid="video-seek-forward"
+                      className="press min-w-11 min-h-11 px-2.5 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/10"
+                    >
+                      10s <RotateCw className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { haptic(8); setVideoAspect((m) => nextAspectMode(m)); }}
+                      aria-label={`Aspect ratio: ${aspectLabel(videoAspect)}`}
+                      data-testid="video-aspect"
+                      className="press min-h-11 px-2.5 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/10"
+                    >
+                      <Scaling className="w-4 h-4" aria-hidden="true" /> {aspectLabel(videoAspect)}
+                    </button>
+                  </>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => { haptic(10); setVideoLocked((v) => !v); }}
+                  aria-label={videoLocked ? 'Unlock video controls' : 'Lock video controls'}
+                  aria-pressed={videoLocked}
+                  data-testid="video-lock"
+                  className={`press min-w-11 min-h-11 px-2.5 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold transition-colors ${
+                    videoLocked ? 'bg-brand-500 text-black' : 'text-zinc-300 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  {videoLocked ? <Unlock className="w-4 h-4" aria-hidden="true" /> : <Lock className="w-4 h-4" aria-hidden="true" />}
+                </button>
+                {!videoLocked && (
+                  <button type="button" onClick={() => enterVideoFullscreen()} aria-label="Full screen video" data-testid="video-fullscreen"
+                    className="press inline-flex items-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/10">
+                    <Maximize className="w-4 h-4" aria-hidden="true" /> Full screen
+                  </button>
+                )}
+              </div>
+            </div>
           </>
         )}
         {activeEngine !== 'youtube' && (
