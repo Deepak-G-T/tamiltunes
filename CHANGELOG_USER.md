@@ -1,5 +1,8 @@
 # TamilTunes Release Notes
 
+## 1.0.56
+- Enhanced FullScreenPlayer with dual-layer drifting ambient album-art glow and frosted control panel on desktop
+
 ## 1.0.55
 - Upgraded the FullScreenPlayer ambient background with layered radial color glow, richer album blur, and contrast vignette
 

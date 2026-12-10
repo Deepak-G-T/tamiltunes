@@ -266,7 +266,7 @@ input[type="range"]:active::-moz-range-thumb {
   [data-queue-row] { transition: none !important; }
   .slide-up, .stagger > *, .shimmer, .art-in, .breathe, .nav-pop, .heart-pop { animation: none !important; }
   .press:active { transform: none; }
-  .eq-bar, .vinyl-spin, .page-in { animation: none !important; }
+  .eq-bar, .vinyl-spin, .page-in, .ambient-drift { animation: none !important; }
   .lift:hover { transform: none; }
   .cover-wash, .cover-glow { transition: none; }
 }
@@ -276,5 +276,13 @@ input[type="range"]:active::-moz-range-thumb {
 
 /* Long text in one line (the "Playing from" bar): slides to the end and back. Still text when motion is reduced. */
 @keyframes marquee-slide { 0%, 15% { transform: translateX(0); } 50%, 65% { transform: translateX(var(--marquee-shift)); } 100% { transform: translateX(0); } }
+@keyframes ambient-drift {
+  0%, 100% { transform: translate3d(-4%, -3%, 0) scale(1.25) rotate(0deg); }
+  50% { transform: translate3d(4%, 3%, 0) scale(1.35) rotate(6deg); }
+}
+.ambient-drift {
+  animation: ambient-drift 18s ease-in-out infinite;
+}
+
 .marquee-slide { animation: marquee-slide 10s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .marquee-slide { animation: none; } }

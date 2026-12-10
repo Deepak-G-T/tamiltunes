@@ -160,9 +160,18 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
       {/* Cover-colour wash (follows the artwork) */}
       <div aria-hidden="true" data-testid="fs-background" className="fixed inset-0 cover-wash-strong pointer-events-none" />
 
-      {/* Blurred ambient background effect */}
+      {/* Blurred ambient background effect (dual drifting album-art layers) */}
       <div
-        className={`fixed inset-0 opacity-35 saturate-150 filter blur-3xl pointer-events-none scale-125 transition-transform duration-1000 ${isPlaying ? 'scale-135' : 'scale-125'}`}
+        className={`fixed inset-0 opacity-50 saturate-150 filter blur-3xl pointer-events-none ${isPlaying ? 'ambient-drift' : 'scale-125'} transition-transform duration-1000`}
+        style={{
+          backgroundImage: `url(${currentSong.image || MUSIC_COVER_FALLBACK})`,
+          backgroundPosition: 'center',
+          backgroundSize: 'cover'
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="fixed -inset-16 opacity-35 saturate-200 filter blur-[90px] pointer-events-none scale-125 rotate-180"
         style={{
           backgroundImage: `url(${currentSong.image || MUSIC_COVER_FALLBACK})`,
           backgroundPosition: 'center',
@@ -170,7 +179,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         }}
       />
       {/* Soft vignette so foreground text & controls stay crisp */}
-      <div aria-hidden="true" className="fixed inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/50 pointer-events-none" />
+      <div aria-hidden="true" className="fixed inset-0 bg-gradient-to-t from-black/75 via-black/25 to-black/45 pointer-events-none" />
 
       {/* Top bar: collapse, "Playing from" (centred, one line), more, queue. Every button is a 44px target. */}
       <div
@@ -342,7 +351,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         <ScreenLockNotice song={currentSong} engine={activeEngine} className="mb-4 px-1" />
         </div>
 
-        <div className="flex flex-col justify-center max-w-sm sm:max-w-md md:max-w-lg mx-auto w-full">
+        <div className="flex flex-col justify-center max-w-sm sm:max-w-md md:max-w-lg mx-auto w-full md:bg-black/25 md:backdrop-blur-md md:rounded-3xl md:p-7 md:border md:border-white/10">
         {/* Title, artists (tap = search for them), album chip, favourite */}
         <div className="w-full flex items-start justify-between mb-2 px-1">
           <div className="min-w-0 flex-1 mr-2">
