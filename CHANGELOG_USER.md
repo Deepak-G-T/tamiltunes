@@ -1,5 +1,8 @@
 # TamilTunes Release Notes
 
+## 1.0.50
+- Added VLC-style fullscreen video controls (-10s/+10s, Fit/Fill/Zoom scaling, speed, and lock) inside the fullscreen video player
+
 ## 1.0.49
 - Improved lock-screen notification reliability and added a notification settings shortcut
 - Added playback speed control (0.75x–1.5x), faster queue pre-buffering, and VLC-style video controls (-10s/+10s, aspect, lock)
