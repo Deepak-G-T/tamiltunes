@@ -1,5 +1,8 @@
 # TamilTunes Release Notes
 
+## 1.0.48
+- Fixed touch swipe undo and drag-to-reorder reliability in the mobile queue sheet
+
 ## 1.0.47
 - Added A-Z / Recently added sort toggles in Playlists and Favourite Songs, plus filter tabs in Playlist Import
 - Added automatic YouTube fallback when an audio stream fails or when Tamil dubs are missing from JioSaavn
