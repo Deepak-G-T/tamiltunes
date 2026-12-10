@@ -43,4 +43,24 @@ describe('playbackLog ring buffer', () => {
     expect(entry.detail).not.toContain('https://evil.com');
     expect(formatPlaybackLog()).toContain('saavn_999');
   });
+
+  it('records rounded ttfs_ms and gap_ms latency metrics when valid and ignores negative values', () => {
+    const entry = logPlaybackEvent({
+      event: 'playing',
+      songId: 'saavn_123',
+      ttfsMs: 342.7,
+      gapMs: 118.2,
+    });
+    expect(entry.ttfs_ms).toBe(343);
+    expect(entry.gap_ms).toBe(118);
+
+    const ignored = logPlaybackEvent({
+      event: 'playing',
+      songId: 'saavn_124',
+      ttfsMs: -5,
+      gapMs: Number.NaN,
+    });
+    expect(ignored.ttfs_ms).toBeUndefined();
+    expect(ignored.gap_ms).toBeUndefined();
+  });
 });

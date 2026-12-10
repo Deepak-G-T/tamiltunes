@@ -120,3 +120,8 @@ How it works: `lib/playbackEnd.js` (pure rules, tests `playbackEnd.test.js`) use
 - Checks on the phone, all UNTESTED until reported: status bar no longer covers the chevron / queue button (Vivo), gesture bar spacing under the controls and the sheets,
   swipe left/right on the cover, swipe down to close, Back closes Now Playing first, video mode layout (and its full-screen button), the sleep timer sheet, long titles scrolling,
   font size set to the largest in Android settings.
+
+### Doze, Bluetooth & In-App Updater checks (all UNTESTED until reported)
+25. **Doze / screen-off endurance**: Start a radio/playlist and leave the screen locked for 10+ minutes across at least 3 track transitions; audio must continue without pausing or notification drop. [UNTESTED]
+26. **Bluetooth / headset**: Connect Bluetooth headphones/car audio, verify AVRCP Play/Pause/Next/Previous update both audio and notification, then turn Bluetooth off and verify playback auto-pauses cleanly. [UNTESTED]
+27. **In-app updater**: Open Profile -> Check for updates on an older APK build, download the release APK, verify SHA-256 check passes, and confirm the Android package installer opens cleanly. [UNTESTED]

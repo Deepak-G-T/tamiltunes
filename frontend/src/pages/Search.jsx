@@ -168,12 +168,14 @@ const Search = () => {
           enterKeyHint="search"
           aria-label="Search"
           placeholder="Search Tamil songs, movies, singers, music directors, albums..."
-          className="w-full pl-12 pr-10 py-3.5 rounded-full bg-surface-4 hover:bg-surface-5 border-2 border-transparent text-white placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-white transition-colors"
+          className="w-full pl-12 pr-12 py-3.5 rounded-full bg-surface-4 hover:bg-surface-5 border-2 border-transparent text-white placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-white transition-colors"
         />
         {searchTerm && (
           <button
+            type="button"
             onClick={handleClear}
-            className="absolute inset-y-0 right-0 pr-4 flex items-center text-zinc-400 hover:text-white"
+            aria-label="Clear search"
+            className="absolute inset-y-0 right-1 my-auto min-w-11 min-h-11 inline-flex items-center justify-center rounded-full text-zinc-400 hover:text-white"
           >
             <X className="w-4 h-4" />
           </button>
@@ -190,7 +192,7 @@ const Search = () => {
                 type="button"
                 onClick={() => setActiveFilter(tab)}
                 aria-pressed={activeFilter === tab}
-                className={`shrink-0 px-4 py-1.5 rounded-full text-sm font-medium capitalize transition-colors ${
+                className={`shrink-0 min-h-11 px-4 inline-flex items-center justify-center rounded-full text-sm font-medium capitalize transition-colors ${
                   activeFilter === tab
                     ? 'bg-white text-black'
                     : 'bg-white/10 text-white hover:bg-white/20'
@@ -210,7 +212,7 @@ const Search = () => {
                 aria-pressed={activeLang === lang.id}
                 aria-label={`Filter results by ${lang.label}`}
                 data-testid={`lang-chip-${lang.id}`}
-                className={`shrink-0 px-3.5 py-1 rounded-full text-xs font-semibold transition-colors ${
+                className={`shrink-0 min-h-11 px-3.5 inline-flex items-center justify-center rounded-full text-xs font-semibold transition-colors ${
                   activeLang === lang.id
                     ? 'bg-brand-500 text-black'
                     : 'bg-surface-3 text-zinc-300 hover:bg-surface-4 hover:text-white'

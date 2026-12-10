@@ -16,9 +16,11 @@ const NativeBridge = () => {
   const navigate = useNavigate();
   const audio = useAudio();
   const latest = useRef(audio);
-  latest.current = audio;
   const nav = useRef(navigate);
-  nav.current = navigate;
+  useEffect(() => {
+    latest.current = audio;
+    nav.current = navigate;
+  });
 
   useEffect(() => {
     if (!isNativeApp()) return undefined;

@@ -17,19 +17,39 @@ const QueueItem = ({ entry, index, tabStop, selectMode, selected, onPlay, onRemo
   const dropHere = isSorting && !isDragging && overIndex === slot && activeIndex !== slot; // where the dragged song will land
   const lineAtBottom = activeIndex < slot;
   const [dx, setDx] = useState(0);
+  const dxRef = useRef(0);
   const start = useRef(null);
 
-  const down = (e) => { if (e.pointerType !== 'mouse' && !selectMode) start.current = { x: e.clientX, y: e.clientY }; };
+  const down = (e) => {
+    if (e.pointerType !== 'mouse' && !selectMode) {
+      dxRef.current = 0;
+      start.current = { x: e.clientX, y: e.clientY, captured: false };
+    }
+  };
   const move = (e) => {
     const s = start.current;
     if (!s) return;
     const d = e.clientX - s.x;
-    if (Math.abs(e.clientY - s.y) > Math.abs(d) + 8 && Math.abs(d) < 12) { start.current = null; setDx(0); return; } // scrolling
-    if (d < -8) setDx(Math.max(d, -150));
+    if (Math.abs(e.clientY - s.y) > Math.abs(d) + 8 && Math.abs(d) < 12) {
+      start.current = null;
+      dxRef.current = 0;
+      setDx(0);
+      return; // scrolling
+    }
+    if (d < -8) {
+      if (!s.captured) {
+        s.captured = true;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      }
+      const next = Math.max(d, -150);
+      dxRef.current = next;
+      setDx(next);
+    }
   };
   const up = () => {
-    if (start.current && dx <= -SWIPE_REMOVE_PX) onRemove(uid);
+    if (start.current && dxRef.current <= -SWIPE_REMOVE_PX) onRemove(uid);
     start.current = null;
+    dxRef.current = 0;
     setDx(0);
   };
 

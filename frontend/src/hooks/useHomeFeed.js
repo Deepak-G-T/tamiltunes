@@ -16,16 +16,19 @@ const TAB_PARAM = { '90s': 'nineties', '2000s': 'twoThousands' }; // category ch
 export function useHomeFeed({ tab, ready, excludeIds, artists = [] }) {
   const [state, setState] = useState({ status: 'loading', hero: null, sections: [] });
   const excludeRef = useRef(excludeIds);
-  excludeRef.current = excludeIds;
   const artistsRef = useRef(artists);
-  artistsRef.current = artists;
   const gen = useRef(0);
   const visit = useRef(newVisit());
   const avoid = useRef(readShown(typeof window === 'undefined' ? null : window.localStorage)); // what the last visit showed
   const [retryTick, setRetryTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const latest = useRef(state);
-  latest.current = state;
+
+  useEffect(() => {
+    excludeRef.current = excludeIds;
+    artistsRef.current = artists;
+    latest.current = state;
+  });
 
   useEffect(() => {
     if (!ready) return undefined;

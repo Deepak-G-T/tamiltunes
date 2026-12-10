@@ -33,6 +33,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql://postgres:testpassword@localhost:5432/tamiltunes_test
+      TEST_DATABASE_URL: postgresql://postgres:testpassword@localhost:5432/tamiltunes_test
       JWT_SECRET: ci-test-jwt-secret-not-for-production
       NODE_ENV: test
 
@@ -63,3 +64,13 @@ jobs:
           node backend/test/home-signals.test.js
           node backend/test/playlist-import.test.js
           node backend/test/search-missing-songs.test.js
+          node backend/test/taste.test.js
+          node backend/test/speeddial.test.js
+          node backend/test/speeddial-api.test.js
+          node backend/test/related-api.test.js
+          node backend/test/no-repeat-api.test.js
+          node backend/test/wrapped.test.js
+          node backend/test/login-gate.test.js
+          node backend/test/google-signin.test.js
+          node backend/test/api.test.js
+          node backend/test/search-funnel.test.js

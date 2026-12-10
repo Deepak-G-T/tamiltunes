@@ -1,6 +1,6 @@
 import ErrorBoundary from '../common/ErrorBoundary';
 import OnboardingGate from '../onboarding/OnboardingGate';
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import Sidebar from './Sidebar';
@@ -15,7 +15,7 @@ import MusicPlayer from '../player/MusicPlayer';
 import MiniPlayer from '../player/MiniPlayer';
 import CreatePlaylistModal from '../modals/CreatePlaylistModal';
 import AddToPlaylistModal from '../modals/AddToPlaylistModal';
-import PlaylistImportModal from '../modals/PlaylistImportModal';
+const PlaylistImportModal = lazy(() => import('../modals/PlaylistImportModal'));
 
 const MainLayout = () => {
   const location = useLocation();
@@ -130,11 +130,15 @@ const MainLayout = () => {
         onCreated={() => {}}
       />
 
-      <PlaylistImportModal
-        isOpen={importPlaylistOpen}
-        onClose={() => setImportPlaylistOpen(false)}
-        onImported={() => {}}
-      />
+      {importPlaylistOpen && (
+        <Suspense fallback={null}>
+          <PlaylistImportModal
+            isOpen={importPlaylistOpen}
+            onClose={() => setImportPlaylistOpen(false)}
+            onImported={() => {}}
+          />
+        </Suspense>
+      )}
 
       <AddToPlaylistModal
         isOpen={!!addToPlaylistSong}

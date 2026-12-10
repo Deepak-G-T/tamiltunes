@@ -98,36 +98,39 @@ const SongCard = ({ song, playlist, radio = false, showLanguage = false, onAddTo
 
         {/* Favourite / add-to-playlist: always visible on touch, on hover on desktop */}
         <div
-          className="absolute top-2 right-2 flex items-center gap-1 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
+          className="absolute top-1.5 right-1.5 flex items-center gap-1 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
           onClick={(e) => e.stopPropagation()}
         >
           {onToggleFavorite && (
             <button
+              type="button"
               onClick={() => onToggleFavorite(song)}
               title="Add to favourites"
               aria-label="Add to favourites"
-              className="w-7 h-7 rounded-full bg-black/55 hover:bg-black/80 flex items-center justify-center transition-colors"
+              className="w-11 h-11 rounded-full bg-black/55 hover:bg-black/80 flex items-center justify-center transition-colors"
             >
               <Heart
-                className={`w-3.5 h-3.5 ${isFavorite ? 'fill-brand-500 text-brand-500' : 'text-white'}`}
+                className={`w-4 h-4 ${isFavorite ? 'fill-brand-500 text-brand-500' : 'text-white'}`}
               />
             </button>
           )}
           <button
+            type="button"
             onClick={() => actions.open(song, { onAddToPlaylist })}
             title="More actions"
             aria-label={`More actions for ${song.title}`}
             aria-haspopup="dialog"
-            className="w-7 h-7 rounded-full bg-black/55 hover:bg-black/80 flex items-center justify-center text-white transition-colors"
+            className="w-11 h-11 rounded-full bg-black/55 hover:bg-black/80 flex items-center justify-center text-white transition-colors"
           >
             <MoreHorizontal className="w-4 h-4" />
           </button>
           {onAddToPlaylist && (
             <button
+              type="button"
               onClick={() => onAddToPlaylist(song)}
               title="Add to playlist"
               aria-label="Add to playlist"
-              className="w-7 h-7 rounded-full bg-black/55 hover:bg-black/80 flex items-center justify-center text-white transition-colors"
+              className="w-11 h-11 rounded-full bg-black/55 hover:bg-black/80 flex items-center justify-center text-white transition-colors"
             >
               <Plus className="w-4 h-4" />
             </button>

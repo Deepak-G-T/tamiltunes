@@ -805,4 +805,20 @@ describe('no repeats of the same song or its versions (autoplay)', () => {
     const s = fromSnapshot({ current: think('a'), upcoming: [{ uid: '1', song: think('mine'), origin: 'user' }, { uid: '2', song: unplugged('u'), origin: 'user' }], userCount: 2, mode: 'radio' });
     expect(s.upcoming).toHaveLength(2);
   });
+
+  it('Undo after swiping the first radio song restores it at index 0 as radio, and reordering index 1 -> 0 swaps the top two', () => {
+    let s = start(other('seed'));
+    s = applyRefill(s, [other('r1', 1), other('r2', 2), other('r3', 3)]);
+    const beforeIds = ids(s.upcoming);
+    const { state: afterRemove, removed } = removeByUids(s, [s.upcoming[0].uid]);
+    expect(ids(afterRemove.upcoming)).toEqual(beforeIds.slice(1));
+    const restored = restoreRemoved(afterRemove, removed);
+    expect(ids(restored.upcoming)).toEqual(beforeIds);
+    expect(restored.upcoming[0].origin).toBe('radio');
+    expect(restored.userCount).toBe(0);
+
+    const reordered = reorderUpcoming(restored, 1, 0);
+    expect(ids(reordered.upcoming)).toEqual([beforeIds[1], beforeIds[0], beforeIds[2]]);
+    expect(reordered.userCount).toBe(0);
+  });
 });
