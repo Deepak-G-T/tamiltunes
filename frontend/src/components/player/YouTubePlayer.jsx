@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useRef, useImperativeHandle, forwardRef } from 'react';
+import { RotateCcw, RotateCw, Play, Pause, Lock, Unlock, Scaling, Minimize2 } from 'lucide-react';
+import { aspectLabel, aspectScale } from '../../lib/vlcVideo';
 
 /**
  * YouTubePlayer Component
@@ -16,7 +18,15 @@ const YouTubePlayer = forwardRef(({
   onEnded,
   onTimeUpdate,
   onError,
-  rect = null
+  rect = null,
+  aspect = 'fit',
+  onCycleAspect,
+  playbackRate = 1,
+  onCycleRate,
+  isPlaying = false,
+  onTogglePlay,
+  onSeekDelta,
+  onExitFullscreen,
 }, ref) => {
   const playerRef = useRef(null);
   const isReadyRef = useRef(false);
@@ -27,11 +37,22 @@ const YouTubePlayer = forwardRef(({
 
   // Responsive mobile check for non-overlapping bottom position
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
+  const [isFs, setIsFs] = useState(false);
+  const [fsLocked, setFsLocked] = useState(false);
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 768);
+    const handleFs = () => {
+      const active = typeof document !== 'undefined' && document.fullscreenElement?.id === 'yt-player-container';
+      setIsFs(active);
+      if (!active) setFsLocked(false);
+    };
     window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    document.addEventListener('fullscreenchange', handleFs);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      document.removeEventListener('fullscreenchange', handleFs);
+    };
   }, []);
 
   // Update pendingVideoIdRef when prop changes
@@ -299,7 +320,87 @@ const YouTubePlayer = forwardRef(({
       }}
       aria-label="YouTube Video Player"
     >
-      <div id="yt-player-iframe" style={{ width: '100%', height: '100%', minWidth: '200px', minHeight: '200px' }} />
+      <div
+        id="yt-player-iframe"
+        style={{
+          width: '100%',
+          height: '100%',
+          minWidth: '200px',
+          minHeight: '200px',
+          transform: `scale(${aspectScale(aspect)})`,
+          transition: 'transform 0.2s ease',
+        }}
+      />
+      {isFs && (
+        <div
+          data-testid="vlc-fullscreen-hud"
+          className="fixed bottom-16 left-1/2 -translate-x-1/2 z-[100002] flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 shadow-2xl text-white"
+        >
+          {!fsLocked && (
+            <>
+              <button
+                type="button"
+                onClick={() => onSeekDelta?.(-10)}
+                aria-label="Seek back 10 seconds"
+                className="min-w-11 min-h-11 px-2 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold hover:bg-white/15"
+              >
+                <RotateCcw className="w-4 h-4" /> 10s
+              </button>
+              <button
+                type="button"
+                onClick={() => onTogglePlay?.()}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+                className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full bg-white text-black hover:bg-zinc-200"
+              >
+                {isPlaying ? <Pause className="w-4 h-4 fill-black" /> : <Play className="w-4 h-4 fill-black ml-0.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => onSeekDelta?.(10)}
+                aria-label="Seek forward 10 seconds"
+                className="min-w-11 min-h-11 px-2 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold hover:bg-white/15"
+              >
+                10s <RotateCw className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onCycleAspect?.()}
+                aria-label={`Aspect ratio: ${aspectLabel(aspect)}`}
+                className="min-h-11 px-2.5 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold hover:bg-white/15"
+              >
+                <Scaling className="w-4 h-4" /> {aspectLabel(aspect)}
+              </button>
+              <button
+                type="button"
+                onClick={() => onCycleRate?.()}
+                aria-label={`Playback speed ${playbackRate}x`}
+                className="min-w-11 min-h-11 px-2 inline-flex items-center justify-center rounded-full text-xs font-bold tabular-nums hover:bg-white/15"
+              >
+                {playbackRate}x
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => setFsLocked((v) => !v)}
+            aria-label={fsLocked ? 'Unlock video controls' : 'Lock video controls'}
+            aria-pressed={fsLocked}
+            className={`min-w-11 min-h-11 inline-flex items-center justify-center rounded-full ${fsLocked ? 'bg-brand-500 text-black' : 'hover:bg-white/15'}`}
+          >
+            {fsLocked ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+          </button>
+          {!fsLocked && (
+            <button
+              type="button"
+              onClick={() => onExitFullscreen?.()}
+              aria-label="Exit full screen video"
+              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full hover:bg-white/15"
+            >
+              <Minimize2 className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 });

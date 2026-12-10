@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ASPECT_MODES, nextAspectMode, aspectLabel, seekByDelta } from './vlcVideo';
+import { ASPECT_MODES, nextAspectMode, aspectLabel, aspectScale, seekByDelta } from './vlcVideo';
 
 describe('vlcVideo helpers', () => {
   it('cycles aspect modes Fit -> Fill -> Zoom -> Fit', () => {
@@ -10,6 +10,9 @@ describe('vlcVideo helpers', () => {
     expect(aspectLabel('fit')).toBe('Fit');
     expect(aspectLabel('fill')).toBe('Fill');
     expect(aspectLabel('zoom')).toBe('Zoom');
+    expect(aspectScale('fit')).toBe(1);
+    expect(aspectScale('fill')).toBe(1.15);
+    expect(aspectScale('zoom')).toBe(1.33);
   });
 
   it('clamps +/-10s seek deltas within [0, duration]', () => {

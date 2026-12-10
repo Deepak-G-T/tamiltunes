@@ -32,7 +32,7 @@ import ProgressBar from './ProgressBar';
 import VolumeSlider from './VolumeSlider';
 import VideoSlot from './VideoSlot';
 import { enterVideoFullscreen } from '../../lib/videoFullscreen';
-import { nextAspectMode, aspectLabel, seekByDelta } from '../../lib/vlcVideo';
+import { aspectLabel, seekByDelta } from '../../lib/vlcVideo';
 import VideoSettings from './VideoSettings';
 import VideoModeToggle from './VideoModeToggle';
 import ScreenLockNotice from './ScreenLockNotice';
@@ -75,6 +75,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
     queueSections,
     playbackRate,
     cyclePlaybackRate,
+    videoAspect = 'fit',
+    cycleVideoAspect,
   } = useAudio();
 
   // The full source name: the playlist or album being played, or the radio and what it started from
@@ -91,7 +93,6 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
   const [view, setView] = useState('player'); // 'player' | 'queue' (the Queue tab inside Now Playing)
   const songActions = useSongActions();
   const [showVideoSettings, setShowVideoSettings] = useState(false);
-  const [videoAspect, setVideoAspect] = useState('fit');
   const [videoLocked, setVideoLocked] = useState(false);
   useEffect(() => { if (!isOpen) { setView('player'); setVideoLocked(false); } }, [isOpen]);
   const onClose = () => { setSleepOpen(false); setLyricsOpen(false); onCloseProp(); };
@@ -254,7 +255,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
                     </button>
                     <button
                       type="button"
-                      onClick={() => { haptic(8); setVideoAspect((m) => nextAspectMode(m)); }}
+                      onClick={() => { haptic(8); cycleVideoAspect?.(); }}
                       aria-label={`Aspect ratio: ${aspectLabel(videoAspect)}`}
                       data-testid="video-aspect"
                       className="press min-h-11 px-2.5 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/10"

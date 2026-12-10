@@ -34,6 +34,8 @@ import { logPlaybackEvent } from '../lib/playbackLog';
 import { loadCrossfadeSec, saveCrossfadeSec, isIosBrowser, shouldCrossfade, computeCrossfadeVolumes } from '../lib/crossfade';
 import { recordStreamBreadcrumb } from '../lib/monitoring';
 import { loadPlaybackRate, savePlaybackRate, nextPlaybackRate } from '../lib/playbackRate';
+import { nextAspectMode, seekByDelta } from '../lib/vlcVideo';
+import { exitVideoFullscreen } from '../lib/videoFullscreen';
 
 const AudioContext = createContext();
 const QUEUE_ACTIONS = ['jumpToUid', 'removeUids', 'moveUidsToQueue', 'reorderByUid', 'clearQueue', 'refreshRecommendations', 'removeCurrentSong', 'playFromHistoryAt', 'saveQueueAsPlaylist', 'toggleStopAfter', 'startSleepTimer', 'cancelSleepTimer', 'setAutoplay', 'continueWithRadio', 'startRadio', 'addToQueue', 'playNext', 'blockSong', 'retryMore'];
@@ -48,6 +50,8 @@ export const AudioProvider = ({ children }) => {
   const ytPlayerRef = useRef(null);
   const [crossfadeSec, setCrossfadeSecState] = useState(() => loadCrossfadeSec(typeof window !== 'undefined' ? window.localStorage : null));
   const [playbackRate, setPlaybackRateState] = useState(() => loadPlaybackRate(typeof window !== 'undefined' ? window.localStorage : null));
+  const [videoAspect, setVideoAspect] = useState('fit');
+  const cycleVideoAspect = useCallback(() => setVideoAspect((m) => nextAspectMode(m)), []);
   const playbackRateRef = useRef(playbackRate);
   const setPlaybackRate = useCallback((rate) => {
     const next = savePlaybackRate(typeof window !== 'undefined' ? window.localStorage : null, rate);
@@ -1893,6 +1897,8 @@ export const AudioProvider = ({ children }) => {
         playbackRate,
         setPlaybackRate,
         cyclePlaybackRate,
+        videoAspect,
+        cycleVideoAspect,
         currentSong,
         isPlaying,
         currentTime,
@@ -1969,6 +1975,18 @@ export const AudioProvider = ({ children }) => {
         videoId={activeEngine === 'youtube' ? getYouTubeVideoId(currentSong) : null}
         visible={activeEngine === 'youtube'}
         rect={slotRect}
+        aspect={videoAspect}
+        onCycleAspect={cycleVideoAspect}
+        playbackRate={playbackRate}
+        onCycleRate={cyclePlaybackRate}
+        isPlaying={isPlaying}
+        onTogglePlay={togglePlay}
+        onSeekDelta={(delta) => seek(seekByDelta({
+          currentTime: ytPlayerRef.current?.getCurrentTime?.() || currentTime,
+          duration: ytPlayerRef.current?.getDuration?.() || duration,
+          deltaSec: delta,
+        }))}
+        onExitFullscreen={() => exitVideoFullscreen()}
         onPlaying={() => {
           if (isYouTubeSong(currentSongRef.current)) {
             setIsPlaying(true);
