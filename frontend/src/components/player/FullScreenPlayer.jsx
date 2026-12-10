@@ -218,8 +218,9 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         </div>
       )}
 
-      {/* Center Artwork & Metadata */}
-      <div className="relative z-10 flex flex-col items-center justify-center my-auto max-w-sm sm:max-w-md mx-auto w-full py-2">
+      {/* Center Artwork & Metadata (stacked on mobile, 2-column widescreen on md+) */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-center md:grid md:grid-cols-2 md:gap-10 lg:gap-14 md:items-center md:max-w-5xl md:mx-auto w-full py-2">
+        <div className="flex flex-col items-center justify-center max-w-sm sm:max-w-md md:max-w-none mx-auto w-full">
         {/* Video surface (YouTube engine active) or album cover */}
         {activeEngine === 'youtube' && (
           <>
@@ -291,7 +292,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         {activeEngine !== 'youtube' && (
         <div
           key={currentSong.id}
-          className="relative w-[min(62vw,20rem,28svh)] h-[min(62vw,20rem,28svh)] mb-3 art-in"
+          className="relative w-[min(62vw,20rem,28svh)] h-[min(62vw,20rem,28svh)] md:w-[min(36vw,22rem,52svh)] md:h-[min(36vw,22rem,52svh)] lg:w-[min(38vw,25rem,58svh)] lg:h-[min(38vw,25rem,58svh)] mb-3 md:mb-5 art-in"
           data-testid="fs-artwork"
           style={{ touchAction: 'none' }}
           onTouchStart={artSwipe.onTouchStart}
@@ -337,7 +338,9 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           <div className="w-full mb-4 rounded-xl bg-black/40 border border-white/10 px-4"><VideoSettings /></div>
         )}
         <ScreenLockNotice song={currentSong} engine={activeEngine} className="mb-4 px-1" />
+        </div>
 
+        <div className="flex flex-col justify-center max-w-sm sm:max-w-md md:max-w-lg mx-auto w-full">
         {/* Title, artists (tap = search for them), album chip, favourite */}
         <div className="w-full flex items-start justify-between mb-2 px-1">
           <div className="min-w-0 flex-1 mr-2">
@@ -388,10 +391,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             <p className="text-xs text-amber-300 bg-amber-500/10 rounded-lg px-3 py-2">{playbackError}</p>
           </div>
         )}
-      </div>
-
       {/* Bottom Controls */}
-      <div data-testid="fs-bottom" className="relative z-10 max-w-sm sm:max-w-md mx-auto w-full pb-[max(0.5rem,var(--safe-bottom))]">
+      <div data-testid="fs-bottom" className="relative z-10 w-full pb-[max(0.5rem,var(--safe-bottom))]">
         {/* Scrubber */}
         <div className="mb-2">
           <ProgressBar
@@ -573,6 +574,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             trackClassName="w-44 sm:w-48"
           />
         </div>
+      </div>
+      </div>
       </div>
     </div>
   );
