@@ -162,13 +162,15 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
 
       {/* Blurred ambient background effect */}
       <div
-        className="fixed inset-0 opacity-20 filter blur-3xl pointer-events-none scale-125"
+        className={`fixed inset-0 opacity-35 saturate-150 filter blur-3xl pointer-events-none scale-125 transition-transform duration-1000 ${isPlaying ? 'scale-135' : 'scale-125'}`}
         style={{
           backgroundImage: `url(${currentSong.image || MUSIC_COVER_FALLBACK})`,
           backgroundPosition: 'center',
           backgroundSize: 'cover'
         }}
       />
+      {/* Soft vignette so foreground text & controls stay crisp */}
+      <div aria-hidden="true" className="fixed inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/50 pointer-events-none" />
 
       {/* Top bar: collapse, "Playing from" (centred, one line), more, queue. Every button is a 44px target. */}
       <div

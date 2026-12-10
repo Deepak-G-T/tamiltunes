@@ -168,7 +168,11 @@ input[type="range"]:active::-moz-range-thumb {
   transition: background 0.8s ease;
 }
 .cover-wash-strong {
-  background: linear-gradient(to bottom, rgb(var(--cover-rgb, 11 61 32) / 0.75), rgb(var(--cover-rgb, 11 61 32) / 0.2) 65%, transparent);
+  background:
+    radial-gradient(ellipse 80% 60% at 25% 28%, rgb(var(--cover-rgb, 11 61 32) / 0.55), transparent 70%),
+    radial-gradient(ellipse 70% 55% at 78% 72%, rgb(var(--cover-rgb, 29 185 84) / 0.32), transparent 75%),
+    linear-gradient(to bottom, rgb(var(--cover-rgb, 11 61 32) / 0.68), rgba(9, 9, 11, 0.88) 78%, #09090b);
+  transition: background 0.8s ease;
 }
 .cover-glow {
   background: radial-gradient(closest-side, rgb(var(--cover-rgb, 29 185 84) / 0.55), transparent 70%);
