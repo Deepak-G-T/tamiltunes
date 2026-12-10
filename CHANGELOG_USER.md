@@ -1,5 +1,9 @@
 # TamilTunes Release Notes
 
+## 1.0.49
+- Improved lock-screen notification reliability and added a notification settings shortcut
+- Added playback speed control (0.75x–1.5x), faster queue pre-buffering, and VLC-style video controls (-10s/+10s, aspect, lock)
+
 ## 1.0.48
 - Fixed touch swipe undo and drag-to-reorder reliability in the mobile queue sheet
 
