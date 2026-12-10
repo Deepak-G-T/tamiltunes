@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Heart, Play, Clock, Loader2, Upload, ListMusic, ArrowUpDown } from 'lucide-react';
 import CoverImage from '../components/common/CoverImage';
 import Equalizer from '../components/common/Equalizer';
-import PlaylistImportModal from '../components/modals/PlaylistImportModal';
+const PlaylistImportModal = lazy(() => import('../components/modals/PlaylistImportModal'));
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
@@ -196,11 +196,15 @@ const Favorites = () => {
         </div>
       </div>
 
-      <PlaylistImportModal
-        isOpen={importModalOpen}
-        onClose={() => setImportModalOpen(false)}
-        onImported={(p) => navigate(`/playlist/${p.id}`)}
-      />
+      {importModalOpen && (
+        <Suspense fallback={null}>
+          <PlaylistImportModal
+            isOpen={importModalOpen}
+            onClose={() => setImportModalOpen(false)}
+            onImported={(p) => navigate(`/playlist/${p.id}`)}
+          />
+        </Suspense>
+      )}
 
       {/* Your Playlists (visible on mobile/app as well as desktop) */}
       {playlists.length > 0 && (

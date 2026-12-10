@@ -95,6 +95,8 @@ export const AudioProvider = ({ children }) => {
   const activeCandidatesRef = useRef([]);
   const candidateIndexRef = useRef(0);
   const currentSongRef = useRef(null);
+  const playStartAtRef = useRef(null);
+  const transitionStartAtRef = useRef(null);
 
   const logEvent = useCallback((event, extra = {}) => {
     const audio = audioRef.current;
@@ -540,6 +542,7 @@ export const AudioProvider = ({ children }) => {
     if (finishedRequestRef.current === rid) return;
     finishedRequestRef.current = rid;
     isTransitioningRef.current = true;
+    transitionStartAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
     clearEndTimers({ keepTransition: true });
     logEvent(reason === 'ended' ? 'ended' : 'near_end_finish', { trigger: reason, requestId: rid });
     if (reason !== 'ended') console.info(`Song finished early (${reason}); going on to the next one.`);
@@ -638,7 +641,12 @@ export const AudioProvider = ({ children }) => {
         setIsPlaying(true);
         setIsBuffering(false);
         setPlaybackError(null);
-        logEvent('playing', { trigger: 'playing', url: audio.currentSrc || audio.src });
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const ttfsMs = playStartAtRef.current?.requestId === playRequestIdRef.current ? now - playStartAtRef.current.at : null;
+        if (playStartAtRef.current?.requestId === playRequestIdRef.current) playStartAtRef.current = null;
+        const gapMs = transitionStartAtRef.current != null ? now - transitionStartAtRef.current : null;
+        transitionStartAtRef.current = null;
+        logEvent('playing', { trigger: 'playing', url: audio.currentSrc || audio.src, ttfsMs, gapMs });
         window.dispatchEvent(new CustomEvent('tamiltunes:track-transition-end'));
       }
     };
@@ -824,6 +832,7 @@ export const AudioProvider = ({ children }) => {
     isTransitioningRef.current = true;
     // Increment request ID to invalidate in-flight play attempts
     const requestId = ++playRequestIdRef.current;
+    playStartAtRef.current = { requestId, at: typeof performance !== 'undefined' ? performance.now() : Date.now() };
     restoredRef.current = null; // a real play replaces any restored-but-paused song
     userPausedRef.current = false;
     midSongErrorsRef.current = 0;
@@ -1360,6 +1369,7 @@ export const AudioProvider = ({ children }) => {
     }
     finishedRequestRef.current = rid;
     isTransitioningRef.current = true;
+    transitionStartAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
     logEvent('next_track', { trigger, requestId: rid });
     return goNext(trigger);
   };
