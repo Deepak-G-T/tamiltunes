@@ -31,6 +31,7 @@ import { getToken } from '../lib/tokenStore';
 import { resolveDuration, pauseKind, stallShouldFinish, errorAction, verifyResolvedTrack, PAUSE_FINISH_MS, STALL_FINISH_MS, TRANSITION_WATCHDOG_MS, DEBOUNCE_PAUSE_MS, ERROR_RETRY_BACKOFF_MS } from '../lib/playbackEnd';
 import { getOnlineStatus, subscribeOnlineStatus } from '../lib/networkStatus';
 import { logPlaybackEvent } from '../lib/playbackLog';
+import { loadCrossfadeSec, saveCrossfadeSec, isIosBrowser, shouldCrossfade, computeCrossfadeVolumes } from '../lib/crossfade';
 
 const AudioContext = createContext();
 const QUEUE_ACTIONS = ['jumpToUid', 'removeUids', 'moveUidsToQueue', 'reorderByUid', 'clearQueue', 'refreshRecommendations', 'removeCurrentSong', 'playFromHistoryAt', 'saveQueueAsPlaylist', 'toggleStopAfter', 'startSleepTimer', 'cancelSleepTimer', 'setAutoplay', 'continueWithRadio', 'startRadio', 'addToQueue', 'playNext', 'blockSong', 'retryMore'];
@@ -41,7 +42,29 @@ const FADE_OUT_SECONDS = 1.2;
 
 export const AudioProvider = ({ children }) => {
   const audioRef = useRef(new Audio());
+  const preloadRef = useRef(null);
   const ytPlayerRef = useRef(null);
+  const [crossfadeSec, setCrossfadeSecState] = useState(() => loadCrossfadeSec(typeof window !== 'undefined' ? window.localStorage : null));
+  const crossfadeSecRef = useRef(crossfadeSec);
+  const crossfadeActiveRef = useRef(false);
+  const crossfadeTimerRef = useRef(null);
+  const attachDeckRef = useRef(null);
+  const setCrossfadeSec = useCallback((sec) => {
+    const next = saveCrossfadeSec(typeof window !== 'undefined' ? window.localStorage : null, sec);
+    crossfadeSecRef.current = next;
+    setCrossfadeSecState(next);
+  }, []);
+  const cancelCrossfade = useCallback(() => {
+    clearInterval(crossfadeTimerRef.current);
+    crossfadeTimerRef.current = null;
+    crossfadeActiveRef.current = false;
+    const standby = preloadRef.current;
+    if (standby) {
+      standby.pause();
+      standby.removeAttribute('src');
+      standby.load();
+    }
+  }, []);
 
   const { isAuthenticated, isLoading: authLoading, user: authUser } = useAuth();
   const [currentSong, setCurrentSong] = useState(null);
@@ -552,47 +575,125 @@ export const AudioProvider = ({ children }) => {
   };
   finishSongRef.current = finishSong;
 
-  // Initialize HTML5 audio element events with thorough cleanup
+  // Initialize HTML5 audio element events (for primary deck, plus standby crossfade deck when activated) with thorough cleanup
   useEffect(() => {
-    const audio = audioRef.current;
-    audio.volume = volume;
-    window.__tamiltunes_audio = audio;
+    const activeDeck = audioRef.current;
+    activeDeck.volume = volume;
+    window.__tamiltunes_audio = activeDeck;
+    const cleanups = [];
+    const attached = new WeakSet();
 
-    const onTimeUpdate = () => {
-      if (!isYouTubeSong(currentSongRef.current)) {
-        // soft start and end of every track (ignored on iOS, where the volume is read-only)
-        const d = audio.duration;
-        const t = audio.currentTime;
-        if (!mutedRef.current && Number.isFinite(d) && d > FADE_IN_SECONDS + FADE_OUT_SECONDS) {
-          let f = 1;
-          if (t < FADE_IN_SECONDS) f = Math.min(f, 0.2 + 0.8 * (t / FADE_IN_SECONDS));
-          if (d - t < FADE_OUT_SECONDS) f = Math.min(f, Math.max(0, (d - t) / FADE_OUT_SECONDS));
-          audio.volume = Math.max(0, Math.min(1, volumeRef.current * f));
+    const attachDeck = (audio) => {
+      if (!audio || attached.has(audio)) return;
+      attached.add(audio);
+      const isActiveDeck = () => audio === audioRef.current;
+
+      const onTimeUpdate = () => {
+        if (!isActiveDeck()) return;
+        if (!isYouTubeSong(currentSongRef.current)) {
+          // soft start and end of every track (ignored on iOS, where the volume is read-only)
+          const d = audio.duration;
+          const t = audio.currentTime;
+          if (!crossfadeActiveRef.current && !mutedRef.current && Number.isFinite(d) && d > FADE_IN_SECONDS + FADE_OUT_SECONDS) {
+            let f = 1;
+            if (t < FADE_IN_SECONDS) f = Math.min(f, 0.2 + 0.8 * (t / FADE_IN_SECONDS));
+            if (d - t < FADE_OUT_SECONDS) f = Math.min(f, Math.max(0, (d - t) / FADE_OUT_SECONDS));
+            audio.volume = Math.max(0, Math.min(1, volumeRef.current * f));
+          }
+          setCurrentTime(audio.currentTime);
+          checkRecordHistory(currentSongRef.current, audio.currentTime);
+
+          if (
+            !crossfadeActiveRef.current &&
+            !isTransitioningRef.current &&
+            !userPausedRef.current &&
+            !qsRef.current?.stopAfter &&
+            shouldCrossfade({
+              crossfadeSec: crossfadeSecRef.current,
+              isYouTube: false,
+              isIos: isIosBrowser(),
+              repeatOne: qsRef.current?.repeat === 'one',
+              duration: d,
+              currentTime: t,
+            })
+          ) {
+            const nextSong = peekNext(qsRef.current);
+            const standby = preloadRef.current;
+            const nextUrl = prefetchedUrlsRef.current.get(qsRef.current?.upcoming?.[0]?.uid) || nextSong?.streamUrl;
+            if (nextSong && standby && !isYouTubeSong(nextSong) && nextUrl) {
+              crossfadeActiveRef.current = true;
+              attachDeck(standby);
+              const cfMs = crossfadeSecRef.current * 1000;
+              if (!standby.src || standby.src !== nextUrl) standby.src = nextUrl;
+              standby.volume = 0;
+              standby.play().then(() => {
+                const startedAt = Date.now();
+                clearInterval(crossfadeTimerRef.current);
+                crossfadeTimerRef.current = setInterval(() => {
+                  if (!crossfadeActiveRef.current || audio !== audioRef.current) {
+                    clearInterval(crossfadeTimerRef.current);
+                    crossfadeTimerRef.current = null;
+                    return;
+                  }
+                  const { outVolume, inVolume, done } = computeCrossfadeVolumes({
+                    elapsedMs: Date.now() - startedAt,
+                    durationMs: cfMs,
+                    masterVolume: volumeRef.current,
+                    isMuted: mutedRef.current,
+                  });
+                  audio.volume = outVolume;
+                  standby.volume = inVolume;
+                  if (done) {
+                    clearInterval(crossfadeTimerRef.current);
+                    crossfadeTimerRef.current = null;
+                    crossfadeActiveRef.current = false;
+                    audio.pause();
+                    audio.removeAttribute('src');
+                    audio.load();
+                    audioRef.current = standby;
+                    preloadRef.current = audio;
+                    window.__tamiltunes_audio = standby;
+                    const r = advance(qsRef.current, { reason: 'ended' });
+                    if (r.status === 'playing' && r.song) {
+                      updateQs(() => r.state);
+                      setCurrentSong(r.song);
+                      currentSongRef.current = r.song;
+                      setDuration(resolveDuration({ audioDuration: standby.duration, catalogDuration: r.song.duration }));
+                      setIsPlaying(true);
+                      logEvent('playing', { songId: r.song.id, trigger: 'crossfade', url: standby.currentSrc || standby.src });
+                    }
+                  }
+                }, 50);
+              }).catch(() => {
+                crossfadeActiveRef.current = false;
+                standby.pause();
+              });
+            }
+          }
         }
-        setCurrentTime(audio.currentTime);
-        checkRecordHistory(currentSongRef.current, audio.currentTime);
-      }
-    };
+      };
 
-    const syncDuration = () => {
-      if (isYouTubeSong(currentSongRef.current)) return;
-      setDuration(resolveDuration({ audioDuration: audio.duration, catalogDuration: currentSongRef.current?.duration }));
-    };
-    const onLoadStart = () => {
-      if (!isYouTubeSong(currentSongRef.current)) {
-        loadingRequestIdRef.current = playRequestIdRef.current;
-        window.dispatchEvent(new CustomEvent('tamiltunes:track-loading'));
-        logEvent('track_loading', { trigger: 'loadstart', url: audio.currentSrc || audio.src });
-      }
-    };
+      const syncDuration = () => {
+        if (!isActiveDeck() || isYouTubeSong(currentSongRef.current)) return;
+        setDuration(resolveDuration({ audioDuration: audio.duration, catalogDuration: currentSongRef.current?.duration }));
+      };
+      const onLoadStart = () => {
+        if (!isActiveDeck()) return;
+        if (!isYouTubeSong(currentSongRef.current)) {
+          loadingRequestIdRef.current = playRequestIdRef.current;
+          window.dispatchEvent(new CustomEvent('tamiltunes:track-loading'));
+          logEvent('track_loading', { trigger: 'loadstart', url: audio.currentSrc || audio.src });
+        }
+      };
 
-    const onLoadedMetadata = () => {
-      if (!isYouTubeSong(currentSongRef.current)) {
-        syncDuration();
-        setIsBuffering(false);
-        window.dispatchEvent(new CustomEvent('tamiltunes:track-loading'));
-      }
-    };
+      const onLoadedMetadata = () => {
+        if (!isActiveDeck()) return;
+        if (!isYouTubeSong(currentSongRef.current)) {
+          syncDuration();
+          setIsBuffering(false);
+          window.dispatchEvent(new CustomEvent('tamiltunes:track-loading'));
+        }
+      };
 
     // Buffering near the end for 5 seconds: the rest of the song is not coming, so the song is finished
     const watchStall = () => {
@@ -621,14 +722,17 @@ export const AudioProvider = ({ children }) => {
     };
 
     const onWaiting = () => {
+      if (!isActiveDeck()) return;
       if (!isYouTubeSong(currentSongRef.current)) { setIsBuffering(true); watchStall(); }
     };
 
     const onCanPlay = () => {
+      if (!isActiveDeck()) return;
       if (!isYouTubeSong(currentSongRef.current)) { setIsBuffering(false); clearTimeout(endTimersRef.current.stall); }
     };
 
     const onPlaying = () => {
+      if (!isActiveDeck()) return;
       if (isYouTubeSong(currentSongRef.current)) {
         audio.pause(); // never let the audio element play while the YouTube engine is active
         return;
@@ -652,6 +756,7 @@ export const AudioProvider = ({ children }) => {
     };
 
     const onPause = () => {
+      if (!isActiveDeck()) return;
       if (isYouTubeSong(currentSongRef.current)) return;
       const duration = resolveDuration({ audioDuration: audio.duration, catalogDuration: currentSongRef.current?.duration });
       const kind = pauseKind({ ended: audio.ended, userPaused: userPausedRef.current, seeking: audio.seeking, currentTime: audio.currentTime, duration });
@@ -681,6 +786,7 @@ export const AudioProvider = ({ children }) => {
     };
 
     const onError = async () => {
+      if (!isActiveDeck()) return;
       if (isYouTubeSong(currentSongRef.current)) return;
       console.warn('Playback error encountered on source:', audio.src);
       const song = currentSongRef.current;
@@ -790,6 +896,7 @@ export const AudioProvider = ({ children }) => {
     };
 
     const onEnded = () => {
+      if (!isActiveDeck()) return;
       if (!isYouTubeSong(currentSongRef.current)) {
         finishSongRef.current('ended');
       }
@@ -807,20 +914,29 @@ export const AudioProvider = ({ children }) => {
     audio.addEventListener('error', onError);
     audio.addEventListener('ended', onEnded);
 
-    return () => {
-      audio.removeEventListener('loadstart', onLoadStart);
-      audio.removeEventListener('timeupdate', onTimeUpdate);
-      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
-      audio.removeEventListener('durationchange', syncDuration);
-      audio.removeEventListener('stalled', onWaiting);
-      audio.removeEventListener('waiting', onWaiting);
-      audio.removeEventListener('canplay', onCanPlay);
-      audio.removeEventListener('playing', onPlaying);
-      audio.removeEventListener('pause', onPause);
-      audio.removeEventListener('error', onError);
-      audio.removeEventListener('ended', onEnded);
+      cleanups.push(() => {
+        audio.removeEventListener('loadstart', onLoadStart);
+        audio.removeEventListener('timeupdate', onTimeUpdate);
+        audio.removeEventListener('loadedmetadata', onLoadedMetadata);
+        audio.removeEventListener('durationchange', syncDuration);
+        audio.removeEventListener('stalled', onWaiting);
+        audio.removeEventListener('waiting', onWaiting);
+        audio.removeEventListener('canplay', onCanPlay);
+        audio.removeEventListener('playing', onPlaying);
+        audio.removeEventListener('pause', onPause);
+        audio.removeEventListener('error', onError);
+        audio.removeEventListener('ended', onEnded);
+      });
     };
-  }, [isYouTubeSong, checkRecordHistory]);
+
+    attachDeckRef.current = attachDeck;
+    attachDeck(activeDeck);
+
+    return () => {
+      cancelCrossfade();
+      cleanups.forEach((fn) => fn());
+    };
+  }, [isYouTubeSong, checkRecordHistory, cancelCrossfade, updateQs, logEvent]);
 
   // Handle track end
 
@@ -828,6 +944,7 @@ export const AudioProvider = ({ children }) => {
   // Start a song on the right engine (audio element or YouTube). The queue is handled by the engine, not here.
   const startPlayback = async (song) => {
     if (!song) return;
+    cancelCrossfade();
 
     isTransitioningRef.current = true;
     // Increment request ID to invalidate in-flight play attempts
@@ -1549,7 +1666,6 @@ export const AudioProvider = ({ children }) => {
   }, [qs.refill.retryAt, qs.mode, qs.autoplay, qs.current]);
 
   // ---- preload the next track so the switch has no gap (keyed by queue uid so reorder/shuffle/remove never attaches to wrong item) ----
-  const preloadRef = useRef(null);
   const nextUpUid = qs.upcoming[0]?.uid;
   const nextUpId = qs.upcoming[0]?.song?.id;
   useEffect(() => {
@@ -1719,6 +1835,8 @@ export const AudioProvider = ({ children }) => {
       value={{
         showToast,
         audioInstance: audioRef.current,
+        crossfadeSec,
+        setCrossfadeSec,
         currentSong,
         isPlaying,
         currentTime,

@@ -11,6 +11,7 @@ import BlockedSongs from './BlockedSongs';
 import { sameText } from '../../lib/lastSeen';
 import { formatPlaybackLog, getPlaybackLog } from '../../lib/playbackLog';
 import { LANGUAGE_CHOICES, getPreferredLanguages, setPreferredLanguages } from '../../lib/taste';
+import { CROSSFADE_OPTIONS } from '../../lib/crossfade';
 import { loadTaste, saveTaste } from '../../lib/tasteApi';
 
 const Toggle = ({ label, hint, checked, onChange, disabled }) => {
@@ -35,7 +36,7 @@ const Toggle = ({ label, hint, checked, onChange, disabled }) => {
  */
 const SettingsSheet = ({ profile, open, onClose, onChange }) => {
   const { logout, user } = useAuth();
-  const { autoplay, setAutoplay } = useAudio();
+  const { autoplay, setAutoplay, crossfadeSec, setCrossfadeSec } = useAudio();
   const navigate = useNavigate();
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -160,6 +161,28 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
         <Toggle label="Public profile" hint="Anyone with your link can see your profile. Off shows only your name and photo." checked={profile.isPublicProfile} onChange={(v) => update({ isPublicProfile: v })} />
         <Toggle label="Show listening history" hint="Let visitors see your recently played songs." checked={profile.showHistory} disabled={!profile.isPublicProfile} onChange={(v) => update({ showHistory: v })} />
         <Toggle label="Autoplay similar songs" hint="When your songs run out, keep playing songs like them. Also in the play queue." checked={autoplay} onChange={setAutoplay} />
+        <div className="flex items-center justify-between gap-4 py-3" data-testid="settings-crossfade">
+          <div className="min-w-0">
+            <span className="block text-sm font-semibold text-white">Crossfade</span>
+            <p className="text-xs text-zinc-400">Smoothly blend into the next audio track (bypassed on YouTube & iOS)</p>
+          </div>
+          <div className="flex items-center gap-1.5 flex-shrink-0" role="group" aria-label="Crossfade duration">
+            {CROSSFADE_OPTIONS.map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => setCrossfadeSec(sec)}
+                aria-pressed={crossfadeSec === sec}
+                data-testid={`crossfade-${sec}`}
+                className={`min-h-11 px-3 rounded-full text-xs font-semibold transition-colors ${
+                  crossfadeSec === sec ? 'bg-brand-500 text-black' : 'bg-white/10 text-zinc-300 hover:bg-white/15 hover:text-white'
+                }`}
+              >
+                {sec === 0 ? 'Off' : `${sec}s`}
+              </button>
+            ))}
+          </div>
+        </div>
         {isNativeApp() && (
           <div className="flex items-center justify-between gap-4 py-3">
             <div className="min-w-0">
