@@ -41,6 +41,7 @@ async function setup(page) {
     localStorage.setItem('tamiltunes_require_login', 'false');
     localStorage.setItem('tamiltunes_token', 'audit_token');
     localStorage.setItem('tamiltunes_user', JSON.stringify({ id: 'u1', name: 'Tester', email: 'tester@example.com', role: 'user' }));
+    localStorage.setItem('tt_player_style_v2', 'vinyl');
   });
   await page.route(/\/api\//, (r) => {
     const u = r.request().url();

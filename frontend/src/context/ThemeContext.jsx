@@ -126,7 +126,7 @@ export const ThemeProvider = ({ children }) => {
       .then((res) => {
         if (!active) return;
         const serverStyle = res?.data?.taste?.playerStyle;
-        if (serverStyle === 'vinyl' || serverStyle === 'cassette' || serverStyle === 'classic') {
+        if (serverStyle === 'artwork' || serverStyle === 'vinyl' || serverStyle === 'cassette' || serverStyle === 'classic') {
           setPlayerStyleState(serverStyle);
           setPreferredPlayerStyle(serverStyle);
         }

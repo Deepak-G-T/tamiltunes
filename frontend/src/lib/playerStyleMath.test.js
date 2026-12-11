@@ -34,19 +34,19 @@ describe('playerStyleMath & preferences', () => {
     expect(mid.leftFill).toBeCloseTo(mid.rightFill, 2);
   });
 
-  it('defaults playerStyle to vinyl on new installs and persists valid choices', () => {
+  it('defaults playerStyle to artwork on new installs and persists valid choices', () => {
     const store = new Map();
     const mockStorage = {
       getItem: (k) => store.get(k) ?? null,
       setItem: (k, v) => store.set(k, v),
     };
     expect(getPreferredPlayerStyle(mockStorage)).toBe(DEFAULT_PLAYER_STYLE);
-    expect(DEFAULT_PLAYER_STYLE).toBe('vinyl');
+    expect(DEFAULT_PLAYER_STYLE).toBe('artwork');
 
     setPreferredPlayerStyle('cassette', mockStorage);
     expect(getPreferredPlayerStyle(mockStorage)).toBe('cassette');
 
     setPreferredPlayerStyle('invalid', mockStorage);
-    expect(getPreferredPlayerStyle(mockStorage)).toBe('vinyl');
+    expect(getPreferredPlayerStyle(mockStorage)).toBe('artwork');
   });
 });

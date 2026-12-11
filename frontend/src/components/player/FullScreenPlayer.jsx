@@ -32,6 +32,7 @@ import { PLAYER_STYLE_CHOICES } from '../../lib/taste';
 import { loadTaste, saveTaste } from '../../lib/tasteApi';
 import VinylStage from './VinylStage';
 import CassetteDeck from './CassetteDeck';
+import ArtworkStage from './ArtworkStage';
 import BottomSheet from '../common/BottomSheet';
 import { SLEEP_OPTIONS, sleepLabel } from '../../lib/sleepTimer';
 import ProgressBar from './ProgressBar';
@@ -363,6 +364,17 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
               </div>
             </div>
           </>
+        )}
+        {activeEngine !== 'youtube' && activeStyle === 'artwork' && (
+          <ArtworkStage
+            song={currentSong}
+            fallbackImage={MUSIC_COVER_FALLBACK}
+            isPlaying={isPlaying}
+            isBuffering={isBuffering}
+            animateVisuals={animateVisuals}
+            reduceEffects={reduceEffects}
+            artSwipe={artSwipe}
+          />
         )}
         {activeEngine !== 'youtube' && activeStyle === 'vinyl' && (
           <VinylStage

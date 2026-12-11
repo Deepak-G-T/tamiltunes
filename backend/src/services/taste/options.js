@@ -31,11 +31,12 @@ export const LANGUAGE_OPTIONS = [
 
 export const DEFAULT_LANGUAGES = ['tamil'];
 export const PLAYER_STYLE_OPTIONS = [
+  { id: 'artwork', label: 'Big Artwork' },
   { id: 'vinyl', label: 'Vinyl Stage' },
   { id: 'cassette', label: 'Cassette Deck' },
   { id: 'classic', label: 'Classic' },
 ];
-export const DEFAULT_PLAYER_STYLE = 'vinyl';
+export const DEFAULT_PLAYER_STYLE = 'artwork';
 export const TASTE_LIMITS = { artists: 12, composers: 8, eras: 5, languages: 6 };
 export const eraIds = () => ERA_OPTIONS.map((e) => e.id);
 export const languageIds = () => LANGUAGE_OPTIONS.map((l) => l.id);

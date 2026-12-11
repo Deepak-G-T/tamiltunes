@@ -76,18 +76,21 @@ export function shouldOpenPicker({ shouldOnboard, pathname, askedThisSession }) 
 
 export const stepProgress = (index, total) => `${index + 1} of ${total}`;
 
-export const PLAYER_STYLE_STORAGE_KEY = 'tt_player_style_v1';
-export const DEFAULT_PLAYER_STYLE = 'vinyl';
+export const PLAYER_STYLE_STORAGE_KEY = 'tt_player_style_v2';
+export const DEFAULT_PLAYER_STYLE = 'artwork';
 export const PLAYER_STYLE_CHOICES = [
+  { id: 'artwork', label: 'Big Artwork', hint: 'Clean full-size album cover' },
   { id: 'vinyl', label: 'Vinyl Stage', hint: 'Spinning record, grooves, and tonearm' },
   { id: 'cassette', label: 'Cassette Deck', hint: 'Retro tape reels that wind as you play' },
   { id: 'classic', label: 'Classic', hint: 'Original cover card layout' },
 ];
 
+const VALID_PLAYER_STYLES = new Set(['artwork', 'vinyl', 'cassette', 'classic']);
+
 export function getPreferredPlayerStyle(storage = typeof window !== 'undefined' ? window.localStorage : null) {
   try {
     const raw = storage?.getItem?.(PLAYER_STYLE_STORAGE_KEY);
-    if (raw === 'vinyl' || raw === 'cassette' || raw === 'classic') return raw;
+    if (VALID_PLAYER_STYLES.has(raw)) return raw;
   } catch {
     // Ignore storage errors
   }
@@ -95,7 +98,7 @@ export function getPreferredPlayerStyle(storage = typeof window !== 'undefined' 
 }
 
 export function setPreferredPlayerStyle(style, storage = typeof window !== 'undefined' ? window.localStorage : null) {
-  const next = style === 'vinyl' || style === 'cassette' || style === 'classic' ? style : DEFAULT_PLAYER_STYLE;
+  const next = VALID_PLAYER_STYLES.has(style) ? style : DEFAULT_PLAYER_STYLE;
   try {
     storage?.setItem?.(PLAYER_STYLE_STORAGE_KEY, next);
   } catch {

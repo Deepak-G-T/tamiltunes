@@ -3,7 +3,7 @@ import { usingPostgres, getPrismaClient } from '../../prisma/client.js';
 import { memoryEvents } from '../related/signalsStore.js';
 
 const normLangs = (langs) => (Array.isArray(langs) && langs.length ? [...new Set(langs)] : ['tamil']);
-const VALID_STYLES = new Set(['vinyl', 'cassette', 'classic']);
+const VALID_STYLES = new Set(['artwork', 'vinyl', 'cassette', 'classic']);
 const normStyle = (s) => (VALID_STYLES.has(s) ? s : 'classic');
 const present = (row) => row && ({ artists: [...row.artists], composers: [...row.composers], eras: [...row.eras], languages: normLangs(row.languages), playerStyle: normStyle(row.playerStyle), skipped: Boolean(row.skipped), updatedAt: row.updatedAt });
 

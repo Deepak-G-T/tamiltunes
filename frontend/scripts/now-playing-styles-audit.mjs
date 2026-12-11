@@ -122,7 +122,7 @@ async function setup(page, { style = 'vinyl', reduceEffects = '0' } = {}) {
     localStorage.setItem('tamiltunes_require_login', 'false');
     localStorage.setItem('tamiltunes_token', 'audit_token');
     localStorage.setItem('tamiltunes_user', JSON.stringify({ id: 'u1', name: 'Tester', email: 'tester@example.com', role: 'user' }));
-    localStorage.setItem('tt_player_style_v1', st);
+    localStorage.setItem('tt_player_style_v2', st);
     localStorage.setItem('tt_reduce_effects_v1', re);
 
     // Keep mock audio cleanly playable without decode errors or auto-skip
@@ -322,7 +322,7 @@ async function auditReducedMotion(browser) {
     localStorage.setItem('tamiltunes_require_login', 'false');
     localStorage.setItem('tamiltunes_token', 'audit_token');
     localStorage.setItem('tamiltunes_user', JSON.stringify({ id: 'u1', name: 'Tester', email: 'tester@example.com', role: 'user' }));
-    localStorage.setItem('tt_player_style_v1', 'vinyl');
+    localStorage.setItem('tt_player_style_v2', 'vinyl');
     // Note: do NOT set tt_reduce_effects_v1 so auto-detection from prefers-reduced-motion runs!
   });
   await page.route(/\/api\//, (r) => {

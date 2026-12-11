@@ -1,5 +1,8 @@
 # TamilTunes Release Notes
 
+## 1.0.62
+- Made Big Artwork (clean full-size square album cover, Apple Music / Spotify style) the default Now Playing view, keeping Vinyl Stage, Cassette Deck, and Classic available in Player style
+
 ## 1.0.61
 - Refined the Vinyl Stage micro-grooves, sleeve spacing, title marquee fade, artist spacing, and themed mini-player equalizer
 

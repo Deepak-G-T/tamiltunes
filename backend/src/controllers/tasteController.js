@@ -13,7 +13,7 @@ export const tasteSchema = z.object({
   composers: pickFrom(COMPOSER_OPTIONS, TASTE_LIMITS.composers).default([]),
   eras: pickFrom(eraIds(), TASTE_LIMITS.eras).default([]),
   languages: pickFrom(languageIds(), TASTE_LIMITS.languages).default(DEFAULT_LANGUAGES),
-  playerStyle: z.enum(['vinyl', 'cassette', 'classic']).optional(),
+  playerStyle: z.enum(['artwork', 'vinyl', 'cassette', 'classic']).optional(),
   skipped: z.boolean().optional(),
 }).strict();
 
