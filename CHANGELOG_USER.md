@@ -1,5 +1,9 @@
 # TamilTunes Release Notes
 
+## 1.0.64
+- Added an intelligent Dynamic Theme Engine with 8 mood atmospheres (Romantic, Party, Chill, Nature, Folk, Rock, Sad, Classical)
+- Added Auto / Artwork / Manual theme mode, intensity slider, and background animation controls in Settings and the player menu
+
 ## 1.0.62
 - Made Big Artwork (clean full-size square album cover, Apple Music / Spotify style) the default Now Playing view, keeping Vinyl Stage, Cassette Deck, and Classic available in Player style
 

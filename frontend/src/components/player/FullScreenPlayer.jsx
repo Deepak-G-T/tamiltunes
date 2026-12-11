@@ -33,6 +33,8 @@ import { loadTaste, saveTaste } from '../../lib/tasteApi';
 import VinylStage from './VinylStage';
 import CassetteDeck from './CassetteDeck';
 import ArtworkStage from './ArtworkStage';
+import MoodAtmosphere from './MoodAtmosphere';
+import { MOOD_THEMES } from '../../lib/themeMoodEngine';
 import BottomSheet from '../common/BottomSheet';
 import { SLEEP_OPTIONS, sleepLabel } from '../../lib/sleepTimer';
 import ProgressBar from './ProgressBar';
@@ -95,9 +97,10 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
 
   const navigate = useNavigate();
   const { showToast, sleepTimer, startSleepTimer, cancelSleepTimer } = useQueue();
-  const { reduceEffects, playerStyle, setPlayerStyle } = useTheme();
+  const { reduceEffects, playerStyle, setPlayerStyle, themeMode, setThemeMode, manualMood, setManualMood, themeIntensity, setThemeIntensity, bgAnimation, setBgAnimation, activeMood } = useTheme();
   const { user } = useAuth();
   const [styleOpen, setStyleOpen] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
   const [pageVisible, setPageVisible] = useState(
     () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
   );
@@ -114,8 +117,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
   const songActions = useSongActions();
   const [showVideoSettings, setShowVideoSettings] = useState(false);
   const [videoLocked, setVideoLocked] = useState(false);
-  useEffect(() => { if (!isOpen) { setView('player'); setVideoLocked(false); setStyleOpen(false); } }, [isOpen]);
-  const onClose = () => { setSleepOpen(false); setLyricsOpen(false); setStyleOpen(false); onCloseProp(); };
+  useEffect(() => { if (!isOpen) { setView('player'); setVideoLocked(false); setStyleOpen(false); setThemeOpen(false); } }, [isOpen]);
+  const onClose = () => { setSleepOpen(false); setLyricsOpen(false); setStyleOpen(false); setThemeOpen(false); onCloseProp(); };
   const activeStyle = activeEngine === 'youtube' ? 'classic' : playerStyle;
   const selectPlayerStyle = async (nextId) => {
     setPlayerStyle(nextId);
@@ -225,6 +228,14 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           }}
         />
       )}
+      {/* Mood-based background atmosphere (lightweight SVG/CSS, disabled when Reduce effects or Background animation is off) */}
+      <MoodAtmosphere
+        mood={activeMood}
+        animate={animateVisuals && bgAnimation}
+        intensity={themeIntensity}
+        visible={bgAnimation && !reduceEffects && activeEngine !== 'youtube'}
+      />
+
       {/* Soft vignette so foreground text & controls stay crisp */}
       <div aria-hidden="true" className="fixed inset-0 bg-gradient-to-t from-black/70 via-black/20 to-black/40 pointer-events-none" />
 
@@ -251,7 +262,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
 
         <div className="flex items-center gap-2 flex-shrink-0">
           <button
-            onClick={() => songActions.open(currentSong, { onAddToPlaylist, onOpenPlayerStyle: () => setStyleOpen(true) })}
+            onClick={() => songActions.open(currentSong, { onAddToPlaylist, onOpenPlayerStyle: () => setStyleOpen(true), onOpenDynamicTheme: () => setThemeOpen(true) })}
             aria-label="More actions for this song"
             aria-haspopup="menu"
             style={{ backgroundColor: 'var(--theme-glass)', borderColor: 'var(--theme-border)', color: 'var(--theme-text)' }}
@@ -806,6 +817,82 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           <p dir="auto" className="whitespace-pre-line text-sm text-zinc-200 leading-relaxed py-2">{currentSong.lyrics}</p>
         </BottomSheet>
       )}
+      <BottomSheet open={themeOpen} onClose={() => setThemeOpen(false)} title="Dynamic theme" subtitle="Adapt colors and mood atmosphere" testId="dynamic-theme-sheet">
+        <div className="py-2 space-y-4">
+          <div className="flex items-center gap-2" role="group" aria-label="Dynamic theme mode">
+            {[
+              { id: 'auto', label: 'Auto (Art + Mood)' },
+              { id: 'artwork', label: 'Artwork Only' },
+              { id: 'manual', label: 'Manual Mood' },
+            ].map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setThemeMode(m.id)}
+                aria-pressed={themeMode === m.id}
+                data-testid={`sheet-theme-mode-${m.id}`}
+                style={themeMode === m.id ? { backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' } : { color: 'var(--theme-text)' }}
+                className={`flex-1 min-h-11 px-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                  themeMode === m.id ? '' : 'bg-white/10 hover:bg-white/15'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Mood themes">
+            {MOOD_THEMES.map((m) => {
+              const selected = themeMode === 'manual' && manualMood === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setManualMood(m.id)}
+                  aria-pressed={selected}
+                  data-testid={`sheet-mood-${m.id}`}
+                  style={
+                    selected
+                      ? { backgroundColor: 'rgb(var(--theme-accent-rgb) / 0.2)', borderColor: 'var(--theme-accent)', color: 'var(--theme-text)' }
+                      : { color: 'var(--theme-text)' }
+                  }
+                  className="min-h-11 px-3 py-2 text-left rounded-xl border border-white/10 hover:bg-white/10 transition-colors"
+                >
+                  <span className="block text-xs font-semibold">{m.label}</span>
+                  <span className="block text-[10px]" style={{ color: 'var(--theme-text-muted)' }}>{m.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <label htmlFor="sheet-theme-intensity" className="text-xs font-semibold" style={{ color: 'var(--theme-text)' }}>
+              Intensity ({Math.round(themeIntensity * 100)}%)
+            </label>
+            <input
+              id="sheet-theme-intensity"
+              type="range"
+              min="0.4"
+              max="1"
+              step="0.05"
+              value={themeIntensity}
+              onChange={(e) => setThemeIntensity(parseFloat(e.target.value))}
+              className="w-40"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-xs font-semibold" style={{ color: 'var(--theme-text)' }}>Background animation</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={bgAnimation}
+              onClick={() => setBgAnimation(!bgAnimation)}
+              style={bgAnimation ? { backgroundColor: 'var(--theme-accent)' } : undefined}
+              className={`relative w-12 h-7 rounded-full transition-colors ${bgAnimation ? '' : 'bg-zinc-600'}`}
+            >
+              <span className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white transition-transform ${bgAnimation ? 'translate-x-5' : ''}`} />
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
       <BottomSheet open={styleOpen} onClose={() => setStyleOpen(false)} title="Player style" subtitle="Choose how Now Playing looks" testId="player-style-sheet">
         <ul role="list" className="py-1 space-y-1">
           {PLAYER_STYLE_CHOICES.map((opt) => (

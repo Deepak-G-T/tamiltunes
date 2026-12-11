@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Play, ListStart, ListPlus, ListMusic, User as UserIcon, Radio, Trash2, Disc3 } from 'lucide-react';
+import { Play, ListStart, ListPlus, ListMusic, User as UserIcon, Radio, Trash2, Disc3, Sparkles } from 'lucide-react';
 import BottomSheet from './BottomSheet';
 import { useAudio } from '../../context/AudioContext';
 
@@ -23,7 +23,7 @@ const SongActionsSheet = ({ target, onClose }) => {
   const navigate = useNavigate();
   const { startRadio, playNext, addToQueue } = useAudio();
   if (!target) return null;
-  const { song, onAddToPlaylist, onRemoveFromPlaylist, onOpenPlayerStyle } = target;
+  const { song, onAddToPlaylist, onRemoveFromPlaylist, onOpenPlayerStyle, onOpenDynamicTheme } = target;
   const go = (fn) => () => { onClose(); fn(); };
 
   return (
@@ -36,6 +36,7 @@ const SongActionsSheet = ({ target, onClose }) => {
         {onAddToPlaylist && <Row icon={ListMusic} onClick={go(() => onAddToPlaylist(song))}>Add to playlist</Row>}
         {onRemoveFromPlaylist && <Row icon={Trash2} className="text-rose-400" onClick={go(() => onRemoveFromPlaylist(song))}>Remove from playlist</Row>}
         {onOpenPlayerStyle && <Row icon={Disc3} onClick={go(onOpenPlayerStyle)}>Player style</Row>}
+        {onOpenDynamicTheme && <Row icon={Sparkles} onClick={go(onOpenDynamicTheme)}>Dynamic theme</Row>}
         <Row icon={UserIcon} onClick={go(() => navigate(`/search?q=${encodeURIComponent(String(song.artist || song.singers || '').split(',')[0].trim())}`))}>Go to artist</Row>
       </div>
     </BottomSheet>

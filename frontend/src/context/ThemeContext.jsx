@@ -8,6 +8,11 @@ import {
   extractSwatchesInBrowser,
   generatePaletteFromSwatches,
 } from '../lib/themePalette';
+import {
+  buildMoodPalette,
+  detectSongMood,
+  scalePaletteIntensity,
+} from '../lib/themeMoodEngine';
 
 import {
   DEFAULT_PLAYER_STYLE,
@@ -17,6 +22,10 @@ import {
 } from '../lib/taste';
 
 const REDUCE_EFFECTS_KEY = 'tt_reduce_effects_v1';
+const THEME_MODE_KEY = 'tt_theme_mode_v1';
+const MANUAL_MOOD_KEY = 'tt_manual_mood_v1';
+const THEME_INTENSITY_KEY = 'tt_theme_intensity_v1';
+const BG_ANIMATION_KEY = 'tt_bg_animation_v1';
 
 const ThemeContext = createContext({
   palette: DEFAULT_DARK_PALETTE,
@@ -24,6 +33,15 @@ const ThemeContext = createContext({
   setReduceEffects: () => {},
   playerStyle: DEFAULT_PLAYER_STYLE,
   setPlayerStyle: () => {},
+  themeMode: 'auto',
+  setThemeMode: () => {},
+  manualMood: 'romantic',
+  setManualMood: () => {},
+  themeIntensity: 0.85,
+  setThemeIntensity: () => {},
+  bgAnimation: true,
+  setBgAnimation: () => {},
+  activeMood: 'chill',
 });
 
 export function detectLowEndDevice() {
@@ -68,15 +86,17 @@ export function applyPaletteToRoot(root, palette) {
 
 const sharedCache = createPaletteCache();
 
-async function resolvePaletteForUrl(imageUrl) {
+async function resolvePaletteForUrl(imageUrl, trackId = '') {
   if (!imageUrl) return null;
-  const cached = sharedCache.get(imageUrl);
+  const trackKey = trackId ? `track:${trackId}:${imageUrl}` : '';
+  const cached = (trackKey && sharedCache.get(trackKey)) || sharedCache.get(imageUrl);
   if (cached) return cached;
 
   const swatches = await extractSwatchesInBrowser(imageUrl);
   if (swatches && swatches.length > 0) {
     const palette = generatePaletteFromSwatches(swatches);
     sharedCache.set(imageUrl, palette);
+    if (trackKey) sharedCache.set(trackKey, palette);
     return palette;
   }
 
@@ -89,6 +109,7 @@ async function resolvePaletteForUrl(imageUrl) {
     const palette = res?.data?.palette;
     if (palette && typeof palette.accent === 'string') {
       sharedCache.set(imageUrl, palette);
+      if (trackKey) sharedCache.set(trackKey, palette);
       return palette;
     }
   } catch {
@@ -97,12 +118,58 @@ async function resolvePaletteForUrl(imageUrl) {
   return null;
 }
 
+function readStored(key, fallback) {
+  try {
+    const v = localStorage.getItem(key);
+    return v === null ? fallback : v;
+  } catch {
+    return fallback;
+  }
+}
+
 export const ThemeProvider = ({ children }) => {
   const { currentSong, queue, currentIndex } = useAudio();
-  const [palette, setPalette] = useState(DEFAULT_DARK_PALETTE);
+  const [rawArtworkPalette, setRawArtworkPalette] = useState(null);
   const [reduceEffects, setReduceEffectsState] = useState(readInitialReduceEffects);
   const [playerStyle, setPlayerStyleState] = useState(() => getPreferredPlayerStyle());
+  const [themeMode, setThemeModeState] = useState(() => {
+    const saved = readStored(THEME_MODE_KEY, 'auto');
+    return saved === 'artwork' || saved === 'manual' ? saved : 'auto';
+  });
+  const [manualMood, setManualMoodState] = useState(() => readStored(MANUAL_MOOD_KEY, 'romantic'));
+  const [themeIntensity, setThemeIntensityState] = useState(() => {
+    const n = Number(readStored(THEME_INTENSITY_KEY, '0.85'));
+    return Number.isFinite(n) ? Math.min(1, Math.max(0.4, n)) : 0.85;
+  });
+  const [bgAnimation, setBgAnimationState] = useState(() => readStored(BG_ANIMATION_KEY, '1') !== '0');
   const trackerRef = useRef(createPaletteRequestTracker());
+
+  const setThemeMode = useCallback((mode) => {
+    const next = mode === 'artwork' || mode === 'manual' ? mode : 'auto';
+    setThemeModeState(next);
+    try { localStorage.setItem(THEME_MODE_KEY, next); } catch { /* ignore */ }
+  }, []);
+
+  const setManualMood = useCallback((moodId) => {
+    setManualMoodState(moodId);
+    setThemeModeState('manual');
+    try {
+      localStorage.setItem(MANUAL_MOOD_KEY, moodId);
+      localStorage.setItem(THEME_MODE_KEY, 'manual');
+    } catch { /* ignore */ }
+  }, []);
+
+  const setThemeIntensity = useCallback((val) => {
+    const clamped = Math.min(1, Math.max(0.4, Number(val) || 0.85));
+    setThemeIntensityState(clamped);
+    try { localStorage.setItem(THEME_INTENSITY_KEY, String(clamped)); } catch { /* ignore */ }
+  }, []);
+
+  const setBgAnimation = useCallback((val) => {
+    const next = Boolean(val);
+    setBgAnimationState(next);
+    try { localStorage.setItem(BG_ANIMATION_KEY, next ? '1' : '0'); } catch { /* ignore */ }
+  }, []);
 
   const setPlayerStyle = useCallback((nextStyle) => {
     const clean = setPreferredPlayerStyle(nextStyle);
@@ -169,6 +236,24 @@ export const ThemeProvider = ({ children }) => {
     };
   }, []);
 
+  const activeMood = useMemo(() => {
+    if (themeMode === 'manual') return manualMood;
+    return detectSongMood(currentSong, rawArtworkPalette);
+  }, [themeMode, manualMood, currentSong, rawArtworkPalette]);
+
+  const palette = useMemo(() => {
+    if (themeMode === 'manual') {
+      return buildMoodPalette(manualMood, themeIntensity);
+    }
+    if (rawArtworkPalette) {
+      return scalePaletteIntensity(rawArtworkPalette, themeIntensity);
+    }
+    if (currentSong && themeMode === 'auto') {
+      return buildMoodPalette(detectSongMood(currentSong), themeIntensity);
+    }
+    return DEFAULT_DARK_PALETTE;
+  }, [themeMode, manualMood, themeIntensity, rawArtworkPalette, currentSong]);
+
   // Apply CSS variables to :root in one place
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -185,45 +270,78 @@ export const ThemeProvider = ({ children }) => {
     }
   }, [reduceEffects]);
 
-  // Extract palette for currentSong with race protection; keep previous palette until ready
+  // Extract palette for currentSong with race protection & track-ID cache; keep previous palette until ready
   const imageUrl = currentSong?.image || '';
+  const trackId = currentSong?.id || '';
   useEffect(() => {
     if (!imageUrl) return;
     const reqId = trackerRef.current.next();
-
-    const cached = sharedCache.get(imageUrl);
+    const trackKey = trackId ? `track:${trackId}:${imageUrl}` : '';
+    const cached = (trackKey && sharedCache.get(trackKey)) || sharedCache.get(imageUrl);
     if (cached) {
-      setPalette(cached);
+      setRawArtworkPalette(cached);
       return;
     }
 
-    resolvePaletteForUrl(imageUrl).then((nextPalette) => {
+    resolvePaletteForUrl(imageUrl, trackId).then((nextPalette) => {
       if (!trackerRef.current.isCurrent(reqId)) return;
       if (nextPalette) {
-        setPalette(nextPalette);
+        setRawArtworkPalette(nextPalette);
       }
     });
-  }, [imageUrl]);
+  }, [imageUrl, trackId]);
 
   // Prefetch next song's palette in the background for instant transitions
-  const nextSongImage = queue?.[currentIndex + 1]?.image || '';
+  const nextSong = queue?.[currentIndex + 1];
+  const nextSongImage = nextSong?.image || '';
+  const nextSongId = nextSong?.id || '';
   useEffect(() => {
     if (!nextSongImage || sharedCache.get(nextSongImage)) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       if (!cancelled) {
-        resolvePaletteForUrl(nextSongImage).catch(() => {});
+        resolvePaletteForUrl(nextSongImage, nextSongId).catch(() => {});
       }
     }, 350);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [nextSongImage]);
+  }, [nextSongImage, nextSongId]);
 
   const value = useMemo(
-    () => ({ palette, reduceEffects, setReduceEffects, playerStyle, setPlayerStyle }),
-    [palette, reduceEffects, setReduceEffects, playerStyle, setPlayerStyle]
+    () => ({
+      palette,
+      reduceEffects,
+      setReduceEffects,
+      playerStyle,
+      setPlayerStyle,
+      themeMode,
+      setThemeMode,
+      manualMood,
+      setManualMood,
+      themeIntensity,
+      setThemeIntensity,
+      bgAnimation,
+      setBgAnimation,
+      activeMood,
+    }),
+    [
+      palette,
+      reduceEffects,
+      setReduceEffects,
+      playerStyle,
+      setPlayerStyle,
+      themeMode,
+      setThemeMode,
+      manualMood,
+      setManualMood,
+      themeIntensity,
+      setThemeIntensity,
+      bgAnimation,
+      setBgAnimation,
+      activeMood,
+    ]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

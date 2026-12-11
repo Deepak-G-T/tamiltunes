@@ -12,6 +12,7 @@ import BlockedSongs from './BlockedSongs';
 import { sameText } from '../../lib/lastSeen';
 import { formatPlaybackLog, getPlaybackLog } from '../../lib/playbackLog';
 import { LANGUAGE_CHOICES, PLAYER_STYLE_CHOICES, getPreferredLanguages, setPreferredLanguages } from '../../lib/taste';
+import { MOOD_THEMES } from '../../lib/themeMoodEngine';
 import { CROSSFADE_OPTIONS } from '../../lib/crossfade';
 import { loadTaste, saveTaste } from '../../lib/tasteApi';
 
@@ -38,7 +39,7 @@ const Toggle = ({ label, hint, checked, onChange, disabled }) => {
 const SettingsSheet = ({ profile, open, onClose, onChange }) => {
   const { logout, user } = useAuth();
   const { autoplay, setAutoplay, crossfadeSec, setCrossfadeSec } = useAudio();
-  const { reduceEffects, setReduceEffects, playerStyle, setPlayerStyle } = useTheme();
+  const { reduceEffects, setReduceEffects, playerStyle, setPlayerStyle, themeMode, setThemeMode, manualMood, setManualMood, themeIntensity, setThemeIntensity, bgAnimation, setBgAnimation } = useTheme();
   const navigate = useNavigate();
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -175,6 +176,70 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
         <Toggle label="Show listening history" hint="Let visitors see your recently played songs." checked={profile.showHistory} disabled={!profile.isPublicProfile} onChange={(v) => update({ showHistory: v })} />
         <Toggle label="Autoplay similar songs" hint="When your songs run out, keep playing songs like them. Also in the play queue." checked={autoplay} onChange={setAutoplay} />
         <Toggle label="Reduce effects" hint="Turn off visualizer motion and ambient blur to save battery." checked={reduceEffects} onChange={setReduceEffects} />
+        <Toggle label="Background animation" hint="Animate subtle mood atmosphere behind Now Playing." checked={bgAnimation} onChange={setBgAnimation} />
+        <div className="py-3 space-y-2.5" data-testid="settings-dynamic-theme">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <span className="block text-sm font-semibold text-white">Dynamic theme</span>
+              <p className="text-xs text-zinc-400">Auto-adapt player colors from song artwork & mood</p>
+            </div>
+            <div className="flex items-center gap-1.5 flex-shrink-0" role="group" aria-label="Dynamic theme mode">
+              {[
+                { id: 'auto', label: 'Auto' },
+                { id: 'artwork', label: 'Artwork' },
+                { id: 'manual', label: 'Manual' },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setThemeMode(m.id)}
+                  aria-pressed={themeMode === m.id}
+                  data-testid={`theme-mode-${m.id}`}
+                  style={themeMode === m.id ? { backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' } : undefined}
+                  className={`min-h-11 px-3 rounded-full text-xs font-semibold transition-colors ${
+                    themeMode === m.id ? '' : 'bg-white/10 text-zinc-300 hover:bg-white/15 hover:text-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {themeMode === 'manual' && (
+            <div className="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Manual mood theme">
+              {MOOD_THEMES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setManualMood(m.id)}
+                  aria-pressed={manualMood === m.id}
+                  data-testid={`manual-mood-${m.id}`}
+                  style={manualMood === m.id ? { backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' } : undefined}
+                  className={`min-h-9 px-3 rounded-full text-xs font-semibold transition-colors ${
+                    manualMood === m.id ? '' : 'bg-white/10 text-zinc-300 hover:bg-white/15 hover:text-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-4 pt-1">
+            <label htmlFor="theme-intensity-range" className="text-xs text-zinc-400">
+              Theme intensity ({Math.round(themeIntensity * 100)}%)
+            </label>
+            <input
+              id="theme-intensity-range"
+              type="range"
+              min="0.4"
+              max="1"
+              step="0.05"
+              value={themeIntensity}
+              onChange={(e) => setThemeIntensity(parseFloat(e.target.value))}
+              className="w-36 accent-white"
+            />
+          </div>
+        </div>
         <div className="flex items-center justify-between gap-4 py-3" data-testid="settings-player-style">
           <div className="min-w-0">
             <span className="block text-sm font-semibold text-white">Player style</span>
