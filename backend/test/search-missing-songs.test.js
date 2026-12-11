@@ -162,7 +162,7 @@ provider._fetchDirect = async (method, params) => {
   return null;
 };
 
-const pResults = await provider.searchSongs('kodana kodi', 25);
+const pResults = await provider.searchSongs('kodana kodi', 25, { lang: 'tamil' });
 assert.equal(fetchedPage2, true, 'Page 2 must be fetched when >30% of page 1 was dropped');
 assert.equal(pResults.length, 2);
 assert.equal(pResults[0].id, 'saavn_p1_tam1');
