@@ -14,8 +14,11 @@ const runTests = async () => {
     console.log('--- TEST_DATABASE_URL detected: Running prisma migrate deploy and testing against real PostgreSQL ---');
     try {
       // absolute path: works from the repo root and from `npm test --prefix backend` alike
-      const schemaPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'prisma', 'schema.prisma');
-      execSync(`npx prisma migrate deploy --schema="${schemaPath}"`, {
+      const backendDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+      const schemaPath = path.join(backendDir, 'prisma', 'schema.prisma');
+      const prismaBin = path.join(backendDir, 'node_modules', '.bin', process.platform === 'win32' ? 'prisma.cmd' : 'prisma');
+      execSync(`"${prismaBin}" migrate deploy --schema="${schemaPath}"`, {
+        cwd: backendDir,
         env: { ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL },
         stdio: 'inherit'
       });
