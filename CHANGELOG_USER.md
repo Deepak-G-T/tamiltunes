@@ -1,5 +1,8 @@
 # TamilTunes Release Notes
 
+## 1.0.61
+- Refined the Vinyl Stage micro-grooves, sleeve spacing, title marquee fade, artist spacing, and themed mini-player equalizer
+
 ## 1.0.60
 - Added Vinyl Stage and Cassette Deck Now Playing styles alongside Classic, switchable from the player menu or Settings
 - Upgraded the Now Playing desktop layout and progress bar with larger readable time labels and an attached visualizer
