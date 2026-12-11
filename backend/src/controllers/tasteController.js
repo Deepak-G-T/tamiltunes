@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { getTasteStore } from '../services/taste/store.js';
-import { ARTIST_OPTIONS, COMPOSER_OPTIONS, ERA_OPTIONS, LANGUAGE_OPTIONS, DEFAULT_LANGUAGES, TASTE_LIMITS, eraIds, languageIds } from '../services/taste/options.js';
+import { ARTIST_OPTIONS, COMPOSER_OPTIONS, ERA_OPTIONS, LANGUAGE_OPTIONS, PLAYER_STYLE_OPTIONS, DEFAULT_LANGUAGES, TASTE_LIMITS, eraIds, languageIds } from '../services/taste/options.js';
 import { clearHomeCache } from '../services/homeFeed/homeFeedService.js';
 
 // Someone with this much listening already has a real taste: do not interrupt them (they can still open the picker from Settings)
@@ -13,6 +13,7 @@ export const tasteSchema = z.object({
   composers: pickFrom(COMPOSER_OPTIONS, TASTE_LIMITS.composers).default([]),
   eras: pickFrom(eraIds(), TASTE_LIMITS.eras).default([]),
   languages: pickFrom(languageIds(), TASTE_LIMITS.languages).default(DEFAULT_LANGUAGES),
+  playerStyle: z.enum(['vinyl', 'cassette', 'classic']).optional(),
   skipped: z.boolean().optional(),
 }).strict();
 
@@ -22,16 +23,16 @@ export async function getTaste(req, res, next) {
     const store = getTasteStore();
     const taste = await store.get(req.user.id);
     const shouldOnboard = !taste && (await store.playCount(req.user.id)) < ONBOARDING_SKIP_PLAYS;
-    res.json({ success: true, taste, shouldOnboard, options: { artists: ARTIST_OPTIONS, composers: COMPOSER_OPTIONS, eras: ERA_OPTIONS, languages: LANGUAGE_OPTIONS, limits: TASTE_LIMITS } });
+    res.json({ success: true, taste, shouldOnboard, options: { artists: ARTIST_OPTIONS, composers: COMPOSER_OPTIONS, eras: ERA_OPTIONS, languages: LANGUAGE_OPTIONS, playerStyles: PLAYER_STYLE_OPTIONS, limits: TASTE_LIMITS } });
   } catch (err) { next(err); }
 }
 
 /** PUT /api/me/taste: save the picks ("Skip for now" saves nothing but remembers not to ask again). */
 export async function putTaste(req, res, next) {
   try {
-    const { artists, composers, eras, languages, skipped } = req.body;
+    const { artists, composers, eras, languages, playerStyle, skipped } = req.body;
     const empty = !artists.length && !composers.length && !eras.length;
-    const taste = await getTasteStore().put(req.user.id, { artists, composers, eras, languages, skipped: skipped ?? empty });
+    const taste = await getTasteStore().put(req.user.id, { artists, composers, eras, languages, playerStyle, skipped: skipped ?? empty });
     clearHomeCache(); // the next Home draw uses the new picks
     res.json({ success: true, taste });
   } catch (err) { next(err); }

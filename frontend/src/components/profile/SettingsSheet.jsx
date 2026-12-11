@@ -11,7 +11,7 @@ import VideoSettings from '../player/VideoSettings';
 import BlockedSongs from './BlockedSongs';
 import { sameText } from '../../lib/lastSeen';
 import { formatPlaybackLog, getPlaybackLog } from '../../lib/playbackLog';
-import { LANGUAGE_CHOICES, getPreferredLanguages, setPreferredLanguages } from '../../lib/taste';
+import { LANGUAGE_CHOICES, PLAYER_STYLE_CHOICES, getPreferredLanguages, setPreferredLanguages } from '../../lib/taste';
 import { CROSSFADE_OPTIONS } from '../../lib/crossfade';
 import { loadTaste, saveTaste } from '../../lib/tasteApi';
 
@@ -38,7 +38,7 @@ const Toggle = ({ label, hint, checked, onChange, disabled }) => {
 const SettingsSheet = ({ profile, open, onClose, onChange }) => {
   const { logout, user } = useAuth();
   const { autoplay, setAutoplay, crossfadeSec, setCrossfadeSec } = useAudio();
-  const { reduceEffects, setReduceEffects } = useTheme();
+  const { reduceEffects, setReduceEffects, playerStyle, setPlayerStyle } = useTheme();
   const navigate = useNavigate();
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -175,6 +175,46 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
         <Toggle label="Show listening history" hint="Let visitors see your recently played songs." checked={profile.showHistory} disabled={!profile.isPublicProfile} onChange={(v) => update({ showHistory: v })} />
         <Toggle label="Autoplay similar songs" hint="When your songs run out, keep playing songs like them. Also in the play queue." checked={autoplay} onChange={setAutoplay} />
         <Toggle label="Reduce effects" hint="Turn off visualizer motion and ambient blur to save battery." checked={reduceEffects} onChange={setReduceEffects} />
+        <div className="flex items-center justify-between gap-4 py-3" data-testid="settings-player-style">
+          <div className="min-w-0">
+            <span className="block text-sm font-semibold text-white">Player style</span>
+            <p className="text-xs text-zinc-400">Choose how Now Playing looks in audio mode</p>
+          </div>
+          <div className="flex items-center gap-1.5 flex-shrink-0 flex-wrap justify-end" role="group" aria-label="Player style">
+            {PLAYER_STYLE_CHOICES.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={async () => {
+                  setPlayerStyle(opt.id);
+                  if (!user) return;
+                  try {
+                    const base = tasteSnapshot || { artists: [], composers: [], eras: [], languages, skipped: false };
+                    const saved = await saveTaste({
+                      artists: base.artists || [],
+                      composers: base.composers || [],
+                      eras: base.eras || [],
+                      languages: base.languages || languages,
+                      playerStyle: opt.id,
+                      skipped: base.skipped,
+                    });
+                    setTasteSnapshot(saved);
+                  } catch {
+                    // Local preference already updated
+                  }
+                }}
+                aria-pressed={playerStyle === opt.id}
+                data-testid={`player-style-${opt.id}`}
+                style={playerStyle === opt.id ? { backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' } : undefined}
+                className={`min-h-11 px-3 rounded-full text-xs font-semibold transition-colors ${
+                  playerStyle === opt.id ? '' : 'bg-white/10 text-zinc-300 hover:bg-white/15 hover:text-white'
+                }`}
+              >
+                {opt.label.replace(' Stage', '').replace(' Deck', '')}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="flex items-center justify-between gap-4 py-3" data-testid="settings-crossfade">
           <div className="min-w-0">
             <span className="block text-sm font-semibold text-white">Crossfade</span>

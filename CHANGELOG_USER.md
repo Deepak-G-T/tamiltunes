@@ -1,5 +1,9 @@
 # TamilTunes Release Notes
 
+## 1.0.60
+- Added Vinyl Stage and Cassette Deck Now Playing styles alongside Classic, switchable from the player menu or Settings
+- Upgraded the Now Playing desktop layout and progress bar with larger readable time labels and an attached visualizer
+
 ## 1.0.59
 - Added a dynamic song theme that adapts player colors, backgrounds, and controls from each track's artwork
 - Added a Reduce effects setting to pause visualizer and ambient background effects when saving battery

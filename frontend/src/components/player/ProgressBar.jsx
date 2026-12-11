@@ -41,17 +41,21 @@ const ProgressBar = ({ currentTime, duration, onSeek, isBuffering }) => {
   const stopDrag = () => setDragging(false);
 
   return (
-    <div className="w-full flex items-center gap-2.5 text-xs select-none" style={{ color: 'var(--theme-text-muted)' }}>
-      <span className="w-10 flex-shrink-0 text-right text-[11px] tabular-nums font-medium">
+    <div className="w-full flex items-center gap-3 text-sm select-none" style={{ color: 'var(--theme-text-muted)' }}>
+      <span data-testid="progress-current" className="w-12 flex-shrink-0 text-right text-sm tabular-nums font-medium">
         {formatTime(shown)}
       </span>
 
-      {/* 44px-tall touch target around a thin track; the track grows and a thumb appears while touched */}
+      {/* 44px-tall touch target around a thicker high-contrast track; the track grows and a glowing thumb appears while touched */}
       <div className="relative flex-1 flex items-center group h-11">
         <div
-          className={`relative w-full bg-white/15 rounded-full overflow-hidden transition-all duration-150 ${
-            dragging ? 'h-2' : 'h-1 group-hover:h-1.5'
+          className={`relative w-full rounded-full overflow-hidden transition-all duration-150 ${
+            dragging ? 'h-2.5' : 'h-1.5 group-hover:h-2'
           }`}
+          style={{
+            backgroundColor: 'rgba(255, 255, 255, 0.2)',
+            boxShadow: 'inset 0 0 0 1px var(--theme-border)',
+          }}
         >
           <div aria-hidden="true" data-testid="buffered" className="absolute left-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-white/25 pointer-events-none" style={{ width: `${bufferedPercent}%` }} />
           <div
@@ -74,8 +78,8 @@ const ProgressBar = ({ currentTime, duration, onSeek, isBuffering }) => {
           }`}
           style={{
             left: `${progressPercent}%`,
-            backgroundColor: 'var(--theme-text)',
-            boxShadow: '0 0 10px rgb(var(--theme-accent-rgb) / 0.65)',
+            backgroundColor: 'var(--theme-accent)',
+            boxShadow: '0 0 12px rgb(var(--theme-accent-rgb) / 0.85), 0 0 0 2px var(--theme-text)',
           }}
         />
 
@@ -114,7 +118,7 @@ const ProgressBar = ({ currentTime, duration, onSeek, isBuffering }) => {
         />
       </div>
 
-      <span className="w-10 flex-shrink-0 text-left text-[11px] tabular-nums font-medium">
+      <span data-testid="progress-duration" className="w-12 flex-shrink-0 text-left text-sm tabular-nums font-medium">
         {formatTime(duration)}
       </span>
     </div>

@@ -356,7 +356,7 @@ input[type="range"]:active::-moz-range-thumb {
 }
 .wave-bar {
   transform-origin: bottom;
-  animation: wave-bounce 0.9s ease-in-out infinite;
+  animation: wave-bounce 0.9s steps(24, end) infinite;
 }
 
 @keyframes cover-ripple {

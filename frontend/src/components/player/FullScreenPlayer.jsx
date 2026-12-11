@@ -27,6 +27,11 @@ import {
 } from 'lucide-react';
 import { useAudio, useQueue } from '../../context/AudioContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useAuth } from '../../context/AuthContext';
+import { PLAYER_STYLE_CHOICES } from '../../lib/taste';
+import { loadTaste, saveTaste } from '../../lib/tasteApi';
+import VinylStage from './VinylStage';
+import CassetteDeck from './CassetteDeck';
 import BottomSheet from '../common/BottomSheet';
 import { SLEEP_OPTIONS, sleepLabel } from '../../lib/sleepTimer';
 import ProgressBar from './ProgressBar';
@@ -89,7 +94,9 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
 
   const navigate = useNavigate();
   const { showToast, sleepTimer, startSleepTimer, cancelSleepTimer } = useQueue();
-  const { reduceEffects } = useTheme();
+  const { reduceEffects, playerStyle, setPlayerStyle } = useTheme();
+  const { user } = useAuth();
+  const [styleOpen, setStyleOpen] = useState(false);
   const [pageVisible, setPageVisible] = useState(
     () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
   );
@@ -106,8 +113,28 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
   const songActions = useSongActions();
   const [showVideoSettings, setShowVideoSettings] = useState(false);
   const [videoLocked, setVideoLocked] = useState(false);
-  useEffect(() => { if (!isOpen) { setView('player'); setVideoLocked(false); } }, [isOpen]);
-  const onClose = () => { setSleepOpen(false); setLyricsOpen(false); onCloseProp(); };
+  useEffect(() => { if (!isOpen) { setView('player'); setVideoLocked(false); setStyleOpen(false); } }, [isOpen]);
+  const onClose = () => { setSleepOpen(false); setLyricsOpen(false); setStyleOpen(false); onCloseProp(); };
+  const activeStyle = activeEngine === 'youtube' ? 'classic' : playerStyle;
+  const selectPlayerStyle = async (nextId) => {
+    setPlayerStyle(nextId);
+    setStyleOpen(false);
+    if (!user) return;
+    try {
+      const d = await loadTaste();
+      const base = d?.taste || { artists: [], composers: [], eras: [], languages: ['tamil'], skipped: false };
+      await saveTaste({
+        artists: base.artists || [],
+        composers: base.composers || [],
+        eras: base.eras || [],
+        languages: base.languages || ['tamil'],
+        playerStyle: nextId,
+        skipped: base.skipped,
+      });
+    } catch {
+      // Local style already saved
+    }
+  };
   // Songs carry no artist or album ids, so a name opens the search for it (artist and album cards are the first results)
   const openSearch = (name) => { haptic(10); onClose(); navigate(`/search?q=${encodeURIComponent(name)}`); };
   const artistNames = String(currentSong?.artist || currentSong?.singers || '').split(/\s*(?:,|&| and )\s*/).map((n) => n.trim()).filter(Boolean);
@@ -202,7 +229,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
 
       {/* Top bar: collapse, "Playing from" (centred, one line), more, queue. Every button is a 44px target. */}
       <div
-        className="relative z-10 flex items-center gap-2 pb-1"
+        className="relative z-20 flex-shrink-0 flex items-center gap-2 pb-1"
         onTouchStart={topSwipe.onTouchStart}
         onTouchEnd={topSwipe.onTouchEnd}
         onTouchCancel={topSwipe.onTouchCancel}
@@ -223,7 +250,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
 
         <div className="flex items-center gap-2 flex-shrink-0">
           <button
-            onClick={() => songActions.open(currentSong, { onAddToPlaylist })}
+            onClick={() => songActions.open(currentSong, { onAddToPlaylist, onOpenPlayerStyle: () => setStyleOpen(true) })}
             aria-label="More actions for this song"
             aria-haspopup="menu"
             style={{ backgroundColor: 'var(--theme-glass)', borderColor: 'var(--theme-border)', color: 'var(--theme-text)' }}
@@ -259,8 +286,16 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         </div>
       )}
 
-      {/* Center Artwork & Metadata (stacked on mobile, 2-column widescreen on md+) */}
-      <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-center md:grid md:grid-cols-2 md:gap-10 lg:gap-14 md:items-center md:max-w-5xl md:mx-auto w-full py-2">
+      {/* Center Artwork / Vinyl Stage / Cassette Deck & Metadata */}
+      <div
+        data-testid="fs-stage-layout"
+        data-player-style={activeStyle}
+        className={`relative z-10 flex-1 min-h-0 flex flex-col my-auto justify-center w-full py-2 ${
+          activeStyle === 'classic'
+            ? 'md:grid md:grid-cols-2 md:gap-10 lg:gap-14 md:items-center md:max-w-5xl md:mx-auto'
+            : 'md:grid md:grid-cols-[1.15fr_1fr] md:gap-12 lg:gap-16 md:items-center md:max-w-[100rem] md:mx-auto md:px-6 lg:px-12'
+        }`}
+      >
         <div className="flex flex-col items-center justify-center max-w-sm sm:max-w-md md:max-w-none mx-auto w-full">
         {/* Video surface (YouTube engine active) or album cover */}
         {activeEngine === 'youtube' && (
@@ -329,7 +364,33 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             </div>
           </>
         )}
-        {activeEngine !== 'youtube' && (
+        {activeEngine !== 'youtube' && activeStyle === 'vinyl' && (
+          <VinylStage
+            song={currentSong}
+            fallbackImage={MUSIC_COVER_FALLBACK}
+            isPlaying={isPlaying}
+            isBuffering={isBuffering}
+            animateVisuals={animateVisuals}
+            reduceEffects={reduceEffects}
+            currentTime={currentTime}
+            duration={duration}
+            artSwipe={artSwipe}
+          />
+        )}
+        {activeEngine !== 'youtube' && activeStyle === 'cassette' && (
+          <CassetteDeck
+            song={currentSong}
+            fallbackImage={MUSIC_COVER_FALLBACK}
+            isPlaying={isPlaying}
+            isBuffering={isBuffering}
+            animateVisuals={animateVisuals}
+            reduceEffects={reduceEffects}
+            currentTime={currentTime}
+            duration={duration}
+            artSwipe={artSwipe}
+          />
+        )}
+        {activeEngine !== 'youtube' && activeStyle === 'classic' && (
         <div
           key={currentSong.id}
           className="relative flex-shrink-0 w-[min(62vw,20rem,28svh)] h-[min(62vw,20rem,28svh)] md:w-[min(36vw,22rem,52svh)] md:h-[min(36vw,22rem,52svh)] lg:w-[min(38vw,25rem,58svh)] lg:h-[min(38vw,25rem,58svh)] mb-3 md:mb-5 art-in"
@@ -398,14 +459,37 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         <ScreenLockNotice song={currentSong} engine={activeEngine} className="mb-4 px-1" />
         </div>
 
-        <div className="flex flex-col justify-center max-w-sm sm:max-w-md md:max-w-lg mx-auto w-full md:bg-black/25 md:backdrop-blur-md md:rounded-3xl md:p-7 md:border md:border-white/10">
+        <div
+          className={`flex flex-col justify-center mx-auto w-full ${
+            activeStyle === 'classic'
+              ? 'max-w-sm sm:max-w-md md:max-w-lg md:bg-black/25 md:backdrop-blur-md md:rounded-3xl md:p-7 md:border md:border-white/10'
+              : 'max-w-md md:max-w-none md:px-2'
+          }`}
+        >
         {/* Title, artists (tap = search for them), album chip, favourite */}
         <div className="w-full flex items-start justify-between mb-2 px-1">
           <div className="min-w-0 flex-1 mr-2">
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-tight">
-              <MarqueeText text={currentSong.title} align="left" className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight" />
+            <h2
+              style={{ color: 'var(--theme-text)' }}
+              className={`font-extrabold tracking-tight leading-tight ${
+                activeStyle === 'classic' ? 'text-2xl sm:text-3xl' : 'text-2xl sm:text-3xl md:text-4xl lg:text-[2.65rem]'
+              }`}
+            >
+              <MarqueeText
+                text={currentSong.title}
+                align="left"
+                className={`font-extrabold tracking-tight leading-tight ${
+                  activeStyle === 'classic' ? 'text-2xl sm:text-3xl' : 'text-2xl sm:text-3xl md:text-4xl lg:text-[2.65rem]'
+                }`}
+              />
             </h2>
-            <p data-testid="fs-artists" className="text-sm font-medium text-zinc-300 mt-1 flex flex-wrap items-center gap-x-1">
+            <p
+              data-testid="fs-artists"
+              style={{ color: 'var(--theme-text-muted)' }}
+              className={`font-medium mt-1 flex flex-wrap items-center gap-x-1 ${
+                activeStyle === 'classic' ? 'text-sm' : 'text-sm md:text-base'
+              }`}
+            >
               {artistNames.map((name, i) => (
                 <React.Fragment key={`${name}-${i}`}>
                   <button type="button" onClick={() => openSearch(name)} aria-label={`Search for ${name}`}
@@ -450,19 +534,28 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         {/* Playback error (the stream/licence provider text that used to be here was removed) */}
         {playbackError && (
           <div className="w-full mb-3 px-1" role="status">
-            <p className="text-xs text-amber-300 bg-amber-500/10 rounded-lg px-3 py-2">{playbackError}</p>
+            <p
+              style={{
+                backgroundColor: 'var(--theme-glass)',
+                borderColor: 'var(--theme-border)',
+                color: 'var(--theme-accent)',
+              }}
+              className="text-xs border rounded-lg px-3 py-2"
+            >
+              {playbackError}
+            </p>
           </div>
         )}
       {/* Bottom Controls */}
       <div data-testid="fs-bottom" className="relative z-10 w-full pb-[max(0.5rem,var(--safe-bottom))]">
-        {/* Decorative play/pause visualizer bars (CSS-driven; not an audio spectrum analyzer).
-            Frozen when paused, stopped when page is hidden or Reduce effects is active. */}
+        {/* Decorative play/pause visualizer bars attached directly above the progress bar
+            (CSS-driven at <=30fps, not an audio spectrum analyzer; frozen when paused, stopped when hidden or Reduce effects is on). */}
         {!reduceEffects ? (
-          <div aria-hidden="true" data-testid="fs-visualizer" className="flex items-end justify-center gap-1.5 h-6 mb-2.5">
+          <div aria-hidden="true" data-testid="fs-visualizer" className="flex items-end justify-between gap-1 h-4 px-14 -mb-1.5">
             {[0, 0.14, 0.28, 0.08, 0.22, 0.36, 0.12, 0.26, 0.04, 0.18, 0.32, 0.1, 0.24, 0.38, 0.16, 0.3, 0.06, 0.2].map((delay, idx) => (
               <span
                 key={idx}
-                className={`w-1.5 h-full rounded-full transition-transform duration-300 ${
+                className={`flex-1 max-w-1.5 h-full rounded-t-full transition-transform duration-300 ${
                   animateVisuals ? 'wave-bar' : 'scale-y-[0.22]'
                 }`}
                 style={{
@@ -475,9 +568,9 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             ))}
           </div>
         ) : (
-          <div aria-hidden="true" data-testid="fs-visualizer" className="flex items-center justify-center h-2 mb-2.5">
+          <div aria-hidden="true" data-testid="fs-visualizer" className="flex items-center justify-center h-1.5 -mb-0.5">
             <span
-              className="w-20 h-1 rounded-full"
+              className="w-24 h-1 rounded-full"
               style={{ background: isPlaying ? 'var(--theme-accent)' : 'var(--theme-border)' }}
             />
           </div>
@@ -701,6 +794,31 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           <p dir="auto" className="whitespace-pre-line text-sm text-zinc-200 leading-relaxed py-2">{currentSong.lyrics}</p>
         </BottomSheet>
       )}
+      <BottomSheet open={styleOpen} onClose={() => setStyleOpen(false)} title="Player style" subtitle="Choose how Now Playing looks" testId="player-style-sheet">
+        <ul role="list" className="py-1 space-y-1">
+          {PLAYER_STYLE_CHOICES.map((opt) => (
+            <li key={opt.id}>
+              <button
+                type="button"
+                onClick={() => selectPlayerStyle(opt.id)}
+                aria-pressed={playerStyle === opt.id}
+                data-testid={`sheet-style-${opt.id}`}
+                style={
+                  playerStyle === opt.id
+                    ? { backgroundColor: 'rgb(var(--theme-accent-rgb) / 0.18)', borderColor: 'var(--theme-accent)', color: 'var(--theme-text)' }
+                    : { color: 'var(--theme-text)' }
+                }
+                className={`w-full min-h-11 px-3 py-2 text-left rounded-xl border border-transparent hover:bg-white/10 transition-colors ${
+                  playerStyle === opt.id ? 'font-semibold' : ''
+                }`}
+              >
+                <span className="block text-sm">{opt.label}</span>
+                <span className="block text-xs" style={{ color: 'var(--theme-text-muted)' }}>{opt.hint}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </BottomSheet>
     </>
   );
 

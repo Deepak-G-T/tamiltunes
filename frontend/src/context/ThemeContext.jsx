@@ -9,12 +9,21 @@ import {
   generatePaletteFromSwatches,
 } from '../lib/themePalette';
 
+import {
+  DEFAULT_PLAYER_STYLE,
+  PLAYER_STYLE_STORAGE_KEY,
+  getPreferredPlayerStyle,
+  setPreferredPlayerStyle,
+} from '../lib/taste';
+
 const REDUCE_EFFECTS_KEY = 'tt_reduce_effects_v1';
 
 const ThemeContext = createContext({
   palette: DEFAULT_DARK_PALETTE,
   reduceEffects: false,
   setReduceEffects: () => {},
+  playerStyle: DEFAULT_PLAYER_STYLE,
+  setPlayerStyle: () => {},
 });
 
 export function detectLowEndDevice() {
@@ -92,7 +101,39 @@ export const ThemeProvider = ({ children }) => {
   const { currentSong, queue, currentIndex } = useAudio();
   const [palette, setPalette] = useState(DEFAULT_DARK_PALETTE);
   const [reduceEffects, setReduceEffectsState] = useState(readInitialReduceEffects);
+  const [playerStyle, setPlayerStyleState] = useState(() => getPreferredPlayerStyle());
   const trackerRef = useRef(createPaletteRequestTracker());
+
+  const setPlayerStyle = useCallback((nextStyle) => {
+    const clean = setPreferredPlayerStyle(nextStyle);
+    setPlayerStyleState(clean);
+  }, []);
+
+  // If signed-in user has a saved playerStyle from /me/taste and hasn't overridden locally, apply it
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    try {
+      if (localStorage.getItem(PLAYER_STYLE_STORAGE_KEY) !== null) return undefined;
+    } catch {
+      return undefined;
+    }
+    let active = true;
+    const token = (() => {
+      try { return localStorage.getItem('tamiltunes_token'); } catch { return null; }
+    })();
+    if (!token) return undefined;
+    api.get('/me/taste')
+      .then((res) => {
+        if (!active) return;
+        const serverStyle = res?.data?.taste?.playerStyle;
+        if (serverStyle === 'vinyl' || serverStyle === 'cassette' || serverStyle === 'classic') {
+          setPlayerStyleState(serverStyle);
+          setPreferredPlayerStyle(serverStyle);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   const setReduceEffects = useCallback((nextVal) => {
     const val = Boolean(nextVal);
@@ -181,8 +222,8 @@ export const ThemeProvider = ({ children }) => {
   }, [nextSongImage]);
 
   const value = useMemo(
-    () => ({ palette, reduceEffects, setReduceEffects }),
-    [palette, reduceEffects, setReduceEffects]
+    () => ({ palette, reduceEffects, setReduceEffects, playerStyle, setPlayerStyle }),
+    [palette, reduceEffects, setReduceEffects, playerStyle, setPlayerStyle]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
