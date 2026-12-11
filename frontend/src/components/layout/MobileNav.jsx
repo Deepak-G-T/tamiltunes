@@ -30,7 +30,7 @@ const MobileNav = () => {
           {({ isActive }) => (
             <>
               {isActive && (
-                <span aria-hidden="true" className="nav-pop absolute -top-0.5 h-[3px] w-8 rounded-full bg-brand-400" />
+                <span aria-hidden="true" style={{ backgroundColor: 'var(--theme-accent)' }} className="nav-pop absolute -top-0.5 h-[3px] w-8 rounded-full" />
               )}
               <span className="relative">
                 <Icon className={`w-6 h-6 ${isActive ? 'nav-pop' : ''}`} />

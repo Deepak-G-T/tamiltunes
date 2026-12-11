@@ -199,7 +199,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
       }}
       data-testid="fs-root"
       data-page-hidden={pageVisible ? undefined : 'true'}
-      className="theme-transition fixed inset-0 flex flex-col justify-between px-4 pb-4 pt-[calc(0.5rem+var(--safe-top))] sm:px-8 sm:pb-8 sm:pt-[calc(2rem+var(--safe-top))] select-none overflow-y-auto overflow-x-hidden slide-up"
+      className="theme-transition no-scrollbar fixed inset-0 flex flex-col justify-between px-4 pb-4 pt-[calc(0.5rem+var(--safe-top))] sm:px-8 sm:pb-8 sm:pt-[calc(2rem+var(--safe-top))] select-none overflow-y-auto overflow-x-hidden slide-up"
     >
       {/* Dynamic theme gradient layer (single source of truth via CSS variables) */}
       <div
