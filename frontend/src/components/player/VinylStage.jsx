@@ -101,7 +101,7 @@ const VinylStage = ({
       onTouchStart={artSwipe?.onTouchStart}
       onTouchEnd={artSwipe?.onTouchEnd}
       onTouchCancel={artSwipe?.onTouchCancel}
-      className="relative flex-shrink-0 w-[min(86vw,21rem)] h-[min(56vw,13.5rem,27svh)] md:w-[min(46vw,34rem)] md:h-[min(42vw,28rem,62svh)] flex items-center justify-center mb-3 md:mb-0 select-none"
+      className="relative flex-shrink-0 w-[min(92vw,23rem)] h-[min(60vw,15rem,29svh)] md:w-[min(46vw,34rem)] md:h-[min(42vw,28rem,62svh)] flex items-center justify-center mb-3 md:mb-0 select-none"
     >
       <div data-testid="vinyl-stage" className="relative w-full h-full flex items-center justify-center">
         {/* Ambient themed glow behind the record */}
@@ -120,7 +120,7 @@ const VinylStage = ({
         <div
           data-testid="fs-cover"
           data-playing={isPlaying ? 'true' : 'false'}
-          className="relative z-10 flex-shrink-0 w-[44%] aspect-square rounded-xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.72)] border mr-[-14%] transition-transform duration-500 ease-out"
+          className="relative z-10 flex-shrink-0 w-[44%] aspect-square rounded-xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.72)] border mr-[-10%] transition-transform duration-500 ease-out"
           style={{
             borderColor: 'var(--theme-border)',
             backgroundColor: 'var(--theme-bg-1)',
@@ -155,10 +155,10 @@ const VinylStage = ({
           className="relative z-20 flex-shrink-0 h-[86%] md:h-[78%] aspect-square rounded-full flex items-center justify-center will-change-transform shadow-[0_22px_60px_rgba(0,0,0,0.78)]"
           style={{
             background: [
-              'radial-gradient(circle at center, transparent 0 33%, rgba(255,255,255,0.06) 33.5%, rgba(0,0,0,0.94) 34%, rgba(255,255,255,0.04) 40%, rgba(12,12,14,0.96) 41%, rgba(255,255,255,0.05) 49%, rgba(10,10,12,0.97) 50%, rgba(255,255,255,0.05) 58%, rgba(12,12,14,0.97) 59%, rgba(255,255,255,0.05) 66%, rgba(8,8,10,0.98) 67%)',
-              'conic-gradient(from 40deg, rgba(255,255,255,0.09) 0deg, transparent 45deg, transparent 140deg, rgba(255,255,255,0.07) 185deg, transparent 230deg, transparent 320deg, rgba(255,255,255,0.08) 360deg)',
+              'conic-gradient(from 35deg, rgba(255,255,255,0.11) 0deg, transparent 42deg, transparent 145deg, rgba(255,255,255,0.08) 185deg, transparent 225deg, transparent 320deg, rgba(255,255,255,0.1) 360deg)',
+              'repeating-radial-gradient(circle at center, rgba(255,255,255,0.045) 0px, rgba(255,255,255,0.045) 1px, rgba(9,9,11,0.97) 1px, rgba(9,9,11,0.97) 3.5px)',
             ].join(', '),
-            border: '1px solid var(--theme-border)',
+            border: '2px solid var(--theme-border)',
           }}
         >
           {/* Circular cropped artwork center label */}

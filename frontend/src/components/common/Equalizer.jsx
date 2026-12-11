@@ -10,8 +10,11 @@ const Equalizer = ({ playing = true, className = '' }) => (
     {[0, 1, 2].map((i) => (
       <span
         key={i}
-        className={`flex-1 rounded-sm bg-brand-400 h-full ${playing ? 'eq-bar' : ''}`}
-        style={playing ? undefined : { transform: 'scaleY(0.3)', transformOrigin: 'bottom' }}
+        className={`flex-1 rounded-sm h-full ${playing ? 'eq-bar' : ''}`}
+        style={{
+          backgroundColor: 'var(--theme-accent)',
+          ...(playing ? {} : { transform: 'scaleY(0.3)', transformOrigin: 'bottom' }),
+        }}
       />
     ))}
   </span>

@@ -472,28 +472,28 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             <h2
               style={{ color: 'var(--theme-text)' }}
               className={`font-extrabold tracking-tight leading-tight ${
-                activeStyle === 'classic' ? 'text-2xl sm:text-3xl' : 'text-2xl sm:text-3xl md:text-4xl lg:text-[2.65rem]'
+                activeStyle === 'classic' ? 'text-xl sm:text-2xl md:text-3xl' : 'text-xl sm:text-2xl md:text-4xl lg:text-[2.65rem]'
               }`}
             >
               <MarqueeText
                 text={currentSong.title}
                 align="left"
                 className={`font-extrabold tracking-tight leading-tight ${
-                  activeStyle === 'classic' ? 'text-2xl sm:text-3xl' : 'text-2xl sm:text-3xl md:text-4xl lg:text-[2.65rem]'
+                  activeStyle === 'classic' ? 'text-xl sm:text-2xl md:text-3xl' : 'text-xl sm:text-2xl md:text-4xl lg:text-[2.65rem]'
                 }`}
               />
             </h2>
             <p
               data-testid="fs-artists"
               style={{ color: 'var(--theme-text-muted)' }}
-              className={`font-medium mt-1 flex flex-wrap items-center gap-x-1 ${
+              className={`font-medium mt-1 flex flex-wrap items-center gap-x-1 gap-y-0.5 ${
                 activeStyle === 'classic' ? 'text-sm' : 'text-sm md:text-base'
               }`}
             >
               {artistNames.map((name, i) => (
                 <React.Fragment key={`${name}-${i}`}>
                   <button type="button" onClick={() => openSearch(name)} aria-label={`Search for ${name}`}
-                    className="inline-flex items-center min-h-8 hover:text-white hover:underline underline-offset-2 text-left max-w-full truncate">{name}</button>
+                    className="inline-flex items-center py-0.5 leading-snug hover:text-white hover:underline underline-offset-2 text-left max-w-full truncate">{name}</button>
                   {i < artistNames.length - 1 && <span aria-hidden="true">,</span>}
                 </React.Fragment>
               ))}
