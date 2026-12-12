@@ -49,12 +49,11 @@ export const parseVideoConfig = (env = process.env) => ({
 
 /** Google sign-in client ids (public values, comma separated: the Web client and the Android client) and the admin emails. */
 const parseList = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
-const DEFAULT_BLOCKED_EMAILS = ['jonnys7j7k@gmail.com'];
 export const parseAuthConfig = (env = process.env) => {
   const prod = (env.NODE_ENV || 'development') === 'production';
   const adminEmails = new Set(parseList(env.ADMIN_EMAILS).map((e) => e.toLowerCase()));
   const allowedEmails = new Set(parseList(env.ALLOWED_EMAILS).map((e) => e.toLowerCase()));
-  const blockedEmails = new Set([...DEFAULT_BLOCKED_EMAILS, ...parseList(env.BLOCKED_EMAILS).map((e) => e.toLowerCase())]);
+  const blockedEmails = new Set(parseList(env.BLOCKED_EMAILS).map((e) => e.toLowerCase()));
   return {
     googleClientIds: parseList(env.GOOGLE_CLIENT_IDS),
     adminEmails,

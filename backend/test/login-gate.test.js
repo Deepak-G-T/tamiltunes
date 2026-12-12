@@ -130,10 +130,21 @@ try {
   assert.equal(uninvited.json.code, 'INVITE_ONLY');
   config.allowedEmails = origAllowed;
 
+  const origBlocked = config.blockedEmails;
+  config.blockedEmails = new Set(['blocked-user@example.com']);
   const blockedEmailRes = await call('POST', '/auth/register', {
-    body: { name: 'Blocked User', email: 'jonnys7j7k@gmail.com', password: 'password-12345' }
+    body: { name: 'Blocked User', email: 'blocked-user@example.com', password: 'password-12345' }
   });
   assert.equal(blockedEmailRes.status, 403, 'blocked email is refused even when ALLOWED_EMAILS is unset');
+
+  // Verify optionalAuth (when requireLogin=false) also ignores tokens belonging to blockedEmails
+  await db.user.update({ where: { id: regRes.json.user.id }, data: { isActive: true } });
+  config.requireLogin = false;
+  config.blockedEmails = new Set([throwawayEmail.toLowerCase()]);
+  const optionalBlockedMe = await call('GET', '/me/taste', { token });
+  assert.equal(optionalBlockedMe.status, 401, 'optionalAuth does not authenticate blocked emails');
+  config.blockedEmails = origBlocked;
+  config.requireLogin = true;
 
   const healthRaw = await fetch(`${BASE}/health`);
   assert.equal(healthRaw.headers.get('x-robots-tag'), 'noindex, nofollow', 'X-Robots-Tag prevents search engine indexing');

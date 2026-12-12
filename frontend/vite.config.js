@@ -12,8 +12,29 @@ const appUpdaterReal = fileURLToPath(new URL('./src/lib/appUpdaterPlugin.js', im
 const appUpdaterMock = fileURLToPath(new URL('./scripts/native-mocks/appUpdater.js', import.meta.url))
 const NATIVE_PACKAGES = ['@capacitor/app', '@capacitor/preferences', '@capacitor/network', '@capacitor/share', '@capacitor/haptics', '@capacitor/status-bar', '@capacitor/splash-screen', 'capacitor-music-controls-plugin', '@capgo/capacitor-social-login']
 
+const manualChunks = (id) => {
+  if (!id.includes('node_modules')) return undefined;
+  if (id.includes('react-dom') || id.includes('react-router-dom') || /[/\\]node_modules[/\\]react[/\\]/.test(id)) {
+    return 'vendor-react';
+  }
+  if (id.includes('framer-motion')) return 'vendor-motion';
+  if (id.includes('@dnd-kit')) return 'vendor-dnd';
+  if (id.includes('lucide-react')) return 'vendor-icons';
+  if (id.includes('@sentry')) return 'vendor-sentry';
+  if (id.includes('axios')) return 'vendor-net';
+  return undefined;
+};
+
 export default defineConfig(({ mode }) => ({
-  ...(mode === 'nativetest' ? { build: { outDir: 'dist-nativetest', emptyOutDir: true }, resolve: { alias: { ...Object.fromEntries(NATIVE_PACKAGES.map((p) => [p, nativeMocks])), '@tamiltunes/app-updater': appUpdaterMock } } } : { resolve: { alias: { '@tamiltunes/app-updater': appUpdaterReal } } }),
+  build: {
+    ...(mode === 'nativetest' ? { outDir: 'dist-nativetest', emptyOutDir: true } : {}),
+    rollupOptions: {
+      output: {
+        manualChunks,
+      },
+    },
+  },
+  ...(mode === 'nativetest' ? { resolve: { alias: { ...Object.fromEntries(NATIVE_PACKAGES.map((p) => [p, nativeMocks])), '@tamiltunes/app-updater': appUpdaterMock } } } : { resolve: { alias: { '@tamiltunes/app-updater': appUpdaterReal } } }),
   plugins: [
     react(),
     tailwindcss(),

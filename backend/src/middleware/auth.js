@@ -71,7 +71,7 @@ export const optionalAuth = async (req, res, next) => {
       const token = authHeader.split(' ')[1];
       const decoded = jwt.verify(token, config.jwtSecret);
       const user = await db.user.findUnique({ where: { id: decoded.userId } });
-      if (user && user.isActive !== false && !tokenPredatesPasswordChange(decoded, user)) {
+      if (user && user.isActive !== false && !config.blockedEmails?.has(String(user.email || '').trim().toLowerCase()) && !tokenPredatesPasswordChange(decoded, user)) {
         req.user = {
           id: user.id,
           email: user.email,

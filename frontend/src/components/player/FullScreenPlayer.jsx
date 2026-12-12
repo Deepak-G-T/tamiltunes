@@ -302,7 +302,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
       <div
         data-testid="fs-stage-layout"
         data-player-style={activeStyle}
-        className={`relative z-10 flex-1 min-h-0 flex flex-col my-auto justify-center w-full py-2 ${
+        className={`relative z-10 flex-shrink-0 md:flex-1 min-h-0 flex flex-col justify-start md:my-auto md:justify-center w-full py-1 sm:py-2 ${
           activeStyle === 'classic'
             ? 'md:grid md:grid-cols-2 md:gap-10 lg:gap-14 md:items-center md:max-w-5xl md:mx-auto'
             : 'md:grid md:grid-cols-[1.15fr_1fr] md:gap-12 lg:gap-16 md:items-center md:max-w-[100rem] md:mx-auto md:px-6 lg:px-12'
@@ -320,7 +320,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
                 }`}
               />
             </div>
-            <div className="w-full flex items-center justify-between gap-1 mb-3 flex-wrap" data-testid="vlc-video-controls">
+            <div className="w-full flex items-center justify-between gap-1 mb-1.5 sm:mb-3 flex-wrap" data-testid="vlc-video-controls">
               <div className="flex items-center gap-1">
                 {!videoLocked && (
                   <>
@@ -468,7 +468,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         )}
 
         {(canToggleVideo || videoBlocked) && (
-          <div className="flex items-center gap-2 mb-4">
+          <div className="flex items-center gap-2 mb-2 sm:mb-4">
             <VideoModeToggle />
             <button type="button" onClick={() => setShowVideoSettings((v) => !v)} aria-expanded={showVideoSettings} aria-label="Video settings" data-testid="video-settings-button"
               className="press min-h-11 inline-flex items-center justify-center gap-1.5 px-3 rounded-full text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/10">
@@ -477,9 +477,9 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           </div>
         )}
         {showVideoSettings && (canToggleVideo || videoBlocked) && (
-          <div className="w-full mb-4 rounded-xl bg-black/40 border border-white/10 px-4"><VideoSettings /></div>
+          <div className="w-full mb-2 sm:mb-4 rounded-xl bg-black/40 border border-white/10 px-4"><VideoSettings /></div>
         )}
-        <ScreenLockNotice song={currentSong} engine={activeEngine} className="mb-4 px-1" />
+        <ScreenLockNotice song={currentSong} engine={activeEngine} className="mb-2 sm:mb-4 px-1" />
         </div>
 
         <div

@@ -78,7 +78,7 @@ try {
     await until(page, async () => state.calls.length >= 1);
     check('[refill] the first request asks for 50 songs', state.calls[0]?.limit === 50, JSON.stringify(state.calls[0]));
     check('[refill] it excludes only the playing song (nothing else is a rule)', state.calls[0]?.exclude.join(',') === 'q1', state.calls[0]?.exclude.join(','));
-    check('[refill] it sends no history on a fresh start, and only the known options', !state.calls[0]?.params.includes('recent') && state.calls[0]?.params.every((k) => ['limit', 'exclude', 'recent'].includes(k)), state.calls[0]?.params.join(','));
+    check('[refill] it sends no history on a fresh start, and only the known options', !state.calls[0]?.params.includes('recent') && state.calls[0]?.params.every((k) => ['limit', 'exclude', 'recent', 'langs'].includes(k)), state.calls[0]?.params.join(','));
     await until(page, async () => (await titles(page)).length >= 6);
     check('[refill] six songs arrive (the server had six)', (await titles(page)).length === 6, (await titles(page)).join('|'));
 
