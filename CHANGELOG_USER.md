@@ -1,5 +1,8 @@
 # TamilTunes Release Notes
 
+## 1.0.66
+- Added native Android microphone permission prompt and SpeechRecognizer support for Voice Search in the APK
+
 ## 1.0.65
 - Added Tamil and English voice search with live transcription, editable query review, and quick-search mic access
 - Refined the charcoal and red player layout, fixed audio title clipping, and prevented YouTube controls from overlapping the video HUD

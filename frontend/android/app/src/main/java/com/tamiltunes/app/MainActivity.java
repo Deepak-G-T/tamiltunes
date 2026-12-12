@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppUpdaterPlugin.class); // our own plugin (in-app update); must be registered before super.onCreate
+        registerPlugin(VoiceSearchPlugin.class); // native microphone permission + speech recognition for voice search
         super.onCreate(savedInstanceState);
         // Ensure background / autonomous playback handover does not require explicit user gestures on track change
         if (getBridge() != null && getBridge().getWebView() != null) {

@@ -59,9 +59,9 @@ describe('service worker: only public JSON, pictures and pages are stored', () =
 
 describe('Android app: nothing that saves files', () => {
   const manifest = read(path.join(root, 'android/app/src/main/AndroidManifest.xml'));
-  it('the only permissions are internet, network state, notifications, foreground service, wake lock and (for the in-app update) installing the new APK', () => {
+  it('the only permissions are internet, network state, notifications, foreground service, wake lock, microphone (voice search) and (for the in-app update) installing the new APK', () => {
     const perms = [...manifest.matchAll(/uses-permission android:name="([^"]+)"/g)].map((m) => m[1].replace('android.permission.', '')).sort();
-    expect(perms).toEqual(['ACCESS_NETWORK_STATE', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MEDIA_PLAYBACK', 'INTERNET', 'POST_NOTIFICATIONS', 'REQUEST_INSTALL_PACKAGES', 'WAKE_LOCK']);
+    expect(perms).toEqual(['ACCESS_NETWORK_STATE', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MEDIA_PLAYBACK', 'INTERNET', 'POST_NOTIFICATIONS', 'RECORD_AUDIO', 'REQUEST_INSTALL_PACKAGES', 'WAKE_LOCK']);
   });
   it('no file, download or HTTP plugin is installed', () => {
     const pkg = JSON.parse(read(path.join(root, 'package.json')));

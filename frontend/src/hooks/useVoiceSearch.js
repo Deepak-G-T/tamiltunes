@@ -1,4 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { isNativeApp } from '../lib/platform';
+import { VoiceSearch } from '../lib/voiceSearchPlugin';
 import {
   DEFAULT_VOICE_LANG,
   getSpeechRecognitionCtor,
@@ -7,18 +9,22 @@ import {
 } from '../lib/voiceSearch';
 
 /**
- * Manages browser Web Speech API recognition state for Voice Search.
+ * Manages Voice Search across both Web (SpeechRecognition API) and Android APK (VoiceSearchPlugin).
  * Prevents duplicate sessions, supports Tamil (ta-IN) and English (en-IN),
  * streams interim transcripts, and aborts cleanly on cancel or unmount.
  */
 export function useVoiceSearch({ initialLang = DEFAULT_VOICE_LANG, onInterim, onResult } = {}) {
-  const isSupported = Boolean(getSpeechRecognitionCtor());
+  const native = isNativeApp();
+  const [nativeSupported, setNativeSupported] = useState(true);
+  const isSupported = native ? nativeSupported : Boolean(getSpeechRecognitionCtor());
+
   const [lang, setLang] = useState(initialLang);
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState(null);
 
   const recognitionRef = useRef(null);
+  const nativeHandlesRef = useRef([]);
   const isListeningRef = useRef(false);
   const cancelledRef = useRef(false);
   const hadErrorRef = useRef(false);
@@ -32,6 +38,35 @@ export function useVoiceSearch({ initialLang = DEFAULT_VOICE_LANG, onInterim, on
     onResultRef.current = onResult;
   }, [onInterim, onResult]);
 
+  useEffect(() => {
+    if (!native) return;
+    let active = true;
+    VoiceSearch.isSupported()
+      .then((res) => {
+        if (active && typeof res?.supported === 'boolean') {
+          setNativeSupported(res.supported);
+        }
+      })
+      .catch(() => {
+        if (active) setNativeSupported(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [native]);
+
+  const removeNativeListeners = useCallback(async () => {
+    const handles = nativeHandlesRef.current;
+    nativeHandlesRef.current = [];
+    for (const h of handles) {
+      try {
+        await h?.remove?.();
+      } catch {
+        /* ignore */
+      }
+    }
+  }, []);
+
   const cleanupInstance = useCallback(() => {
     const rec = recognitionRef.current;
     recognitionRef.current = null;
@@ -43,12 +78,19 @@ export function useVoiceSearch({ initialLang = DEFAULT_VOICE_LANG, onInterim, on
       rec.onerror = null;
       rec.onend = null;
     }
-  }, []);
+    if (native) {
+      void removeNativeListeners();
+    }
+  }, [native, removeNativeListeners]);
 
   const cancelListening = useCallback(() => {
     cancelledRef.current = true;
     const rec = recognitionRef.current;
     cleanupInstance();
+    if (native) {
+      VoiceSearch.cancel().catch(() => {});
+      return;
+    }
     if (rec) {
       try {
         rec.abort();
@@ -60,30 +102,72 @@ export function useVoiceSearch({ initialLang = DEFAULT_VOICE_LANG, onInterim, on
         }
       }
     }
-  }, [cleanupInstance]);
+  }, [native, cleanupInstance]);
 
   const stopListening = useCallback(() => {
+    if (!isListeningRef.current) return;
+    if (native) {
+      VoiceSearch.stop().catch(() => cancelListening());
+      return;
+    }
     const rec = recognitionRef.current;
-    if (!rec || !isListeningRef.current) return;
+    if (!rec) return;
     try {
       rec.stop();
     } catch {
       cancelListening();
     }
-  }, [cancelListening]);
+  }, [native, cancelListening]);
 
   const clearError = useCallback(() => setError(null), []);
+
+  const startNativeListening = useCallback(
+    async (targetLang) => {
+      try {
+        await removeNativeListeners();
+        const h1 = await VoiceSearch.addListener('partialResult', ({ text }) => {
+          if (cancelledRef.current) return;
+          const clean = normalizeVoiceTranscript(text);
+          if (!clean) return;
+          latestTranscriptRef.current = clean;
+          setTranscript(clean);
+          onInterimRef.current?.(clean);
+        });
+        const h2 = await VoiceSearch.addListener('result', ({ text }) => {
+          if (cancelledRef.current) return;
+          const clean = normalizeVoiceTranscript(text || latestTranscriptRef.current);
+          cleanupInstance();
+          if (!clean) {
+            setError(mapVoiceSearchError('no-speech'));
+            return;
+          }
+          setTranscript(clean);
+          onResultRef.current?.(clean);
+        });
+        const h3 = await VoiceSearch.addListener('error', ({ code }) => {
+          hadErrorRef.current = true;
+          const msg = mapVoiceSearchError(code);
+          if (msg && !cancelledRef.current) {
+            setError(msg);
+          }
+          cleanupInstance();
+        });
+        nativeHandlesRef.current = [h1, h2, h3];
+        await VoiceSearch.start({ lang: targetLang });
+      } catch (err) {
+        hadErrorRef.current = true;
+        cleanupInstance();
+        const code = err?.code || (String(err?.message || '').toLowerCase().includes('permission') ? 'not-allowed' : 'audio-capture');
+        setError(mapVoiceSearchError(code));
+      }
+    },
+    [cleanupInstance, removeNativeListeners]
+  );
 
   const startListening = useCallback(
     (overrideLang) => {
       const targetLang = overrideLang || lang;
       if (isListeningRef.current || recognitionRef.current) {
-        return false;
-      }
-
-      const Ctor = getSpeechRecognitionCtor();
-      if (!Ctor) {
-        setError(mapVoiceSearchError('unsupported'));
         return false;
       }
 
@@ -93,6 +177,23 @@ export function useVoiceSearch({ initialLang = DEFAULT_VOICE_LANG, onInterim, on
       hadErrorRef.current = false;
       finalTranscriptRef.current = '';
       latestTranscriptRef.current = '';
+
+      if (native) {
+        if (!nativeSupported) {
+          setError(mapVoiceSearchError('unsupported'));
+          return false;
+        }
+        isListeningRef.current = true;
+        setIsListening(true);
+        void startNativeListening(targetLang);
+        return true;
+      }
+
+      const Ctor = getSpeechRecognitionCtor();
+      if (!Ctor) {
+        setError(mapVoiceSearchError('unsupported'));
+        return false;
+      }
 
       let rec;
       try {
@@ -134,9 +235,6 @@ export function useVoiceSearch({ initialLang = DEFAULT_VOICE_LANG, onInterim, on
         if (combined && onInterimRef.current) {
           onInterimRef.current(combined);
         }
-        if (normalizedFinal && event.results?.[event.results.length - 1]?.isFinal) {
-          // Wait for onend or stop cleanly; keep final transcript ready
-        }
       };
 
       rec.onerror = (event) => {
@@ -174,7 +272,7 @@ export function useVoiceSearch({ initialLang = DEFAULT_VOICE_LANG, onInterim, on
         return false;
       }
     },
-    [lang, cleanupInstance]
+    [lang, native, nativeSupported, cleanupInstance, startNativeListening]
   );
 
   useEffect(() => () => cancelListening(), [cancelListening]);
