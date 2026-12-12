@@ -173,9 +173,11 @@ const YouTubePlayer = forwardRef(({
       const playerVars = {
         autoplay: autoPlay ? 1 : 0,
         start: Math.max(0, Math.floor(startSeconds || 0)),
-        controls: 1,
+        controls: 0,
+        enablejsapi: 1,
         disablekb: 0,
         fs: 0,
+        iv_load_policy: 3,
         modestbranding: 1,
         playsinline: 1,
         rel: 0,

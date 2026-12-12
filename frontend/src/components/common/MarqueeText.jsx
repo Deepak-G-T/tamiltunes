@@ -25,7 +25,7 @@ const MarqueeText = ({ text, className = '', align = 'center' }) => {
   return (
     <button type="button" ref={box} onClick={() => setOpen((o) => !o)} title={text} aria-label={text} aria-expanded={open}
       data-testid="marquee-text" data-overflow={overflow > 0 ? 'true' : 'false'}
-      style={moving ? { WebkitMaskImage: 'linear-gradient(to right, transparent, black 10px, black calc(100% - 10px), transparent)', maskImage: 'linear-gradient(to right, transparent, black 10px, black calc(100% - 10px), transparent)' } : undefined}
+      style={moving ? { WebkitMaskImage: 'linear-gradient(to right, black 0px, black calc(100% - 14px), transparent)', maskImage: 'linear-gradient(to right, black 0px, black calc(100% - 14px), transparent)' } : undefined}
       className={`block w-full ${align === 'left' ? 'text-left' : 'text-center'} bg-transparent p-0 min-h-[24px] ${open ? '' : 'overflow-hidden whitespace-nowrap'} ${className}`}>
       <span ref={inner} className={`${open ? 'whitespace-normal break-words' : 'inline-block'} ${moving ? 'marquee-slide' : ''}`}
         style={moving ? { '--marquee-shift': `-${overflow + 8}px`, animationDuration: `${Math.max(6, overflow / 14 + 4)}s` } : undefined}>

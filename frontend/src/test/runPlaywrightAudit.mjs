@@ -133,6 +133,99 @@ const mockSearchResults = {
   artists: mockHomeData.artists
 };
 
+const USE_LIVE_YOUTUBE = process.env.LIVE_YT === '1';
+
+const MOCK_YT_IFRAME_API_JS = `
+(function () {
+  var PlayerState = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
+  function Player(el, opts) {
+    var targetEl = typeof el === 'string' ? document.getElementById(el) : el;
+    var currentVideoId = (opts && opts.videoId) || '';
+    var playerVars = (opts && opts.playerVars) || {};
+    var events = (opts && opts.events) || {};
+    var state = playerVars.autoplay ? PlayerState.PLAYING : PlayerState.CUED;
+    var muted = false;
+    var volume = 100;
+    var currentTime = playerVars.start || 0;
+    var playbackRate = 1;
+    var iframe = null;
+
+    function buildSrc(vid) {
+      var host = (opts && opts.host) || 'https://www.youtube-nocookie.com';
+      var params = new URLSearchParams({
+        autoplay: String(playerVars.autoplay ? 1 : 0),
+        controls: String(playerVars.controls ?? 0),
+        enablejsapi: String(playerVars.enablejsapi ?? 1),
+        playsinline: String(playerVars.playsinline ?? 1),
+        rel: String(playerVars.rel ?? 0)
+      });
+      return host + '/embed/' + encodeURIComponent(vid) + '?' + params.toString();
+    }
+
+    if (targetEl && targetEl.parentNode) {
+      iframe = document.createElement('iframe');
+      iframe.id = targetEl.id || 'yt-mock-iframe';
+      iframe.title = 'YouTube video player';
+      iframe.src = buildSrc(currentVideoId);
+      iframe.style.width = '100%';
+      iframe.style.height = '100%';
+      iframe.style.border = '0';
+      targetEl.replaceWith(iframe);
+    }
+
+    var self = this;
+    this.getVideoData = function () { return { video_id: currentVideoId, title: 'Mock YouTube Video' }; };
+    this.getPlayerState = function () { return state; };
+    this.playVideo = function () {
+      state = PlayerState.PLAYING;
+      if (events.onStateChange) events.onStateChange({ data: state, target: self });
+    };
+    this.pauseVideo = function () {
+      state = PlayerState.PAUSED;
+      if (events.onStateChange) events.onStateChange({ data: state, target: self });
+    };
+    this.stopVideo = function () { state = PlayerState.CUED; };
+    this.seekTo = function (s) { currentTime = Number(s) || 0; };
+    this.getCurrentTime = function () { return currentTime; };
+    this.getDuration = function () { return 210; };
+    this.setVolume = function (v) { volume = Number(v); };
+    this.getVolume = function () { return volume; };
+    this.mute = function () { muted = true; };
+    this.unMute = function () { muted = false; };
+    this.isMuted = function () { return muted; };
+    this.setPlaybackRate = function (r) { playbackRate = Number(r) || 1; };
+    this.getPlaybackRate = function () { return playbackRate; };
+    this.getAvailablePlaybackRates = function () { return [0.5, 1, 1.25, 1.5, 2]; };
+    this.loadVideoById = function (arg) {
+      currentVideoId = typeof arg === 'string' ? arg : (arg && arg.videoId) || currentVideoId;
+      if (iframe) iframe.src = buildSrc(currentVideoId);
+      state = PlayerState.PLAYING;
+      if (events.onStateChange) events.onStateChange({ data: state, target: self });
+    };
+    this.cueVideoById = function (arg) {
+      currentVideoId = typeof arg === 'string' ? arg : (arg && arg.videoId) || currentVideoId;
+      if (iframe) iframe.src = buildSrc(currentVideoId);
+      state = PlayerState.CUED;
+      if (events.onStateChange) events.onStateChange({ data: state, target: self });
+    };
+    this.destroy = function () {
+      if (iframe && iframe.parentNode) iframe.remove();
+    };
+
+    setTimeout(function () {
+      if (events.onReady) events.onReady({ target: self });
+      if (playerVars.autoplay && events.onStateChange) {
+        events.onStateChange({ data: PlayerState.PLAYING, target: self });
+      }
+    }, 25);
+  }
+  window.YT = { Player: Player, PlayerState: PlayerState, loaded: 1 };
+  if (typeof window.onYouTubeIframeAPIReady === 'function') {
+    window.onYouTubeIframeAPIReady();
+  }
+})();
+`;
+
 async function runAudit() {
   console.log('--- Starting Playwright UI Audit & Verification Suite ---');
 
@@ -150,6 +243,17 @@ async function runAudit() {
 
   // Every context below runs with serviceWorkers: 'block': this audit mocks the server with page.route, and page.route cannot see requests made by a service worker.
   const setupMockRoutes = async (page) => {
+    if (!USE_LIVE_YOUTUBE) {
+      await page.route('https://www.youtube.com/iframe_api', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/javascript', body: MOCK_YT_IFRAME_API_JS })
+      );
+      await page.route('https://www.youtube-nocookie.com/embed/**', (route) =>
+        route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body>Mock YouTube Embed</body></html>' })
+      );
+      await page.route('https://www.youtube.com/embed/**', (route) =>
+        route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body>Mock YouTube Embed</body></html>' })
+      );
+    }
     await page.addInitScript(() => {
       localStorage.setItem('tamiltunes_token', 'audit_token');
       localStorage.setItem('tamiltunes_user', JSON.stringify({ id: 'u1', name: 'Tester', email: 'tester@example.com', role: 'user' }));

@@ -305,7 +305,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         className={`relative z-10 flex-shrink-0 md:flex-1 min-h-0 flex flex-col justify-start md:my-auto md:justify-center w-full py-1 sm:py-2 ${
           activeStyle === 'classic'
             ? 'md:grid md:grid-cols-2 md:gap-10 lg:gap-14 md:items-center md:max-w-5xl md:mx-auto'
-            : 'md:grid md:grid-cols-[1.15fr_1fr] md:gap-12 lg:gap-16 md:items-center md:max-w-[100rem] md:mx-auto md:px-6 lg:px-12'
+            : 'md:grid md:grid-cols-[1fr_1.1fr] md:gap-10 lg:gap-14 md:items-center md:max-w-[90rem] md:mx-auto md:px-6 lg:px-12'
         }`}
       >
         <div className="flex flex-col items-center justify-center max-w-sm sm:max-w-md md:max-w-none mx-auto w-full">
@@ -490,19 +490,19 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           }`}
         >
         {/* Title, artists (tap = search for them), album chip, favourite */}
-        <div className="w-full flex items-start justify-between mb-2 px-1">
-          <div className="min-w-0 flex-1 mr-2">
+        <div className="w-full flex items-start justify-between gap-3 mb-3 px-1">
+          <div className="min-w-0 flex-1">
             <h2
               style={{ color: 'var(--theme-text)' }}
               className={`font-extrabold tracking-tight leading-tight ${
-                activeStyle === 'classic' ? 'text-xl sm:text-2xl md:text-3xl' : 'text-xl sm:text-2xl md:text-4xl lg:text-[2.65rem]'
+                activeStyle === 'classic' ? 'text-xl sm:text-2xl md:text-3xl' : 'text-xl sm:text-2xl md:text-3xl lg:text-[2.15rem]'
               }`}
             >
               <MarqueeText
                 text={currentSong.title}
                 align="left"
                 className={`font-extrabold tracking-tight leading-tight ${
-                  activeStyle === 'classic' ? 'text-xl sm:text-2xl md:text-3xl' : 'text-xl sm:text-2xl md:text-4xl lg:text-[2.65rem]'
+                  activeStyle === 'classic' ? 'text-xl sm:text-2xl md:text-3xl' : 'text-xl sm:text-2xl md:text-3xl lg:text-[2.15rem]'
                 }`}
               />
             </h2>
@@ -524,7 +524,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             {showAlbumChip && (
               <button type="button" onClick={() => openSearch(currentSong.album)} aria-label={`Open ${currentSong.album}`} data-testid="fs-album-chip"
                 style={{ backgroundColor: 'rgb(var(--theme-accent-rgb) / 0.16)', color: 'var(--theme-accent)', borderColor: 'var(--theme-border)' }}
-                className="inline-flex max-w-full mt-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold hover:opacity-90 transition-opacity">
+                className="inline-flex max-w-full mt-2 px-2.5 py-1 rounded-full border text-xs font-semibold hover:opacity-90 transition-opacity">
                 <span className="truncate">{currentSong.album}</span>
               </button>
             )}

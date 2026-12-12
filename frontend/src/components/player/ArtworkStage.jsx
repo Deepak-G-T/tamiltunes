@@ -43,7 +43,7 @@ const ArtworkStage = ({
       onTouchStart={artSwipe?.onTouchStart}
       onTouchEnd={artSwipe?.onTouchEnd}
       onTouchCancel={artSwipe?.onTouchCancel}
-      className="relative flex-shrink-0 w-[min(84vw,22rem,38svh)] md:w-[min(40vw,31rem,60svh)] aspect-square flex items-center justify-center mb-3 md:mb-0 select-none"
+      className="relative flex-shrink-0 w-[min(76vw,19rem,34svh)] md:w-[min(36vw,25rem,52svh)] aspect-square flex items-center justify-center mb-3 md:mb-0 select-none"
     >
       <div data-testid="artwork-stage" className="relative w-full h-full flex items-center justify-center">
         {!reduceEffects && (
