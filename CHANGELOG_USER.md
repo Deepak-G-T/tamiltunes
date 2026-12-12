@@ -1,5 +1,9 @@
 # TamilTunes Release Notes
 
+## 1.0.65
+- Added Tamil and English voice search with live transcription, editable query review, and quick-search mic access
+- Refined the charcoal and red player layout, fixed audio title clipping, and prevented YouTube controls from overlapping the video HUD
+
 ## 1.0.64
 - Added an intelligent Dynamic Theme Engine with 8 mood atmospheres (Romantic, Party, Chill, Nature, Folk, Rock, Sad, Classical)
 - Added Auto / Artwork / Manual theme mode, intensity slider, and background animation controls in Settings and the player menu
