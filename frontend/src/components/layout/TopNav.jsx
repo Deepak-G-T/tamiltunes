@@ -9,7 +9,8 @@ import {
   Settings,
   Music,
   Menu,
-  ShieldAlert
+  ShieldAlert,
+  Mic
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -80,6 +81,15 @@ const TopNav = ({ onToggleMobileSidebar }) => {
             aria-label="Quick search"
             className="w-full bg-transparent text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
           />
+          <button
+            type="button"
+            onClick={() => navigate('/search?voice=1')}
+            aria-label="Voice search"
+            title="Voice search"
+            className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition-colors flex-shrink-0"
+          >
+            <Mic className="w-4 h-4" />
+          </button>
         </form>
       )}
 

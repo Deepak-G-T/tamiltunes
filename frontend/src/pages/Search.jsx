@@ -1,14 +1,16 @@
 import { VideoGrid } from '../components/cards/VideoThumbCard';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useOutletContext } from 'react-router-dom';
-import { Search as SearchIcon, X, Loader2, Music, Disc, User, Clock, ListMusic } from 'lucide-react';
+import { Search as SearchIcon, X, Loader2, Music, Disc, User, Clock, ListMusic, Mic } from 'lucide-react';
 import { tileColor } from '../lib/tileColors';
 import SongCard from '../components/cards/SongCard';
 import AlbumCard from '../components/cards/AlbumCard';
 import ArtistCard from '../components/cards/ArtistCard';
 import PlaylistResultCard from '../components/cards/PlaylistResultCard';
+import VoiceSearchOverlay from '../components/search/VoiceSearchOverlay';
 import api from '../services/api';
 import { useRecentSearches } from '../hooks/useRecentSearches';
+import { useVoiceSearch } from '../hooks/useVoiceSearch';
 
 const POPULAR_SEARCHES = [
   'Leo', 'Jailer', 'Master', 'Anirudh', 'AR Rahman', 'Ilaiyaraaja',
@@ -45,6 +47,37 @@ const Search = () => {
   const [error, setError] = useState(null);
   // Recent searches are saved only when a search is committed (Enter, a chip or tile, or an action on a result), never while typing
   const { recent: recentSearches, save: saveRecentSearch, remove: removeRecent, clear: clearRecent } = useRecentSearches();
+  const [voiceOpen, setVoiceOpen] = useState(false);
+
+  // Run a search right now (no waiting for the typing pause) and remember it
+  const commitSearch = (text) => {
+    const q = text.trim();
+    setSearchTerm(q);
+    setDebouncedTerm(q);
+    if (q) setSearchParams({ q }, { replace: true });
+    saveRecentSearch(q);
+  };
+
+  const voice = useVoiceSearch({
+    onInterim: (text) => {
+      setSearchTerm(text);
+    },
+    onResult: (text) => {
+      setVoiceOpen(false);
+      commitSearch(text);
+    },
+  });
+
+  useEffect(() => {
+    if (searchParams.get('voice') === '1') {
+      const next = new URLSearchParams(searchParams);
+      next.delete('voice');
+      setSearchParams(next, { replace: true });
+      setVoiceOpen(true);
+      voice.startListening();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   // Debounce input: results and the address bar follow the typing, but NOTHING is stored here
   useEffect(() => {
@@ -111,15 +144,6 @@ const Search = () => {
     setResults({ songs: [], albums: [], artists: [], playlists: [] });
   };
 
-  // Run a search right now (no waiting for the typing pause) and remember it
-  const commitSearch = (text) => {
-    const q = text.trim();
-    setSearchTerm(q);
-    setDebouncedTerm(q);
-    if (q) setSearchParams({ q }, { replace: true });
-    saveRecentSearch(q);
-  };
-
   // Pressing Enter commits what is typed. A chip or tile commits its own text.
   const onSearchKeyDown = (e) => {
     if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); commitSearch(searchTerm); } // isComposing: do not fire while a Tamil input method is still composing
@@ -168,19 +192,73 @@ const Search = () => {
           enterKeyHint="search"
           aria-label="Search"
           placeholder="Search Tamil songs, movies, singers, music directors, albums..."
-          className="w-full pl-12 pr-12 py-3.5 rounded-full bg-surface-4 hover:bg-surface-5 border-2 border-transparent text-white placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-white transition-colors"
+          className={`w-full pl-12 ${searchTerm ? 'pr-24' : 'pr-14'} py-3.5 rounded-full bg-surface-4 hover:bg-surface-5 border-2 border-transparent text-white placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-white transition-colors`}
         />
-        {searchTerm && (
+        <div className="absolute inset-y-0 right-1.5 flex items-center gap-0.5">
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={handleClear}
+              aria-label="Clear search"
+              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full text-zinc-400 hover:text-white transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
-            onClick={handleClear}
-            aria-label="Clear search"
-            className="absolute inset-y-0 right-1 my-auto min-w-11 min-h-11 inline-flex items-center justify-center rounded-full text-zinc-400 hover:text-white"
+            onClick={() => {
+              if (voice.isListening) return;
+              setVoiceOpen(true);
+              voice.startListening();
+            }}
+            aria-label="Voice search"
+            aria-pressed={voice.isListening}
+            data-testid="voice-search-trigger"
+            className={`min-w-11 min-h-11 inline-flex items-center justify-center rounded-full transition-colors ${
+              voice.isListening
+                ? 'bg-brand-500 text-white shadow-[0_0_16px_rgba(239,68,68,0.45)]'
+                : 'text-zinc-300 hover:text-white hover:bg-white/10'
+            }`}
           >
-            <X className="w-4 h-4" />
+            <Mic className="w-4 h-4" />
           </button>
-        )}
+        </div>
       </div>
+
+      <VoiceSearchOverlay
+        isOpen={voiceOpen}
+        isSupported={voice.isSupported}
+        isListening={voice.isListening}
+        lang={voice.lang}
+        onSelectLang={(nextLang) => {
+          voice.setLang(nextLang);
+          if (voice.isListening) {
+            voice.cancelListening();
+            setTimeout(() => voice.startListening(nextLang), 0);
+          }
+        }}
+        transcript={voice.transcript}
+        onTranscriptChange={(text) => {
+          voice.setTranscript(text);
+          setSearchTerm(text);
+        }}
+        error={voice.error}
+        onStart={() => voice.startListening()}
+        onStop={voice.stopListening}
+        onCancel={() => {
+          voice.cancelListening();
+          voice.clearError();
+          setVoiceOpen(false);
+        }}
+        onSearch={() => {
+          const q = voice.transcript.trim();
+          voice.cancelListening();
+          voice.clearError();
+          setVoiceOpen(false);
+          if (q) commitSearch(q);
+        }}
+      />
 
       {/* Filter Tabs & Language Chips */}
       {debouncedTerm && (
