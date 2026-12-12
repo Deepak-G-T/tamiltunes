@@ -1963,6 +1963,8 @@ export const AudioProvider = ({ children }) => {
         onCycleRate={cyclePlaybackRate}
         isPlaying={isPlaying}
         onTogglePlay={togglePlay}
+        isMuted={isMuted}
+        onToggleMute={toggleMute}
         onSeekDelta={(delta) => seek(seekByDelta({
           currentTime: ytPlayerRef.current?.getCurrentTime?.() || currentTime,
           duration: ytPlayerRef.current?.getDuration?.() || duration,

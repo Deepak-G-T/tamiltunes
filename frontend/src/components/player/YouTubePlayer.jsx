@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useRef, useImperativeHandle, forwardRef } from 'react';
-import { RotateCcw, RotateCw, Play, Pause, Lock, Unlock, Scaling, Minimize2 } from 'lucide-react';
+import React, { useEffect, useState, useRef, useImperativeHandle, forwardRef, useCallback } from 'react';
+import { RotateCcw, RotateCw, Play, Pause, Lock, Unlock, Scaling, Minimize2, Maximize2, Volume2, VolumeX, Captions } from 'lucide-react';
 import { aspectLabel, aspectScale } from '../../lib/vlcVideo';
 import { enterVideoFullscreen } from '../../lib/videoFullscreen';
 
@@ -26,6 +26,8 @@ const YouTubePlayer = forwardRef(({
   onCycleRate,
   isPlaying = false,
   onTogglePlay,
+  isMuted = false,
+  onToggleMute,
   onSeekDelta,
   onExitFullscreen,
 }, ref) => {
@@ -40,6 +42,54 @@ const YouTubePlayer = forwardRef(({
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   const [isFs, setIsFs] = useState(false);
   const [fsLocked, setFsLocked] = useState(false);
+  const [hudVisible, setHudVisible] = useState(true);
+  const [captionsOn, setCaptionsOn] = useState(false);
+  const [quality, setQuality] = useState('default');
+  const hudTimerRef = useRef(null);
+
+  const revealHud = useCallback(() => {
+    setHudVisible(true);
+    if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+    if (isPlaying) {
+      hudTimerRef.current = setTimeout(() => setHudVisible(false), 2800);
+    }
+  }, [isPlaying]);
+
+  useEffect(() => {
+    if (!isPlaying) {
+      setHudVisible(true);
+      if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+    } else {
+      revealHud();
+    }
+    return () => { if (hudTimerRef.current) clearTimeout(hudTimerRef.current); };
+  }, [isPlaying, revealHud]);
+
+  const toggleCaptions = () => {
+    const next = !captionsOn;
+    setCaptionsOn(next);
+    const p = playerRef.current;
+    if (!p) return;
+    try {
+      p.loadModule?.('captions');
+      p.setOption?.('captions', 'track', next ? { languageCode: 'en' } : {});
+    } catch { /* captions unsupported for this video */ }
+  };
+
+  const QUALITY_ORDER = [
+    ['default', 'Auto'],
+    ['hd1080', '1080p'],
+    ['hd720', '720p'],
+    ['large', '480p'],
+    ['medium', '360p'],
+  ];
+  const cycleQuality = () => {
+    const idx = QUALITY_ORDER.findIndex(([k]) => k === quality);
+    const [nextKey] = QUALITY_ORDER[(idx + 1) % QUALITY_ORDER.length];
+    setQuality(nextKey);
+    try { playerRef.current?.setPlaybackQuality?.(nextKey); } catch { /* ignore */ }
+  };
+  const qualityLabel = QUALITY_ORDER.find(([k]) => k === quality)?.[1] || 'Auto';
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 768);
@@ -322,6 +372,8 @@ const YouTubePlayer = forwardRef(({
       id="yt-player-container"
       data-testid="yt-player-container"
       data-visible={rect || visible ? 'true' : 'false'}
+      onMouseMove={revealHud}
+      onTouchStart={revealHud}
       style={{
         position: 'fixed',
         minWidth: '200px',
@@ -352,50 +404,80 @@ const YouTubePlayer = forwardRef(({
           style={{ width: '100%', height: '100%', minWidth: '200px', minHeight: '200px' }}
         />
       </div>
-      {isFs && (
+      {(isFs || rect) && (
         <div
-          data-testid="vlc-fullscreen-hud"
-          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[100002] flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/80 backdrop-blur-md border border-white/15 shadow-2xl text-white"
+          data-testid={isFs ? 'vlc-fullscreen-hud' : 'vlc-inline-hud'}
+          className={`absolute ${isFs ? 'bottom-16' : 'bottom-2'} left-2 right-2 mx-auto max-w-max z-[100002] flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/80 backdrop-blur-md border border-white/15 shadow-2xl text-white transition-opacity duration-300 overflow-x-auto scrollbar-none ${
+            hudVisible || fsLocked ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
         >
           {!fsLocked && (
             <>
               <button
                 type="button"
-                onClick={() => onSeekDelta?.(-10)}
+                onClick={() => { revealHud(); onSeekDelta?.(-10); }}
                 aria-label="Seek back 10 seconds"
-                className="min-w-11 min-h-11 px-2 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold hover:bg-white/15"
+                className="min-w-9 min-h-9 px-1.5 inline-flex items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold hover:bg-white/15 flex-shrink-0"
               >
-                <RotateCcw className="w-4 h-4" /> 10s
+                <RotateCcw className="w-3.5 h-3.5" /> 10s
               </button>
               <button
                 type="button"
-                onClick={() => onTogglePlay?.()}
+                onClick={() => { revealHud(); onTogglePlay?.(); }}
                 aria-label={isPlaying ? 'Pause' : 'Play'}
-                className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full bg-white text-black hover:bg-zinc-200"
+                className="min-w-9 min-h-9 inline-flex items-center justify-center rounded-full bg-white text-black hover:bg-zinc-200 flex-shrink-0"
               >
                 {isPlaying ? <Pause className="w-4 h-4 fill-black" /> : <Play className="w-4 h-4 fill-black ml-0.5" />}
               </button>
               <button
                 type="button"
-                onClick={() => onSeekDelta?.(10)}
+                onClick={() => { revealHud(); onSeekDelta?.(10); }}
                 aria-label="Seek forward 10 seconds"
-                className="min-w-11 min-h-11 px-2 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold hover:bg-white/15"
+                className="min-w-9 min-h-9 px-1.5 inline-flex items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold hover:bg-white/15 flex-shrink-0"
               >
-                10s <RotateCw className="w-4 h-4" />
+                10s <RotateCw className="w-3.5 h-3.5" />
+              </button>
+              {onToggleMute && (
+                <button
+                  type="button"
+                  onClick={() => { revealHud(); onToggleMute(); }}
+                  aria-label={isMuted ? 'Unmute video' : 'Mute video'}
+                  className="min-w-9 min-h-9 inline-flex items-center justify-center rounded-full hover:bg-white/15 flex-shrink-0"
+                >
+                  {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => { revealHud(); toggleCaptions(); }}
+                aria-label={captionsOn ? 'Disable subtitles' : 'Enable subtitles'}
+                aria-pressed={captionsOn}
+                style={captionsOn ? { backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' } : undefined}
+                className={`min-w-9 min-h-9 inline-flex items-center justify-center rounded-full flex-shrink-0 ${captionsOn ? '' : 'hover:bg-white/15'}`}
+              >
+                <Captions className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
-                onClick={() => onCycleAspect?.()}
+                onClick={() => { revealHud(); cycleQuality(); }}
+                aria-label={`Video quality ${qualityLabel}`}
+                className="hidden sm:inline-flex min-h-9 px-2 items-center justify-center rounded-full text-[11px] font-semibold hover:bg-white/15 flex-shrink-0"
+              >
+                {qualityLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => { revealHud(); onCycleAspect?.(); }}
                 aria-label={`Aspect ratio: ${aspectLabel(aspect)}`}
-                className="min-h-11 px-2.5 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold hover:bg-white/15"
+                className="hidden sm:inline-flex min-h-9 px-2 items-center justify-center gap-1 rounded-full text-[11px] font-semibold hover:bg-white/15 flex-shrink-0"
               >
-                <Scaling className="w-4 h-4" /> {aspectLabel(aspect)}
+                <Scaling className="w-3.5 h-3.5" /> {aspectLabel(aspect)}
               </button>
               <button
                 type="button"
-                onClick={() => onCycleRate?.()}
+                onClick={() => { revealHud(); onCycleRate?.(); }}
                 aria-label={`Playback speed ${playbackRate}x`}
-                className="min-w-11 min-h-11 px-2 inline-flex items-center justify-center rounded-full text-xs font-bold tabular-nums hover:bg-white/15"
+                className="min-w-9 min-h-9 px-1.5 inline-flex items-center justify-center rounded-full text-[11px] font-bold tabular-nums hover:bg-white/15 flex-shrink-0"
               >
                 {playbackRate}x
               </button>
@@ -403,22 +485,22 @@ const YouTubePlayer = forwardRef(({
           )}
           <button
             type="button"
-            onClick={() => setFsLocked((v) => !v)}
+            onClick={() => { revealHud(); setFsLocked((v) => !v); }}
             aria-label={fsLocked ? 'Unlock video controls' : 'Lock video controls'}
             aria-pressed={fsLocked}
             style={fsLocked ? { backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' } : undefined}
-            className={`min-w-11 min-h-11 inline-flex items-center justify-center rounded-full ${fsLocked ? '' : 'hover:bg-white/15'}`}
+            className={`min-w-9 min-h-9 inline-flex items-center justify-center rounded-full flex-shrink-0 ${fsLocked ? '' : 'hover:bg-white/15'}`}
           >
-            {fsLocked ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+            {fsLocked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
           </button>
           {!fsLocked && (
             <button
               type="button"
-              onClick={() => onExitFullscreen?.()}
-              aria-label="Exit full screen video"
-              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full hover:bg-white/15"
+              onClick={() => (isFs ? onExitFullscreen?.() : enterVideoFullscreen())}
+              aria-label={isFs ? 'Exit full screen video' : 'Enter full screen video'}
+              className="min-w-9 min-h-9 inline-flex items-center justify-center rounded-full hover:bg-white/15 flex-shrink-0"
             >
-              <Minimize2 className="w-4 h-4" />
+              {isFs ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
             </button>
           )}
         </div>

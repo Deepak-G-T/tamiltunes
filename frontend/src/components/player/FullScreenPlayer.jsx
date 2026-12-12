@@ -54,7 +54,7 @@ import { canShare as canShareLink, shareLink } from '../../lib/share';
 import { SITE_URL } from '../../config/app';
 import { getUpNext } from '../../lib/upNext';
 
-const MUSIC_COVER_FALLBACK = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23143d24'/%3E%3Cstop offset='50%25' stop-color='%230f2a1a'/%3E%3Cstop offset='100%25' stop-color='%23071a10'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='300' height='300' rx='16' fill='url(%23bg)'/%3E%3Ccircle cx='150' cy='150' r='60' fill='%231db954' opacity='0.2'/%3E%3Cpath d='M135 180V120l50-14v54m-50 0a16 16 0 11-32 0 16 16 0 0132 0zm50-14a16 16 0 11-32 0 16 16 0 0132 0z' stroke='%236ee9a0' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
+const MUSIC_COVER_FALLBACK = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23202026'/%3E%3Cstop offset='50%25' stop-color='%2318181c'/%3E%3Cstop offset='100%25' stop-color='%2309090b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='300' height='300' rx='16' fill='url(%23bg)'/%3E%3Ccircle cx='150' cy='150' r='60' fill='%23e11d48' opacity='0.22'/%3E%3Cpath d='M135 180V120l50-14v54m-50 0a16 16 0 11-32 0 16 16 0 0132 0zm50-14a16 16 0 11-32 0 16 16 0 0132 0z' stroke='%23fb7185' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
 
 const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFavorite, onAddToPlaylist }) => {
   const {
@@ -220,7 +220,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
       {!reduceEffects && (
         <div
           aria-hidden="true"
-          className="fixed inset-0 opacity-30 blur-2xl scale-110 pointer-events-none"
+          className="fixed inset-0 opacity-20 blur-2xl scale-105 pointer-events-none"
           style={{
             backgroundImage: `url(${currentSong.image || MUSIC_COVER_FALLBACK})`,
             backgroundPosition: 'center',
@@ -677,7 +677,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
 
         {/* Quick actions */}
         {(
-          <div className="flex items-center justify-center gap-5 sm:gap-8 mb-2" style={{ color: 'var(--theme-text-muted)' }}>
+          <div className="flex items-center justify-center gap-2.5 sm:gap-8 mb-2 flex-wrap" style={{ color: 'var(--theme-text-muted)' }}>
             {onAddToPlaylist && (
               <button
                 type="button"

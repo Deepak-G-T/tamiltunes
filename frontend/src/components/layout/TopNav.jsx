@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import {
   ChevronLeft,
   ChevronRight,
+  Search,
   User,
   LogOut,
   Settings,
@@ -17,6 +18,7 @@ const TopNav = ({ onToggleMobileSidebar }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [navQuery, setNavQuery] = useState('');
   const dropdownRef = useRef(null);
 
   useEffect(() => {
@@ -58,6 +60,28 @@ const TopNav = ({ onToggleMobileSidebar }) => {
           </button>
         </div>
       </div>
+
+      {/* Quick Search (desktop/tablet) */}
+      {location.pathname !== '/search' && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = navQuery.trim();
+            navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
+          }}
+          className="hidden sm:flex flex-1 max-w-md mx-4 items-center gap-2 px-3.5 h-10 rounded-full bg-surface-2/90 border border-zinc-800/80 focus-within:border-brand-500/70 transition-colors"
+        >
+          <Search className="w-4 h-4 text-zinc-400 flex-shrink-0" aria-hidden="true" />
+          <input
+            type="search"
+            value={navQuery}
+            onChange={(e) => setNavQuery(e.target.value)}
+            placeholder="Search songs, albums, artists, videos..."
+            aria-label="Quick search"
+            className="w-full bg-transparent text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+          />
+        </form>
+      )}
 
       {/* Right controls: User Profile or Auth */}
       <div className="flex items-center gap-3">
