@@ -62,12 +62,21 @@ const MiniPlayer = () => {
         onTouchStart={swipe.onTouchStart}
         onTouchEnd={swipe.onTouchEnd}
         onTouchCancel={swipe.onTouchCancel}
-        role="button"
-        tabIndex={0}
-        aria-label="Open now playing full screen"
       >
         {/* Left: Thumbnail & Song Info (tap opens player) */}
-        <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2 cursor-pointer" onClick={handleOpenFull}>
+        <div
+          className="flex items-center gap-2.5 min-w-0 flex-1 mr-2 cursor-pointer rounded-md"
+          onClick={handleOpenFull}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              handleOpenFull(e);
+            }
+          }}
+          role="button"
+          tabIndex={0}
+          aria-label="Open now playing full screen"
+        >
           <div className="relative flex-shrink-0">
           <img
             src={currentSong.image || MUSIC_COVER_FALLBACK}
@@ -98,6 +107,7 @@ const MiniPlayer = () => {
         {/* Right: Controls + Expand hint */}
         <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
           <button
+            type="button"
             onClick={() => {
               haptic(10);
               togglePlay();
@@ -107,38 +117,41 @@ const MiniPlayer = () => {
             aria-label={isPlaying ? 'Pause' : 'Play'}
           >
             {isBuffering ? (
-              <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+              <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" aria-hidden="true" />
             ) : isPlaying ? (
-              <Pause className="w-4 h-4 fill-current" />
+              <Pause className="w-4 h-4 fill-current" aria-hidden="true" />
             ) : (
-              <Play className="w-4 h-4 fill-current ml-0.5" />
+              <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
             )}
           </button>
 
           <button
+            type="button"
             onClick={() => { haptic(8); setIsQueueOpen(true); }}
-            className="w-11 h-11 inline-flex items-center justify-center text-zinc-300 hover:text-white active:scale-90 transition-transform"
+            className="w-11 h-11 inline-flex items-center justify-center text-zinc-300 hover:text-white active:scale-90 transition-transform rounded-full"
             aria-label="Show queue"
           >
-            <ListMusic className="w-4 h-4" />
+            <ListMusic className="w-4 h-4" aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={nextTrack}
-            className="w-11 h-11 inline-flex items-center justify-center text-zinc-300 hover:text-white active:scale-90 transition-transform"
+            className="w-11 h-11 inline-flex items-center justify-center text-zinc-300 hover:text-white active:scale-90 transition-transform rounded-full"
             aria-label="Next song"
           >
-            <SkipForward className="w-4 h-4" />
+            <SkipForward className="w-4 h-4" aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={handleOpenFull}
             style={{ color: 'var(--theme-accent)' }}
-            className="hidden min-[400px]:inline-flex w-11 h-11 items-center justify-center active:scale-90 transition-transform" /* the whole bar already opens the player: this arrow only shows where there is room for a 44px target */
+            className="hidden min-[400px]:inline-flex w-11 h-11 items-center justify-center active:scale-90 transition-transform rounded-full" /* the whole bar already opens the player: this arrow only shows where there is room for a 44px target */
             title="Expand player"
             aria-label="Expand player"
           >
-            <ChevronUp className="w-5 h-5" />
+            <ChevronUp className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
       </div>

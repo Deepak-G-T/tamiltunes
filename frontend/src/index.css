@@ -99,7 +99,7 @@
     --accent-red-hover: #fb7185;
     --text-primary: #FFFFFF;
     --text-secondary: #B3B3B8;
-    --text-subdued: #71717A;
+    --text-subdued: #A1A1AA;
     --border-dark: #27272A;
   }
 
@@ -135,6 +135,12 @@
     overflow-x: hidden;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  /* High-contrast keyboard focus indicator across all interactive elements */
+  :is(a, button, input, select, textarea, [role="button"], [role="menuitem"], [tabindex]):focus-visible {
+    outline: 2px solid var(--theme-accent, #ffffff);
+    outline-offset: 2px;
   }
 }
 

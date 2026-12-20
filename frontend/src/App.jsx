@@ -40,6 +40,7 @@ const AdminUsers = lazy(() => import('./pages/admin/AdminUsers'));
 const AdminSongs = lazy(() => import('./pages/admin/AdminSongs'));
 const AdminHomeContent = lazy(() => import('./pages/admin/AdminHomeContent'));
 const AdminModeration = lazy(() => import('./pages/admin/AdminModeration'));
+const AdminReports = lazy(() => import('./pages/admin/AdminReports'));
 const AdminSettings = lazy(() => import('./pages/admin/AdminSettings'));
 
 function App() {
@@ -75,6 +76,7 @@ function App() {
                   <Route path="songs" element={<AdminSongs />} />
                   <Route path="home-content" element={<AdminHomeContent />} />
                   <Route path="moderation" element={<AdminModeration />} />
+                  <Route path="reports" element={<AdminReports />} />
                   <Route path="playlists" element={<AdminModeration />} />
                   <Route path="settings" element={<AdminSettings />} />
                 </Route>

@@ -6,6 +6,7 @@ import { useSongActions } from '../common/SongActionsSheet';
 import { useLongPress } from '../../hooks/useLongPress';
 import { haptic } from '../../lib/haptics';
 import { isCompilation } from '../../lib/songIdentity';
+import { normalizeSongMetadata } from '../../lib/songMetadata';
 
 const OTHER_VERSIONS_LIMIT = 5;
 
@@ -48,6 +49,7 @@ const formatLangLabel = (lang) => {
 
 /** `radio`: playing this card starts a radio from the song instead of following `playlist` (used for search results). */
 const SongCard = ({ song, playlist, radio = false, showLanguage = false, onAddToPlaylist, onToggleFavorite, isFavorite }) => {
+  const meta = normalizeSongMetadata(song);
   const actions = useSongActions();
   const queueFor = radio ? null : playlist;
   const playable = song.isPlayable !== false && Boolean(song.streamUrl || song.source === 'youtube' || song.videoId);
@@ -164,11 +166,11 @@ const SongCard = ({ song, playlist, radio = false, showLanguage = false, onAddTo
           {isCurrent && isPlaying && <Equalizer />}
           {song.videoId && <Video className="w-3.5 h-3.5 flex-shrink-0 text-zinc-300" role="img" aria-label="Has a video" data-testid="song-video-icon" />}
           <h3 className={`text-sm font-bold truncate ${isCurrent ? 'text-brand-400' : 'text-white'}`}>
-            {song.title}
+            {meta.title}
           </h3>
         </div>
         <p className="text-[13px] text-zinc-400 line-clamp-2 mt-1 leading-snug">
-          {song.artist || song.singers || song.subtitle}
+          {meta.singers || meta.artist || song.subtitle}
         </p>
         {showLanguage && song.language && (
           <span

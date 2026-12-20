@@ -26,6 +26,7 @@ import meRoutes from './routes/meRoutes.js';
 import homeRoutes from './routes/homeRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import themeRoutes from './routes/themeRoutes.js';
+import songReportRoutes from './routes/songReportRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -114,6 +115,7 @@ app.use('/api/home', loginGate, homeRoutes);
 app.use('/api/profile', loginGate, profileRoutes);
 app.use('/api/users', loginGate, userRoutes);
 app.use('/api/theme', loginGate, themeRoutes);
+app.use('/api', loginGate, songReportRoutes);
 app.use('/api', loginGate, songVideoRoutes);
 app.use('/api/admin/videos', adminVideoRoutes);
 app.use('/api/admin', adminRoutes);

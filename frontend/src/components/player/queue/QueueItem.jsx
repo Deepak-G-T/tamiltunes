@@ -4,6 +4,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, MoreHorizontal, X, Check, Trash2, Video } from 'lucide-react';
 import SafeImage from '../../common/SafeImage';
 import { formatClock, ROW_HEIGHT } from '../../../lib/queueView';
+import { normalizeSongMetadata } from '../../../lib/songMetadata';
 
 const SWIPE_REMOVE_PX = 90;
 
@@ -13,6 +14,7 @@ const SWIPE_REMOVE_PX = 90;
  */
 const QueueItem = ({ entry, index, tabStop, selectMode, selected, onPlay, onRemove, onToggleSelect, onOpenMenu, onFocusRow }) => {
   const { song, uid, origin } = entry;
+  const meta = normalizeSongMetadata(song);
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging, isSorting, index: slot, overIndex, activeIndex } = useSortable({ id: uid, disabled: selectMode });
   const dropHere = isSorting && !isDragging && overIndex === slot && activeIndex !== slot; // where the dragged song will land
   const lineAtBottom = activeIndex < slot;
@@ -97,11 +99,11 @@ const QueueItem = ({ entry, index, tabStop, selectMode, selected, onPlay, onRemo
           <SafeImage src={song.image} alt="" className="w-11 h-11 rounded-md object-cover flex-shrink-0 bg-surface-4" />
           <span className="min-w-0 flex-1">
             {/* the title wraps to two lines; the artists stay on one line (the full list is in the tooltip and at the top of the "..." menu) */}
-            <span dir="auto" title={song.title} className="text-sm font-semibold text-white leading-snug line-clamp-2 break-words" data-testid="queue-row-title">{song.title}</span>
-            <span dir="auto" title={song.artist || song.singers} className="flex items-center gap-1.5 text-xs text-zinc-400 leading-[1.4]" data-testid="queue-row-artist">
+            <span dir="auto" title={meta.title} className="text-sm font-semibold text-white leading-snug line-clamp-2 break-words" data-testid="queue-row-title">{meta.title}</span>
+            <span dir="auto" title={meta.artist} className="flex items-center gap-1.5 text-xs text-zinc-400 leading-[1.4]" data-testid="queue-row-artist">
               {origin === 'radio' && <span style={{ backgroundColor: 'rgb(var(--theme-accent-rgb) / 0.16)', color: 'var(--theme-accent)' }} className="flex-shrink-0 px-1.5 rounded text-[10px] font-bold uppercase tracking-wide">Autoplay</span>}
               {song.videoId && <Video className="w-3.5 h-3.5 flex-shrink-0 text-zinc-300" aria-label="Has a video" role="img" data-testid="row-video-icon" />}
-              <span className="truncate">{song.artist || song.singers}{song.why && <span style={{ color: 'var(--theme-accent-2)' }}> · {song.why}</span>}</span>
+              <span className="truncate">{meta.artist}{song.why && <span style={{ color: 'var(--theme-accent-2)' }}> · {song.why}</span>}</span>
             </span>
           </span>
         </button>

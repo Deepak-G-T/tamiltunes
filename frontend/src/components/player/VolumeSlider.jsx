@@ -21,13 +21,14 @@ const VolumeSlider = ({ volume, isMuted, onVolumeChange, onToggleMute, className
         onClick={onToggleMute}
         title={isMuted ? 'Unmute' : 'Mute'}
         aria-label={isMuted ? 'Unmute' : 'Mute'}
+        aria-pressed={!!isMuted}
         style={{ color: 'var(--theme-text-muted)' }}
         className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full hover:bg-white/10 transition-colors flex-shrink-0"
       >
         {getIcon()}
       </button>
 
-      <div className={`relative h-11 flex items-center ${trackClassName}`}>
+      <div className={`relative h-11 flex items-center rounded-full [&:has(:focus-visible)]:ring-2 [&:has(:focus-visible)]:ring-[var(--theme-accent)] [&:has(:focus-visible)]:ring-offset-2 [&:has(:focus-visible)]:ring-offset-black ${trackClassName}`}>
         <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
           <div
             className="h-full rounded-full transition-colors"
@@ -42,6 +43,10 @@ const VolumeSlider = ({ volume, isMuted, onVolumeChange, onToggleMute, className
           value={currentVolume}
           onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
           aria-label="Volume"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(currentVolume * 100)}
+          aria-valuetext={`${Math.round(currentVolume * 100)}%`}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer touch-pan-x"
           title={`Volume ${Math.round(currentVolume * 100)}%`}
         />

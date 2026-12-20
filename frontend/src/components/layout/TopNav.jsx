@@ -46,18 +46,22 @@ const TopNav = ({ onToggleMobileSidebar }) => {
 
         <div className="hidden sm:flex items-center gap-1.5">
           <button
+            type="button"
             onClick={() => navigate(-1)}
             title="Go back"
-            className="w-8 h-8 rounded-full bg-black/60 flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
+            aria-label="Go back"
+            className="w-11 h-11 rounded-full bg-black/60 flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
           >
-            <ChevronLeft className="w-4 h-4" />
+            <ChevronLeft className="w-5 h-5" aria-hidden="true" />
           </button>
           <button
+            type="button"
             onClick={() => navigate(1)}
             title="Go forward"
-            className="w-8 h-8 rounded-full bg-black/60 flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
+            aria-label="Go forward"
+            className="w-11 h-11 rounded-full bg-black/60 flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
           >
-            <ChevronRight className="w-4 h-4" />
+            <ChevronRight className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -70,7 +74,7 @@ const TopNav = ({ onToggleMobileSidebar }) => {
             const q = navQuery.trim();
             navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
           }}
-          className="hidden sm:flex flex-1 max-w-md mx-4 items-center gap-2 px-3.5 h-10 rounded-full bg-surface-2/90 border border-zinc-800/80 focus-within:border-brand-500/70 transition-colors"
+          className="hidden sm:flex flex-1 max-w-md mx-4 items-center gap-2 px-3.5 min-h-11 rounded-full bg-surface-2/90 border border-zinc-800/80 focus-within:border-brand-500/70 transition-colors"
         >
           <Search className="w-4 h-4 text-zinc-400 flex-shrink-0" aria-hidden="true" />
           <input
@@ -79,16 +83,16 @@ const TopNav = ({ onToggleMobileSidebar }) => {
             onChange={(e) => setNavQuery(e.target.value)}
             placeholder="Search songs, albums, artists, videos..."
             aria-label="Quick search"
-            className="w-full bg-transparent text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+            className="w-full bg-transparent text-xs sm:text-sm text-white placeholder:text-zinc-400 focus:outline-none"
           />
           <button
             type="button"
             onClick={() => navigate('/search?voice=1')}
             aria-label="Voice search"
             title="Voice search"
-            className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition-colors flex-shrink-0"
+            className="min-w-11 min-h-11 -my-2 -mr-2 inline-flex items-center justify-center rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition-colors flex-shrink-0"
           >
-            <Mic className="w-4 h-4" />
+            <Mic className="w-4 h-4" aria-hidden="true" />
           </button>
         </form>
       )}
@@ -98,8 +102,12 @@ const TopNav = ({ onToggleMobileSidebar }) => {
         {isAuthenticated ? (
           <div className="relative" ref={dropdownRef}>
             <button
+              type="button"
               onClick={() => setDropdownOpen(!dropdownOpen)}
-              className="flex items-center gap-2.5 p-1 pr-3 rounded-full bg-black/60 hover:bg-surface-3 transition-colors"
+              aria-label="Account menu"
+              aria-expanded={dropdownOpen}
+              aria-haspopup="menu"
+              className="flex items-center gap-2.5 min-h-11 px-2 pr-3 rounded-full bg-black/60 hover:bg-surface-3 transition-colors"
             >
               <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-brand-600 to-brand-500 flex items-center justify-center text-xs font-bold text-white shadow-sm">
                 {user?.name ? user.name[0].toUpperCase() : 'U'}

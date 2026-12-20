@@ -1,6 +1,7 @@
 import express from 'express';
 import { requireAdmin } from '../middleware/requireAdmin.js';
 import * as adminCtrl from '../controllers/adminController.js';
+import { listAdminReports, getAdminReport, updateAdminReportStatus } from '../controllers/songReportController.js';
 
 const router = express.Router();
 
@@ -50,5 +51,10 @@ router.post('/2fa/disable', adminCtrl.disable2FA);
 
 // 10. Missing song queries (counts only)
 router.get('/missing-songs', adminCtrl.listMissingSongQueries);
+
+// 11. Song Problem Reports
+router.get('/reports', listAdminReports);
+router.get('/reports/:id', getAdminReport);
+router.patch('/reports/:id', updateAdminReportStatus);
 
 export default router;

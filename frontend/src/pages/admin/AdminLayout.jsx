@@ -9,7 +9,8 @@ import {
   ListMusic,
   Settings,
   ArrowLeft,
-  Music2
+  Music2,
+  Flag,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -19,6 +20,7 @@ const NAV_ITEMS = [
   { to: '/admin/songs', label: 'Songs', icon: Music },
   { to: '/admin/home-content', label: 'Home Content', icon: Home },
   { to: '/admin/moderation', label: 'Moderation', icon: MessageSquare },
+  { to: '/admin/reports', label: 'Reports', icon: Flag },
   { to: '/admin/playlists', label: 'Playlists', icon: ListMusic },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
 ];

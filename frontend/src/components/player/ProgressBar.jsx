@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { computePreviewTime } from '../../lib/playerGestures';
 
 const formatTime = (seconds) => {
   if (isNaN(seconds) || seconds < 0) return '0:00';
@@ -10,6 +11,8 @@ const formatTime = (seconds) => {
 const ProgressBar = ({ currentTime, duration, onSeek, isBuffering }) => {
   const [dragging, setDragging] = useState(false);
   const [dragTime, setDragTime] = useState(0);
+  const [hovering, setHovering] = useState(false);
+  const [hoverPreview, setHoverPreview] = useState({ time: 0, bubbleLeftPercent: 8 });
 
   // How far the audio is downloaded (HTML5 engine only; the YouTube player has its own bar)
   const [bufferedEnd, setBufferedEnd] = useState(0);
@@ -40,14 +43,41 @@ const ProgressBar = ({ currentTime, duration, onSeek, isBuffering }) => {
 
   const stopDrag = () => setDragging(false);
 
+  const handlePointerMove = (e) => {
+    if (!duration || duration <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const preview = computePreviewTime({
+      clientX: e.clientX,
+      rectLeft: rect.left,
+      rectWidth: rect.width,
+      duration,
+    });
+    setHoverPreview({ time: preview.time, bubbleLeftPercent: preview.bubbleLeftPercent });
+    setHovering(true);
+  };
+
+  const stopPreview = () => {
+    setHovering(false);
+    setDragging(false);
+  };
+
+  const showBubble = (dragging || hovering) && duration > 0;
+  const bubbleTime = dragging ? dragTime : hoverPreview.time;
+  const bubbleLeft = dragging ? Math.min(92, Math.max(8, progressPercent)) : hoverPreview.bubbleLeftPercent;
+
   return (
     <div className="w-full flex items-center gap-3 text-sm select-none" style={{ color: 'var(--theme-text-muted)' }}>
-      <span data-testid="progress-current" className="w-12 flex-shrink-0 text-right text-sm tabular-nums font-medium">
+      <span data-testid="progress-current" className="min-w-12 flex-shrink-0 text-right text-sm tabular-nums font-medium">
         {formatTime(shown)}
       </span>
 
       {/* 44px-tall touch target around a thicker high-contrast track; the track grows and a glowing thumb appears while touched */}
-      <div className="relative flex-1 flex items-center group h-11">
+      <div
+        onPointerMove={handlePointerMove}
+        onPointerLeave={stopPreview}
+        onPointerCancel={stopPreview}
+        className="relative flex-1 flex items-center group h-11 rounded-full [&:has(:focus-visible)]:ring-2 [&:has(:focus-visible)]:ring-[var(--theme-accent)] [&:has(:focus-visible)]:ring-offset-2 [&:has(:focus-visible)]:ring-offset-black"
+      >
         <div
           className={`relative w-full rounded-full overflow-hidden transition-all duration-150 ${
             dragging ? 'h-2.5' : 'h-1.5 group-hover:h-2'
@@ -83,18 +113,18 @@ const ProgressBar = ({ currentTime, duration, onSeek, isBuffering }) => {
           }}
         />
 
-        {/* Time bubble while scrubbing */}
-        {dragging && (
+        {/* Time bubble while scrubbing or hovering */}
+        {showBubble && (
           <span
             data-testid="scrub-time"
-            className="pointer-events-none absolute -top-6 -translate-x-1/2 px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums shadow-lg"
+            className="pointer-events-none absolute -top-6 -translate-x-1/2 px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums shadow-lg whitespace-nowrap"
             style={{
-              left: `${Math.min(92, Math.max(8, progressPercent))}%`,
+              left: `${bubbleLeft}%`,
               backgroundColor: 'var(--theme-accent)',
               color: 'var(--theme-on-accent)',
             }}
           >
-            {formatTime(dragTime)}
+            {formatTime(bubbleTime)}
           </span>
         )}
 
@@ -113,12 +143,17 @@ const ProgressBar = ({ currentTime, duration, onSeek, isBuffering }) => {
           onPointerUp={stopDrag}
           onPointerCancel={stopDrag}
           onBlur={stopDrag}
+          aria-label="Seek playback"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration || 100)}
+          aria-valuenow={Math.round(shown || 0)}
+          aria-valuetext={`${formatTime(shown)} of ${formatTime(duration)}`}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
           title="Seek playback"
         />
       </div>
 
-      <span data-testid="progress-duration" className="w-12 flex-shrink-0 text-left text-sm tabular-nums font-medium">
+      <span data-testid="progress-duration" className="min-w-12 flex-shrink-0 text-left text-sm tabular-nums font-medium">
         {formatTime(duration)}
       </span>
     </div>

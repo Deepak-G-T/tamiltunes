@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { classifyDoubleTap, useLongPress } from '../../lib/playerGestures';
+import { normalizeSongMetadata } from '../../lib/songMetadata';
 import { useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import {
@@ -140,10 +142,12 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
     }
   };
   // Songs carry no artist or album ids, so a name opens the search for it (artist and album cards are the first results)
+  const meta = normalizeSongMetadata(currentSong);
   const openSearch = (name) => { haptic(10); onClose(); navigate(`/search?q=${encodeURIComponent(name)}`); };
-  const artistNames = String(currentSong?.artist || currentSong?.singers || '').split(/\s*(?:,|&| and )\s*/).map((n) => n.trim()).filter(Boolean);
+  const artistNames = meta.singersList;
   const squash = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  const showAlbumChip = Boolean(currentSong?.album) && squash(currentSong.album) !== squash(currentSong.title);
+  const displayAlbum = meta.movie || meta.album;
+  const showAlbumChip = Boolean(displayAlbum) && squash(displayAlbum) !== squash(meta.title);
 
   // Lock body scroll when full screen player is open on mobile
   useEffect(() => {
@@ -157,6 +161,63 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
     };
   }, [isOpen]);
 
+  const [seekFeedback, setSeekFeedback] = useState(null);
+  const [swipeFeedback, setSwipeFeedback] = useState(null);
+  const lastTapRef = useRef(null);
+  const downPtRef = useRef(null);
+  const feedbackTimerRef = useRef(null);
+  const swipeTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    clearTimeout(feedbackTimerRef.current);
+    clearTimeout(swipeTimerRef.current);
+  }, []);
+
+  const triggerSwipeFeedback = (dir) => {
+    clearTimeout(swipeTimerRef.current);
+    setSwipeFeedback(dir);
+    swipeTimerRef.current = setTimeout(() => setSwipeFeedback(null), 380);
+  };
+
+  const handleArtPointerDown = (e) => {
+    if (activeEngine === 'youtube') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    downPtRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handleArtPointerUp = (e) => {
+    if (activeEngine === 'youtube' || !downPtRef.current) return;
+    const dx = e.clientX - downPtRef.current.x;
+    const dy = e.clientY - downPtRef.current.y;
+    downPtRef.current = null;
+    // Ignore drags/swipes so they never register as a tap
+    if (Math.hypot(dx, dy) > 16) {
+      lastTapRef.current = null;
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const now = Date.now();
+    const side = classifyDoubleTap({
+      lastTap: lastTapRef.current,
+      now,
+      x: e.clientX,
+      y: e.clientY,
+      rectLeft: rect.left,
+      rectWidth: rect.width,
+    });
+    if (side) {
+      lastTapRef.current = null;
+      const deltaSec = side === 'left' ? -10 : 10;
+      seek(seekByDelta({ currentTime, duration, deltaSec }));
+      haptic(10);
+      clearTimeout(feedbackTimerRef.current);
+      setSeekFeedback({ side, label: side === 'left' ? '-10s' : '+10s' });
+      feedbackTimerRef.current = setTimeout(() => setSeekFeedback(null), 650);
+    } else {
+      lastTapRef.current = { x: e.clientX, y: e.clientY, time: now };
+    }
+  };
+
   // Swipe down (artwork or top bar) closes; swipe left/right on the artwork = next/previous song.
   // Never attached to the sliders or buttons, so they keep working normally.
   const artSwipe = useSwipe({
@@ -166,12 +227,24 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
     },
     onSwipeLeft: () => {
       haptic(10);
+      triggerSwipeFeedback('next');
       nextTrack();
     },
     onSwipeRight: () => {
       haptic(10);
+      triggerSwipeFeedback('prev');
       previousTrack();
     }
+  });
+  const nextLongPress = useLongPress({
+    onTap: () => {
+      haptic(10);
+      nextTrack();
+    },
+    onLongPress: () => {
+      haptic(14);
+      setView('queue');
+    },
   });
   const topSwipe = useSwipe({
     onSwipeDown: () => {
@@ -376,42 +449,79 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             </div>
           </>
         )}
-        {activeEngine !== 'youtube' && activeStyle === 'artwork' && (
-          <ArtworkStage
-            song={currentSong}
-            fallbackImage={MUSIC_COVER_FALLBACK}
-            isPlaying={isPlaying}
-            isBuffering={isBuffering}
-            animateVisuals={animateVisuals}
-            reduceEffects={reduceEffects}
-            artSwipe={artSwipe}
-          />
-        )}
-        {activeEngine !== 'youtube' && activeStyle === 'vinyl' && (
-          <VinylStage
-            song={currentSong}
-            fallbackImage={MUSIC_COVER_FALLBACK}
-            isPlaying={isPlaying}
-            isBuffering={isBuffering}
-            animateVisuals={animateVisuals}
-            reduceEffects={reduceEffects}
-            currentTime={currentTime}
-            duration={duration}
-            artSwipe={artSwipe}
-          />
-        )}
-        {activeEngine !== 'youtube' && activeStyle === 'cassette' && (
-          <CassetteDeck
-            song={currentSong}
-            fallbackImage={MUSIC_COVER_FALLBACK}
-            isPlaying={isPlaying}
-            isBuffering={isBuffering}
-            animateVisuals={animateVisuals}
-            reduceEffects={reduceEffects}
-            currentTime={currentTime}
-            duration={duration}
-            artSwipe={artSwipe}
-          />
+        {activeEngine !== 'youtube' && (
+          <div
+            data-testid="fs-artwork-gesture-zone"
+            onPointerDown={handleArtPointerDown}
+            onPointerUp={handleArtPointerUp}
+            onPointerCancel={() => { downPtRef.current = null; }}
+            className={`relative flex items-center justify-center transition-transform ${
+              !reduceEffects && swipeFeedback === 'next'
+                ? '-translate-x-2 duration-150'
+                : !reduceEffects && swipeFeedback === 'prev'
+                  ? 'translate-x-2 duration-150'
+                  : 'translate-x-0 duration-200'
+            }`}
+          >
+            {activeStyle === 'artwork' && (
+              <ArtworkStage
+                song={currentSong}
+                fallbackImage={MUSIC_COVER_FALLBACK}
+                isPlaying={isPlaying}
+                isBuffering={isBuffering}
+                animateVisuals={animateVisuals}
+                reduceEffects={reduceEffects}
+                artSwipe={artSwipe}
+              />
+            )}
+            {activeStyle === 'vinyl' && (
+              <VinylStage
+                song={currentSong}
+                fallbackImage={MUSIC_COVER_FALLBACK}
+                isPlaying={isPlaying}
+                isBuffering={isBuffering}
+                animateVisuals={animateVisuals}
+                reduceEffects={reduceEffects}
+                currentTime={currentTime}
+                duration={duration}
+                artSwipe={artSwipe}
+              />
+            )}
+            {activeStyle === 'cassette' && (
+              <CassetteDeck
+                song={currentSong}
+                fallbackImage={MUSIC_COVER_FALLBACK}
+                isPlaying={isPlaying}
+                isBuffering={isBuffering}
+                animateVisuals={animateVisuals}
+                reduceEffects={reduceEffects}
+                currentTime={currentTime}
+                duration={duration}
+                artSwipe={artSwipe}
+              />
+            )}
+            {seekFeedback && (
+              <div
+                data-testid="seek-gesture-feedback"
+                role="status"
+                aria-live="polite"
+                className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-30 px-3 py-1.5 rounded-full bg-black/75 border border-white/20 text-white text-xs font-bold shadow-xl backdrop-blur-sm ${
+                  seekFeedback.side === 'left' ? 'left-3' : 'right-3'
+                }`}
+              >
+                {seekFeedback.label}
+              </div>
+            )}
+            {swipeFeedback && (
+              <div
+                data-testid="swipe-gesture-feedback"
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-black/75 border border-white/15 text-white text-[11px] font-semibold shadow-lg"
+              >
+                {swipeFeedback === 'next' ? 'Next track' : 'Previous track'}
+              </div>
+            )}
+          </div>
         )}
         {activeEngine !== 'youtube' && activeStyle === 'classic' && (
         <div
@@ -499,7 +609,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
               }`}
             >
               <MarqueeText
-                text={currentSong.title}
+                text={meta.title}
                 align="left"
                 className={`font-extrabold tracking-tight leading-tight ${
                   activeStyle === 'classic' ? 'text-xl sm:text-2xl md:text-3xl' : 'text-xl sm:text-2xl md:text-3xl lg:text-[2.15rem]'
@@ -522,10 +632,10 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
               ))}
             </p>
             {showAlbumChip && (
-              <button type="button" onClick={() => openSearch(currentSong.album)} aria-label={`Open ${currentSong.album}`} data-testid="fs-album-chip"
+              <button type="button" onClick={() => openSearch(displayAlbum)} aria-label={`Open ${displayAlbum}`} data-testid="fs-album-chip"
                 style={{ backgroundColor: 'rgb(var(--theme-accent-rgb) / 0.16)', color: 'var(--theme-accent)', borderColor: 'var(--theme-border)' }}
                 className="inline-flex max-w-full mt-2 px-2.5 py-1 rounded-full border text-xs font-semibold hover:opacity-90 transition-opacity">
-                <span className="truncate">{currentSong.album}</span>
+                <span className="truncate">{displayAlbum}</span>
               </button>
             )}
           </div>
@@ -612,29 +722,32 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         {/* Transport controls */}
         <div className="flex items-center justify-between mb-3">
           <button
+            type="button"
             onClick={toggleShuffle}
             aria-label={`Shuffle ${isShuffle ? 'On' : 'Off'}`}
             aria-pressed={isShuffle}
             style={{ color: isShuffle ? 'var(--theme-accent)' : 'var(--theme-text-muted)' }}
-            className="relative w-11 h-11 inline-flex items-center justify-center transition-colors active:scale-90 focus-visible:outline-none"
+            className="relative w-11 h-11 inline-flex items-center justify-center rounded-full transition-colors active:scale-90"
           >
-            <Shuffle className="w-5 h-5" />
+            <Shuffle className="w-5 h-5" aria-hidden="true" />
             {isShuffle && <span aria-hidden="true" data-testid="shuffle-dot" style={{ backgroundColor: 'var(--theme-accent)' }} className="absolute bottom-1 w-1 h-1 rounded-full" />}
           </button>
 
           <button
+            type="button"
             onClick={() => {
               haptic(10);
               previousTrack();
             }}
             aria-label="Previous track"
             style={{ color: 'var(--theme-text)' }}
-            className="w-12 h-12 inline-flex items-center justify-center active:scale-90 focus-visible:outline-none transition-all opacity-90 hover:opacity-100"
+            className="w-12 h-12 inline-flex items-center justify-center rounded-full active:scale-90 transition-all opacity-90 hover:opacity-100"
           >
-            <SkipBack className="w-7 h-7" />
+            <SkipBack className="w-7 h-7" aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={() => {
               haptic(12);
               togglePlay();
@@ -646,31 +759,43 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
               color: 'var(--theme-on-accent)',
               boxShadow: '0 10px 28px rgb(var(--theme-accent-rgb) / 0.38)',
             }}
-            className="w-16 h-16 flex-shrink-0 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 focus-visible:outline-none transition-all"
+            className="w-16 h-16 flex-shrink-0 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-all"
           >
-            {isPlaying ? <Pause className="w-7 h-7" /> : <Play className="w-7 h-7 ml-1" />}
+            {isPlaying ? <Pause className="w-7 h-7" aria-hidden="true" /> : <Play className="w-7 h-7 ml-1" aria-hidden="true" />}
           </button>
 
           <button
-            onClick={() => {
-              haptic(10);
-              nextTrack();
-            }}
+            type="button"
+            onPointerDown={nextLongPress.onPointerDown}
+            onPointerMove={nextLongPress.onPointerMove}
+            onPointerUp={nextLongPress.onPointerUp}
+            onPointerCancel={nextLongPress.onPointerCancel}
+            onPointerLeave={nextLongPress.onPointerLeave}
+            onContextMenu={nextLongPress.onContextMenu}
+            onClick={() => nextLongPress.consumeClick()}
             aria-label="Next track"
+            title="Next track (hold for queue)"
             style={{ color: 'var(--theme-text)' }}
-            className="w-12 h-12 inline-flex items-center justify-center active:scale-90 focus-visible:outline-none transition-all opacity-90 hover:opacity-100"
+            className="relative w-12 h-12 inline-flex items-center justify-center rounded-full active:scale-90 transition-all opacity-90 hover:opacity-100 select-none"
           >
-            <SkipForward className="w-7 h-7" />
+            <SkipForward className="w-7 h-7" aria-hidden="true" />
+            <span
+              aria-hidden="true"
+              data-testid="next-hold-hint"
+              style={{ backgroundColor: 'var(--theme-text-muted)' }}
+              className="absolute bottom-1 w-3 h-0.5 rounded-full opacity-45"
+            />
           </button>
 
           <button
+            type="button"
             onClick={toggleRepeat}
             aria-label={`Repeat: ${repeatMode}`}
             aria-pressed={repeatMode !== 'off'}
             style={{ color: repeatMode !== 'off' ? 'var(--theme-accent)' : 'var(--theme-text-muted)' }}
-            className="relative w-11 h-11 inline-flex items-center justify-center transition-colors active:scale-90 focus-visible:outline-none"
+            className="relative w-11 h-11 inline-flex items-center justify-center rounded-full transition-colors active:scale-90"
           >
-            {repeatMode === 'one' ? <Repeat1 className="w-5 h-5" /> : <Repeat className="w-5 h-5" />}
+            {repeatMode === 'one' ? <Repeat1 className="w-5 h-5" aria-hidden="true" /> : <Repeat className="w-5 h-5" aria-hidden="true" />}
             {repeatMode !== 'off' && <span aria-hidden="true" data-testid="repeat-dot" style={{ backgroundColor: 'var(--theme-accent)' }} className="absolute bottom-1 w-1 h-1 rounded-full" />}
           </button>
         </div>

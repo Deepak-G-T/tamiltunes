@@ -171,3 +171,10 @@ export const googleLoginLimiter = rateLimit({
   legacyHeaders: false,
   message: { success: false, message: 'Too many sign-in attempts, please try again after 15 minutes' }
 });
+
+// Song problem reports: prevent spam while allowing legitimate issue reports
+export const songReportLimiter = perUser({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: 'Too many song reports, please try again later'
+});

@@ -79,11 +79,12 @@ const BottomSheet = ({ open, onClose, title, subtitle, children, footer, tall = 
             {subtitle && <p className="text-[11px] text-zinc-400 truncate">{subtitle}</p>}
           </div>
           <button
+            type="button"
             onClick={onClose}
             aria-label="Close"
-            className="press p-2 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-400"
+            className="press min-w-11 min-h-11 inline-flex items-center justify-center rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-400"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
         )}

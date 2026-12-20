@@ -43,6 +43,10 @@ export const adminApi = {
   updateSettings: (data) => api.put('/admin/settings', data).then((r) => r.data),
 
   // Audit Logs
+  // Song Problem Reports
+  getReports: (params) => api.get('/admin/reports', { params }).then((r) => r.data),
+  getReport: (id) => api.get(`/admin/reports/${encodeURIComponent(id)}`).then((r) => r.data),
+  updateReportStatus: (id, data) => api.patch(`/admin/reports/${encodeURIComponent(id)}`, data).then((r) => r.data),
   getAuditLogs: (params) => api.get('/admin/audit-logs', { params }).then((r) => r.data),
 
   // Missing song queries (counts only)

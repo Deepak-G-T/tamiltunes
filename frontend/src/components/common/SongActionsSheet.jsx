@@ -1,8 +1,11 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Play, ListStart, ListPlus, ListMusic, User as UserIcon, Radio, Trash2, Disc3, Sparkles } from 'lucide-react';
+import { Play, ListStart, ListPlus, ListMusic, User as UserIcon, Radio, Trash2, Disc3, Sparkles, Info, Flag } from 'lucide-react';
 import BottomSheet from './BottomSheet';
+import SongInfoSheet from './SongInfoSheet';
+import SongReportDialog from './SongReportDialog';
 import { useAudio } from '../../context/AudioContext';
+import { normalizeSongMetadata } from '../../lib/songMetadata';
 
 const Ctx = createContext({ open: () => {} });
 
@@ -19,16 +22,17 @@ const Row = ({ icon: Icon, children, onClick, className = 'text-white' }) => (
   </button>
 );
 
-const SongActionsSheet = ({ target, onClose }) => {
+const SongActionsSheet = ({ target, onClose, onOpenInfo, onOpenReport }) => {
   const navigate = useNavigate();
   const { startRadio, playNext, addToQueue } = useAudio();
   if (!target) return null;
   const { song, onAddToPlaylist, onRemoveFromPlaylist, onOpenPlayerStyle, onOpenDynamicTheme } = target;
+  const meta = normalizeSongMetadata(song);
   const go = (fn) => () => { onClose(); fn(); };
 
   return (
-    <BottomSheet open onClose={onClose} title={song.title} subtitle={song.artist || song.singers}>
-      <div role="menu" aria-label={`Actions for ${song.title}`} className="py-2">
+    <BottomSheet open onClose={onClose} title={meta.title} subtitle={meta.artist}>
+      <div role="menu" aria-label={`Actions for ${meta.title}`} className="py-2">
         <Row icon={Play} onClick={go(() => startRadio(song))}>Play now</Row>
         <Row icon={Radio} onClick={go(() => startRadio(song))}>Start radio from this song</Row>
         <Row icon={ListStart} onClick={go(() => { playNext(song); })}>Play next</Row>
@@ -37,7 +41,11 @@ const SongActionsSheet = ({ target, onClose }) => {
         {onRemoveFromPlaylist && <Row icon={Trash2} className="text-rose-400" onClick={go(() => onRemoveFromPlaylist(song))}>Remove from playlist</Row>}
         {onOpenPlayerStyle && <Row icon={Disc3} onClick={go(onOpenPlayerStyle)}>Player style</Row>}
         {onOpenDynamicTheme && <Row icon={Sparkles} onClick={go(onOpenDynamicTheme)}>Dynamic theme</Row>}
-        <Row icon={UserIcon} onClick={go(() => navigate(`/search?q=${encodeURIComponent(String(song.artist || song.singers || '').split(',')[0].trim())}`))}>Go to artist</Row>
+        <Row icon={Info} onClick={go(() => onOpenInfo(song))}>Song info</Row>
+        <Row icon={Flag} onClick={go(() => onOpenReport(song))}>Report a problem</Row>
+        {meta.primaryArtist && (
+          <Row icon={UserIcon} onClick={go(() => navigate(`/search?q=${encodeURIComponent(meta.primaryArtist)}`))}>Go to artist</Row>
+        )}
       </div>
     </BottomSheet>
   );
@@ -45,12 +53,21 @@ const SongActionsSheet = ({ target, onClose }) => {
 
 export function SongActionsProvider({ children }) {
   const [target, setTarget] = useState(null);
+  const [infoSong, setInfoSong] = useState(null);
+  const [reportSong, setReportSong] = useState(null);
   const open = useCallback((song, opts = {}) => setTarget({ song, ...opts }), []);
   const value = useMemo(() => ({ open }), [open]);
   return (
     <Ctx.Provider value={value}>
       {children}
-      <SongActionsSheet target={target} onClose={() => setTarget(null)} />
+      <SongActionsSheet
+        target={target}
+        onClose={() => setTarget(null)}
+        onOpenInfo={(song) => setInfoSong(song)}
+        onOpenReport={(song) => setReportSong(song)}
+      />
+      <SongInfoSheet song={infoSong} open={Boolean(infoSong)} onClose={() => setInfoSong(null)} />
+      <SongReportDialog song={reportSong} open={Boolean(reportSong)} onClose={() => setReportSong(null)} />
     </Ctx.Provider>
   );
 }

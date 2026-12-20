@@ -113,3 +113,53 @@ export function formatPlaybackLog() {
 export function clearPlaybackLog() {
   writeStorage([]);
 }
+
+const EVENT_TYPE_MAP = {
+  play: 'playback_started',
+  playing: 'playback_started',
+  playback_started: 'playback_started',
+  error: 'playback_failed',
+  audio_error: 'playback_failed',
+  playback_failed: 'playback_failed',
+  stalled: 'buffering_occurred',
+  waiting: 'buffering_occurred',
+  buffering: 'buffering_occurred',
+  buffering_occurred: 'buffering_occurred',
+  pause: 'playback_stopped',
+  ended: 'playback_stopped',
+  playback_stopped: 'playback_stopped',
+  retry: 'retry',
+};
+
+/**
+ * Extract privacy-safe playback diagnostic events for a specific song.
+ * Includes only relative timestamps, technical event types, and error categories.
+ */
+export function getReportDiagnostics(songId, limit = 20) {
+  const all = readStorage();
+  const matching = songId ? all.filter((e) => e.songId === songId) : all;
+  const recent = matching.slice(-Math.min(25, Math.max(1, limit)));
+  const firstTs = recent[0]?.ts ? Date.parse(recent[0].ts) : Date.now();
+  const baseMs = Number.isNaN(firstTs) ? Date.now() : firstTs;
+
+  const events = [];
+  for (const item of recent) {
+    const rawEvent = String(item.event || '').toLowerCase();
+    const mapped = EVENT_TYPE_MAP[rawEvent] || (rawEvent.includes('error') ? 'playback_failed' : rawEvent.includes('buffer') || rawEvent.includes('stall') ? 'buffering_occurred' : null);
+    if (!mapped) continue;
+    const itemMs = item.ts ? Date.parse(item.ts) : baseMs;
+    const offsetMs = Number.isNaN(itemMs) ? 0 : Math.max(0, itemMs - baseMs);
+    events.push({
+      type: mapped,
+      offsetMs,
+      ...(mapped === 'buffering_occurred' ? { buffering: true } : {}),
+      ...(item.trigger ? { errorCategory: sanitizeShort(item.trigger)?.slice(0, 48) } : {}),
+      ...(item.detail ? { detail: sanitizeShort(item.detail) } : {}),
+    });
+  }
+
+  return {
+    sessionStartedAt: new Date(baseMs).toISOString(),
+    events,
+  };
+}

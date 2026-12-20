@@ -1,4 +1,5 @@
 import { mediaArtwork } from '../lib/mediaSession';
+import { normalizeSongMetadata } from '../lib/songMetadata';
 import React, { createContext, useContext, useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import api from '../services/api';
 import YouTubePlayer from '../components/player/YouTubePlayer';
@@ -35,6 +36,15 @@ import { recordStreamBreadcrumb } from '../lib/monitoring';
 import { loadPlaybackRate, savePlaybackRate, nextPlaybackRate } from '../lib/playbackRate';
 import { nextAspectMode, seekByDelta } from '../lib/vlcVideo';
 import { exitVideoFullscreen } from '../lib/videoFullscreen';
+import {
+  getStoredStreamQuality,
+  setStoredStreamQuality,
+  getStoredDataSaver,
+  setStoredDataSaver,
+  effectiveStreamQuality,
+  shouldSkipPreload,
+  selectCandidateUrls,
+} from '../lib/streamQuality';
 
 const AudioContext = createContext();
 const QUEUE_ACTIONS = ['jumpToUid', 'removeUids', 'moveUidsToQueue', 'reorderByUid', 'clearQueue', 'refreshRecommendations', 'removeCurrentSong', 'playFromHistoryAt', 'saveQueueAsPlaylist', 'toggleStopAfter', 'startSleepTimer', 'cancelSleepTimer', 'setAutoplay', 'continueWithRadio', 'startRadio', 'addToQueue', 'playNext', 'blockSong', 'retryMore'];
@@ -72,6 +82,23 @@ export const AudioProvider = ({ children }) => {
     const next = saveCrossfadeSec(typeof window !== 'undefined' ? window.localStorage : null, sec);
     crossfadeSecRef.current = next;
     setCrossfadeSecState(next);
+  }, []);
+  const [streamQuality, setStreamQualityState] = useState(() => getStoredStreamQuality());
+  const [dataSaver, setDataSaverState] = useState(() => getStoredDataSaver());
+  const streamQualityRef = useRef(streamQuality);
+  const dataSaverRef = useRef(dataSaver);
+  const connectionTypeRef = useRef(undefined);
+  const setStreamQuality = useCallback((q) => {
+    const next = setStoredStreamQuality(q);
+    streamQualityRef.current = next;
+    setStreamQualityState(next);
+    prefetchedUrlsRef.current.clear();
+  }, []);
+  const setDataSaver = useCallback((enabled) => {
+    const next = setStoredDataSaver(enabled);
+    dataSaverRef.current = next;
+    setDataSaverState(next);
+    prefetchedUrlsRef.current.clear();
   }, []);
   const cancelCrossfade = useCallback(() => {
     clearInterval(crossfadeTimerRef.current);
@@ -178,6 +205,9 @@ export const AudioProvider = ({ children }) => {
   }, []);
   const setVideoPrefs = useCallback((patch) => writeVideoPrefs(window.localStorage, patch), []);
   const connectionType = useConnectionType();
+  useEffect(() => {
+    connectionTypeRef.current = connectionType;
+  }, [connectionType]);
   const videoBlocked = videoBlockedByData(videoPrefs, connectionType);
   const videoBlockedRef = useRef(videoBlocked);
   videoBlockedRef.current = videoBlocked;
@@ -381,29 +411,13 @@ export const AudioProvider = ({ children }) => {
     };
   }, [videoSlot, activeEngine]);
 
-  // Build candidate audio URLs for HTML5 engine
-  const buildCandidateUrls = (song) => {
-    const candidates = [];
-    const rawUrl = song.streamUrl || song.downloadUrl || song.media_url;
-
-    if (rawUrl && typeof rawUrl === 'string') {
-      candidates.push(rawUrl);
-
-      // If JioSaavn high-res mp4, add alternate bitrates & backend proxy
-      if (rawUrl.includes('saavncdn.com')) {
-        const url160 = rawUrl.replace(/_320\.mp4$/, '_160.mp4');
-        const url96 = rawUrl.replace(/_96\.mp4$/, '_96.mp4');
-        if (!candidates.includes(url160)) candidates.push(url160);
-        if (!candidates.includes(url96)) candidates.push(url96);
-
-        // Add backend streaming proxy
-        candidates.push(`/api/music/stream?url=${encodeURIComponent(rawUrl)}`);
-        candidates.push(`/api/music/stream?url=${encodeURIComponent(url160)}`);
-      }
-    }
-
-    return candidates;
-  };
+  // Build candidate audio URLs for HTML5 engine respecting quality & Data Saver
+  const buildCandidateUrls = (song) =>
+    selectCandidateUrls(song, {
+      quality: streamQualityRef.current,
+      dataSaver: dataSaverRef.current,
+      connectionType: connectionTypeRef.current,
+    });
 
   // Record listening history after 5 seconds of playback
   const checkRecordHistory = useCallback((song, time) => {
@@ -1680,6 +1694,7 @@ export const AudioProvider = ({ children }) => {
   const nextUpUid = qs.upcoming[0]?.uid;
   const nextUpId = qs.upcoming[0]?.song?.id;
   useEffect(() => {
+    if (shouldSkipPreload({ dataSaver, connectionType })) return undefined;
     const entry = qs.upcoming[0];
     const next = entry?.song;
     if (!entry?.uid || !next || !currentSong || engineFor(next, 'audio', unavailableVideosRef.current) === 'youtube') return undefined;
@@ -1720,12 +1735,13 @@ export const AudioProvider = ({ children }) => {
       } catch { /* preloading is best effort */ }
     }, 400);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [nextUpUid, nextUpId, currentSong?.id, logEvent]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [nextUpUid, nextUpId, currentSong?.id, logEvent, dataSaver, connectionType]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pre-resolve the 2nd upcoming track's URL so double-skips start immediately (URL only, no extra Audio element)
   const secondUpUid = qs.upcoming[1]?.uid;
   const secondUpId = qs.upcoming[1]?.song?.id;
   useEffect(() => {
+    if (shouldSkipPreload({ dataSaver, connectionType })) return undefined;
     const entry = qs.upcoming[1];
     const next = entry?.song;
     if (!entry?.uid || !next || !currentSong || engineFor(next, 'audio', unavailableVideosRef.current) === 'youtube') return undefined;
@@ -1748,7 +1764,7 @@ export const AudioProvider = ({ children }) => {
       } catch { /* best effort */ }
     }, 2500);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [secondUpUid, secondUpId, currentSong?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [secondUpUid, secondUpId, currentSong?.id, dataSaver, connectionType]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // In video mode, fetch the next song's thumbnail ahead of time (the embed API cannot preload a second video without replacing the
   // current one, so the video itself starts when the song does)
@@ -1786,10 +1802,11 @@ export const AudioProvider = ({ children }) => {
     if (!('mediaSession' in navigator)) return;
     if (!currentSong) { navigator.mediaSession.metadata = null; return; }
     try {
+      const meta = normalizeSongMetadata(currentSong);
       navigator.mediaSession.metadata = new window.MediaMetadata({
-        title: currentSong.title,
-        artist: currentSong.artist || currentSong.singers || 'TamilTunes Artist',
-        album: currentSong.album || 'TamilTunes',
+        title: meta.title,
+        artist: meta.artist || 'TamilTunes Artist',
+        album: meta.album || 'TamilTunes',
         artwork: mediaArtwork(currentSong),
       });
     } catch (e) {
@@ -1876,6 +1893,13 @@ export const AudioProvider = ({ children }) => {
         audioInstance: audioRef.current,
         crossfadeSec,
         setCrossfadeSec,
+        streamQuality,
+        setStreamQuality,
+        dataSaver,
+        setDataSaver,
+        effectiveQuality: effectiveStreamQuality({ quality: streamQuality, dataSaver, connectionType }),
+        dataSaverActive: shouldSkipPreload({ dataSaver, connectionType }),
+        connectionType,
         playbackRate,
         setPlaybackRate,
         cyclePlaybackRate,

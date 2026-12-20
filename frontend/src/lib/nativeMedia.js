@@ -1,4 +1,5 @@
 /** Pure helpers for the Android media notification (capacitor-music-controls-plugin). */
+import { normalizeSongMetadata } from './songMetadata';
 
 function safeRemoteCover(url) {
   if (!url || typeof url !== 'string') return '';
@@ -7,12 +8,13 @@ function safeRemoteCover(url) {
 
 /** What the notification shows. `cover` is the song's picture (an https address; the plugin downloads it). */
 export function controlsOptions(song, { isPlaying = false, duration = 0, currentTime = 0 } = {}) {
-  const artist = song?.artist || song?.singers || 'TamilTunes';
+  const meta = normalizeSongMetadata(song);
+  const artist = meta.singers || meta.primaryArtist || 'TamilTunes';
   return {
-    track: song?.title || '',
+    track: meta.title || '',
     artist,
-    album: song?.album || 'TamilTunes',
-    cover: safeRemoteCover(song?.image),
+    album: meta.album || 'TamilTunes',
+    cover: safeRemoteCover(meta.image || song?.image),
     hasPrev: true,
     hasNext: true,
     hasClose: false,
@@ -22,7 +24,7 @@ export function controlsOptions(song, { isPlaying = false, duration = 0, current
     duration: duration > 0 ? Math.round(duration) : 0,
     elapsed: Math.max(0, Math.round(currentTime)),
     hasScrubbing: duration > 0,
-    ticker: `Now playing "${song?.title || ''}"`,
+    ticker: `Now playing "${meta.title || ''}"`,
   };
 }
 

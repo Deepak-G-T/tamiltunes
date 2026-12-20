@@ -121,6 +121,43 @@ model VideoReport {
   @@map("video_reports")
 }
 
+enum SongReportReason {
+  WRONG_SONG
+  WRONG_METADATA
+  WONT_PLAY
+  BAD_QUALITY
+}
+
+enum SongReportStatus {
+  PENDING
+  REVIEWING
+  RESOLVED
+  REJECTED
+}
+
+/// User-submitted problem report for a song with privacy-safe playback diagnostics.
+model SongReport {
+  id          String           @id @default(uuid())
+  songId      String           @map("song_id")
+  providerId  String?          @map("provider_id")
+  songTitle   String?          @map("song_title")
+  songArtist  String?          @map("song_artist")
+  userId      String?          @map("user_id")
+  reason      SongReportReason
+  diagnostics Json?
+  status      SongReportStatus @default(PENDING)
+  adminNote   String?          @map("admin_note")
+  resolvedAt  DateTime?        @map("resolved_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  @@index([songId])
+  @@index([status])
+  @@index([reason])
+  @@index([createdAt])
+  @@map("song_reports")
+}
+
 model Album {
   id        String   @id
   name      String

@@ -17,6 +17,9 @@ import { useAudio, useQueue } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import ProgressBar from './ProgressBar';
 import VolumeSlider from './VolumeSlider';
+import { normalizeSongMetadata } from '../../lib/songMetadata';
+import { haptic } from '../../lib/haptics';
+import { useLongPress } from '../../lib/playerGestures';
 // The full-screen player and the queue panel (drag and drop ...) are not needed for the first page: their code is loaded once a song
 // is on and kept in state. (Not React.lazy: React holds back a lazy component behind Suspense on its first showing, which made the first open
 // of the queue ~170 ms slower.)
@@ -66,6 +69,13 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
   const QueueDrawer = panels?.QueueDrawer;
   const FullScreenPlayer = panels?.FullScreenPlayer;
   const [isFavorite, setIsFavorite] = useState(false);
+  const nextLongPress = useLongPress({
+    onTap: () => nextTrack(),
+    onLongPress: () => {
+      haptic(14);
+      setIsQueueOpen(true);
+    },
+  });
 
   // Check if currentSong is in user favorites via lightweight IDs endpoint
   useEffect(() => {
@@ -129,13 +139,15 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
             </div>
           </div>
           <button
+            type="button"
             onClick={() => setIsQueueOpen(!isQueueOpen)}
             title="Toggle Queue"
             aria-label="Toggle Queue"
+            aria-pressed={isQueueOpen}
             style={isQueueOpen ? { color: 'var(--theme-accent)', backgroundColor: 'rgb(var(--theme-accent-rgb) / 0.14)' } : undefined}
-            className={`p-2 rounded-lg transition-colors focus-visible:outline-none ${isQueueOpen ? '' : 'text-zinc-400 hover:text-white'}`}
+            className={`min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg transition-colors ${isQueueOpen ? '' : 'text-zinc-400 hover:text-white'}`}
           >
-            <ListMusic className="w-5 h-5" />
+            <ListMusic className="w-5 h-5" aria-hidden="true" />
           </button>
         </footer>
         {isQueueOpen && QueueDrawer && <QueueDrawer isOpen={isQueueOpen} onClose={() => setIsQueueOpen(false)} />}
@@ -173,15 +185,15 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
                 className="text-sm font-semibold text-white truncate cursor-pointer hover:underline"
                 onClick={() => setIsFullScreen(true)}
               >
-                {currentSong.title}
+                {normalizeSongMetadata(currentSong).title}
               </h4>
             </div>
             <p className="text-xs text-zinc-400 truncate">
-              {currentSong.artist || currentSong.singers || 'Tamil Artist'}
+              {normalizeSongMetadata(currentSong).artist}
             </p>
             {playbackError ? (
-              <p className="text-[10px] text-amber-400 flex items-center gap-1 truncate mt-0.5" title={playbackError}>
-                <AlertCircle className="w-3 h-3 flex-shrink-0" />
+              <p role="status" aria-live="polite" className="text-[10px] text-amber-300 flex items-center gap-1 truncate mt-0.5" title={playbackError}>
+                <AlertCircle className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
                 <span className="truncate">{playbackError}</span>
               </p>
             ) : (
@@ -201,12 +213,15 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
           </div>
 
           <button
+            type="button"
             onClick={() => toggleFavorite(currentSong)}
             title={isFavorite ? 'Remove from Favourites' : 'Add to Favourites'}
             aria-label={isFavorite ? 'Remove from Favourites' : 'Add to Favourites'}
-            className="p-2 rounded-full hover:bg-zinc-800/60 focus-visible:outline-none transition-colors"
+            aria-pressed={!!isFavorite}
+            className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full hover:bg-zinc-800/60 transition-colors"
           >
             <Heart
+              aria-hidden="true"
               style={isFavorite ? { color: 'var(--theme-accent)', fill: 'var(--theme-accent)' } : undefined}
               className={`w-4 h-4 transition-colors ${isFavorite ? '' : 'text-zinc-400 hover:text-white'}`}
             />
@@ -215,63 +230,82 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
 
         {/* Center: Controls & Scrubber */}
         <div className="flex flex-col items-center max-w-xl w-2/4 px-4">
-          <div className="flex items-center gap-4 mb-1">
+          <div className="flex items-center gap-2 md:gap-3 mb-1">
             <button
+              type="button"
               onClick={toggleShuffle}
               title={`Shuffle ${isShuffle ? 'On' : 'Off'}`}
               aria-label={`Shuffle ${isShuffle ? 'On' : 'Off'}`}
+              aria-pressed={isShuffle}
               style={isShuffle ? { color: 'var(--theme-accent)' } : undefined}
-              className={`p-1.5 rounded-full transition-colors focus-visible:outline-none ${
-                isShuffle ? '' : 'text-zinc-500 hover:text-zinc-300'
+              className={`relative min-w-11 min-h-11 inline-flex items-center justify-center rounded-full transition-colors ${
+                isShuffle ? '' : 'text-zinc-400 hover:text-white'
               }`}
             >
-              <Shuffle className="w-4 h-4" />
+              <Shuffle className="w-4 h-4" aria-hidden="true" />
+              {isShuffle && <span aria-hidden="true" style={{ backgroundColor: 'var(--theme-accent)' }} className="absolute bottom-1.5 w-1 h-1 rounded-full" />}
             </button>
 
             <button
+              type="button"
               onClick={previousTrack}
               title="Previous song"
               aria-label="Previous track"
-              className="p-1.5 rounded-full text-zinc-300 hover:text-white focus-visible:outline-none transition-colors"
+              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full text-zinc-300 hover:text-white transition-colors"
             >
-              <SkipBack className="w-5 h-5" />
+              <SkipBack className="w-5 h-5" aria-hidden="true" />
             </button>
 
             <button
+              type="button"
               onClick={togglePlay}
               title={isPlaying ? 'Pause' : 'Play'}
               aria-label={isPlaying ? 'Pause' : 'Play'}
               style={{ backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' }}
-              className="w-10 h-10 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 focus-visible:outline-none transition-all"
+              className="w-11 h-11 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-all"
             >
               {isBuffering ? (
-                <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" aria-hidden="true" />
               ) : isPlaying ? (
-                <Pause className="w-5 h-5" />
+                <Pause className="w-5 h-5" aria-hidden="true" />
               ) : (
-                <Play className="w-5 h-5 ml-0.5" />
+                <Play className="w-5 h-5 ml-0.5" aria-hidden="true" />
               )}
             </button>
 
             <button
-              onClick={nextTrack}
-              title="Next song"
+              type="button"
+              onPointerDown={nextLongPress.onPointerDown}
+              onPointerMove={nextLongPress.onPointerMove}
+              onPointerUp={nextLongPress.onPointerUp}
+              onPointerCancel={nextLongPress.onPointerCancel}
+              onPointerLeave={nextLongPress.onPointerLeave}
+              onContextMenu={nextLongPress.onContextMenu}
+              onClick={() => nextLongPress.consumeClick()}
+              title="Next track (hold for queue)"
               aria-label="Next track"
-              className="p-1.5 rounded-full text-zinc-300 hover:text-white focus-visible:outline-none transition-colors"
+              className="relative min-w-11 min-h-11 inline-flex items-center justify-center rounded-full text-zinc-300 hover:text-white transition-colors select-none"
             >
-              <SkipForward className="w-5 h-5" />
+              <SkipForward className="w-5 h-5" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="absolute bottom-1.5 w-2.5 h-0.5 rounded-full bg-zinc-400/50"
+              />
             </button>
 
             <button
+              type="button"
               onClick={toggleRepeat}
               title={`Repeat: ${repeatMode}`}
               aria-label={`Repeat: ${repeatMode}`}
+              aria-pressed={repeatMode !== 'off'}
               style={repeatMode !== 'off' ? { color: 'var(--theme-accent)' } : undefined}
-              className={`p-1.5 rounded-full transition-colors focus-visible:outline-none ${
-                repeatMode !== 'off' ? '' : 'text-zinc-500 hover:text-zinc-300'
+              className={`relative min-w-11 min-h-11 inline-flex items-center justify-center rounded-full transition-colors ${
+                repeatMode !== 'off' ? '' : 'text-zinc-400 hover:text-white'
               }`}
             >
-              {repeatMode === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
+              {repeatMode === 'one' ? <Repeat1 className="w-4 h-4" aria-hidden="true" /> : <Repeat className="w-4 h-4" aria-hidden="true" />}
+              {repeatMode !== 'off' && <span aria-hidden="true" style={{ backgroundColor: 'var(--theme-accent)' }} className="absolute bottom-1.5 w-1 h-1 rounded-full" />}
             </button>
           </div>
 
@@ -286,15 +320,17 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
         {/* Right: Tools & Volume */}
         <div className="flex items-center justify-end gap-2 lg:gap-3 w-1/4 min-w-0">
           <button
+            type="button"
             onClick={() => setIsQueueOpen(!isQueueOpen)}
             title="Toggle Queue"
             aria-label="Toggle Queue"
+            aria-pressed={isQueueOpen}
             style={isQueueOpen ? { color: 'var(--theme-accent)', backgroundColor: 'rgb(var(--theme-accent-rgb) / 0.14)' } : undefined}
-            className={`p-2 rounded-lg transition-colors focus-visible:outline-none ${
+            className={`min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg transition-colors ${
               isQueueOpen ? '' : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <ListMusic className="w-5 h-5" />
+            <ListMusic className="w-5 h-5" aria-hidden="true" />
           </button>
 
           <VolumeSlider
@@ -305,12 +341,13 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
           />
 
           <button
+            type="button"
             onClick={() => setIsFullScreen(true)}
             title="Full screen view"
             aria-label="Full screen view"
-            className="p-2 rounded-lg text-zinc-400 hover:text-white focus-visible:outline-none transition-colors hidden lg:inline-block"
+            className="min-w-11 min-h-11 rounded-lg text-zinc-400 hover:text-white transition-colors hidden md:inline-flex items-center justify-center"
           >
-            <Maximize2 className="w-4 h-4" />
+            <Maximize2 className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </footer>

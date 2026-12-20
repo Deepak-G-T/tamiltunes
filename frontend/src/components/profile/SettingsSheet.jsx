@@ -14,6 +14,7 @@ import { formatPlaybackLog, getPlaybackLog } from '../../lib/playbackLog';
 import { LANGUAGE_CHOICES, PLAYER_STYLE_CHOICES, getPreferredLanguages, setPreferredLanguages } from '../../lib/taste';
 import { MOOD_THEMES } from '../../lib/themeMoodEngine';
 import { CROSSFADE_OPTIONS } from '../../lib/crossfade';
+import { QUALITY_OPTIONS, isRequestedQualityAvailable } from '../../lib/streamQuality';
 import { loadTaste, saveTaste } from '../../lib/tasteApi';
 
 const Toggle = ({ label, hint, checked, onChange, disabled }) => {
@@ -38,7 +39,7 @@ const Toggle = ({ label, hint, checked, onChange, disabled }) => {
  */
 const SettingsSheet = ({ profile, open, onClose, onChange }) => {
   const { logout, user } = useAuth();
-  const { autoplay, setAutoplay, crossfadeSec, setCrossfadeSec } = useAudio();
+  const { autoplay, setAutoplay, crossfadeSec, setCrossfadeSec, streamQuality, setStreamQuality, dataSaver, setDataSaver, dataSaverActive, currentSong } = useAudio();
   const { reduceEffects, setReduceEffects, playerStyle, setPlayerStyle, themeMode, setThemeMode, manualMood, setManualMood, themeIntensity, setThemeIntensity, bgAnimation, setBgAnimation } = useTheme();
   const navigate = useNavigate();
   const [error, setError] = useState('');
@@ -280,6 +281,49 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
             ))}
           </div>
         </div>
+        <div className="py-3 space-y-2.5" data-testid="settings-stream-quality">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-white">Audio stream quality</span>
+              <p className="text-xs text-zinc-400">
+                {QUALITY_OPTIONS.find((o) => o.id === streamQuality)?.hint || 'Select preferred streaming quality'}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 flex-shrink-0" role="group" aria-label="Audio stream quality">
+              {QUALITY_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setStreamQuality(opt.id)}
+                  aria-pressed={streamQuality === opt.id}
+                  data-testid={`quality-${opt.id}`}
+                  className={`min-h-11 px-3 rounded-full text-xs font-semibold transition-colors ${
+                    streamQuality === opt.id
+                      ? 'bg-brand-500 text-white'
+                      : 'bg-white/10 text-zinc-300 hover:bg-white/15 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {currentSong && !isRequestedQualityAvailable(currentSong, streamQuality) && (
+            <p className="text-xs text-amber-300" data-testid="quality-unavailable-note">
+              This song does not offer {QUALITY_OPTIONS.find((o) => o.id === streamQuality)?.label} quality; playing the closest available stream.
+            </p>
+          )}
+        </div>
+        <Toggle
+          label="Data Saver on mobile data"
+          hint={
+            dataSaverActive
+              ? 'Active on cellular: using Low quality and pausing next-track preloading'
+              : 'Uses Low quality and avoids next-track preloading on cellular connections'
+          }
+          checked={dataSaver}
+          onChange={setDataSaver}
+        />
         <div className="flex items-center justify-between gap-4 py-3" data-testid="settings-crossfade">
           <div className="min-w-0">
             <span className="block text-sm font-semibold text-white">Crossfade</span>

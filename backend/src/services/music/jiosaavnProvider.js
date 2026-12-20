@@ -2,13 +2,36 @@ import CryptoJS from 'crypto-js';
 import { MusicProvider } from './musicProvider.js';
 import { config } from '../../config/env.js';
 import { buildSearchQueryVariants, detectLanguage, normalizeSearchLang } from './searchHelpers.js';
+import { normalizeJioSaavnMetadata } from './songMetadata.js';
 
 const DES_KEY = CryptoJS.enc.Utf8.parse('38346591');
 const LOCAL_PYTHON_JIOSAAVN_URL = 'http://127.0.0.1:5100';
 
+const QUALITY_SUFFIX_RE = /_(?:96|160|320)\.mp4$/;
+
+export const deriveSaavnVariants = (rawUrl, has320kbps) => {
+  if (!rawUrl || typeof rawUrl !== 'string' || !rawUrl.startsWith('http')) {
+    return { low: null, normal: null, high: null, defaultUrl: null };
+  }
+  if (!QUALITY_SUFFIX_RE.test(rawUrl)) {
+    return { low: null, normal: null, high: null, defaultUrl: rawUrl };
+  }
+  const low = rawUrl.replace(QUALITY_SUFFIX_RE, '_96.mp4');
+  const normal = rawUrl.replace(QUALITY_SUFFIX_RE, '_160.mp4');
+  // Never fabricate 320kbps when provider explicitly marks 320kbps=false
+  const allowHigh = has320kbps !== false;
+  const high = allowHigh ? rawUrl.replace(QUALITY_SUFFIX_RE, '_320.mp4') : null;
+  return {
+    low,
+    normal,
+    high,
+    defaultUrl: high || normal || low,
+  };
+};
+
 // Decrypt JioSaavn media URLs following cyberboysumanjay/JioSaavnAPI implementation
-export const decryptMediaUrl = (encryptedMediaUrl) => {
-  if (!encryptedMediaUrl) return null;
+export const decryptMediaVariants = (encryptedMediaUrl, has320kbps) => {
+  if (!encryptedMediaUrl) return { low: null, normal: null, high: null, defaultUrl: null };
   try {
     const decrypted = CryptoJS.DES.decrypt(
       { ciphertext: CryptoJS.enc.Base64.parse(encryptedMediaUrl.trim()) },
@@ -19,14 +42,17 @@ export const decryptMediaUrl = (encryptedMediaUrl) => {
       }
     );
     const rawUrl = decrypted.toString(CryptoJS.enc.Utf8).trim();
-    if (!rawUrl || !rawUrl.startsWith('http')) return null;
-
-    // cyberboysumanjay upgrade to 320kbps high fidelity stream
-    return rawUrl.replace(/_96\.mp4$/, '_320.mp4').replace(/_160\.mp4$/, '_320.mp4');
+    if (!rawUrl || !rawUrl.startsWith('http')) {
+      return { low: null, normal: null, high: null, defaultUrl: null };
+    }
+    return deriveSaavnVariants(rawUrl, has320kbps);
   } catch (err) {
-    return null;
+    return { low: null, normal: null, high: null, defaultUrl: null };
   }
 };
+
+export const decryptMediaUrl = (encryptedMediaUrl, has320kbps) =>
+  decryptMediaVariants(encryptedMediaUrl, has320kbps).defaultUrl;
 
 // Simple HTML entity decoder
 const decodeHtml = (html) => {
@@ -75,65 +101,59 @@ export class JioSaavnProvider extends MusicProvider {
 
   _formatSong(raw) {
     if (!raw) return null;
-    const title = decodeHtml(raw.song || raw.title || raw.name);
-    const album = decodeHtml(raw.album || raw.more_info?.album || 'Tamil Single');
-
-    // Extract genuine artists / singers / composers
-    const primaryArtists = Array.isArray(raw.more_info?.artistMap?.primary_artists)
-      ? raw.more_info.artistMap.primary_artists.map((a) => a.name).join(', ')
-      : null;
-    const allArtists = Array.isArray(raw.more_info?.artistMap?.artists)
-      ? raw.more_info.artistMap.artists
-          .filter((a) => ['singer', 'primary_artists', 'music'].includes(a.role))
-          .map((a) => a.name)
-          .join(', ')
-      : null;
-
-    const artist = decodeHtml(
-      raw.primary_artists ||
-      raw.singers ||
-      primaryArtists ||
-      allArtists ||
-      raw.subtitle ||
-      raw.music ||
-      raw.more_info?.music ||
-      'Tamil Artist'
-    );
-
+    const meta = normalizeJioSaavnMetadata(raw);
     const duration = parseInt(raw.duration || raw.more_info?.duration || 0, 10);
     const image = sanitizeImage(raw.image || raw.more_info?.image);
 
+    const has320Raw = raw['320kbps'] ?? raw.more_info?.['320kbps'];
+    const has320kbps = has320Raw === false || has320Raw === 'false'
+      ? false
+      : (has320Raw === true || has320Raw === 'true' ? true : undefined);
+
     // Stream URL: direct media_url (from cyberboysumanjay service) OR decrypted from encrypted_media_url
+    let streamVariants = null;
     let streamUrl = raw.media_url || null;
-    if (!streamUrl) {
+    if (streamUrl) {
+      const derived = deriveSaavnVariants(streamUrl, has320kbps);
+      if (derived.low || derived.normal || derived.high) {
+        streamVariants = { low: derived.low, normal: derived.normal, high: derived.high };
+        streamUrl = derived.defaultUrl;
+      }
+    } else {
       const encUrl = raw.encrypted_media_url || raw.more_info?.encrypted_media_url;
-      streamUrl = decryptMediaUrl(encUrl);
+      const decrypted = decryptMediaVariants(encUrl, has320kbps);
+      if (decrypted.low || decrypted.normal || decrypted.high) {
+        streamVariants = { low: decrypted.low, normal: decrypted.normal, high: decrypted.high };
+      }
+      streamUrl = decrypted.defaultUrl;
     }
     if (!streamUrl && raw.media_preview_url) {
       streamUrl = raw.media_preview_url;
     }
 
-    // Music director (composer) when the provider tells us, for related-song ranking
-    const composerFromMap = Array.isArray(raw.more_info?.artistMap?.artists)
-      ? raw.more_info.artistMap.artists.filter((a) => a.role === 'music').map((a) => a.name).join(', ')
-      : '';
-    const composer = decodeHtml(composerFromMap || raw.music || raw.more_info?.music || '') || null;
     const playCount = parseInt(raw.play_count || raw.more_info?.play_count || 0, 10) || 0;
 
     return {
       id: `saavn_${raw.id}`,
-      title,
-      artist,
-      singers: artist,
-      composer,
+      providerId: meta.providerId,
+      title: meta.title,
+      canonicalTitle: meta.canonicalTitle,
+      primaryArtist: meta.primaryArtist,
+      featuredArtists: meta.featuredArtists,
+      artist: meta.artist,
+      singers: meta.singers,
+      composer: meta.composer,
+      lyricist: meta.lyricist,
       playCount,
-      album,
+      album: meta.album,
+      movie: meta.movie,
       duration: duration > 0 ? duration : 210,
       ...(duration > 0 ? {} : { durationEstimated: true }), // 210 is a guess: identity checks treat it as unknown
       ...(raw.isrc || raw.more_info?.isrc ? { isrc: String(raw.isrc || raw.more_info.isrc) } : {}),
       image,
-      year: raw.year || raw.more_info?.year || '2024',
+      year: meta.year,
       streamUrl: streamUrl || null,
+      ...(streamVariants ? { streamVariants } : {}),
       language: detectLanguage(raw),
       provider: 'jiosaavn',
       source: 'audio',
