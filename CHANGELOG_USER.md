@@ -1,5 +1,11 @@
 # TamilTunes Release Notes
 
+## 1.0.67
+- Added unified song credits and a Song Info sheet with clickable singer and music director search
+- Added Data Saver on mobile data and Low / Normal / High stream quality preferences in Settings
+- Added "Report a problem" song reporting and improved accessibility (screen-reader labels, keyboard focus, 44px targets, font scaling)
+- Added faster player gestures: double-tap artwork to seek, swipe artwork to skip tracks, seek-bar time preview, and long-press Next for queue
+
 ## 1.0.66
 - Added native Android microphone permission prompt and SpeechRecognizer support for Voice Search in the APK
 
