@@ -1,8 +1,8 @@
 diff --git a/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/CapacitorMusicControls.java b/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/CapacitorMusicControls.java
-index 144c4a7..8db0f44 100644
+index 144c4a7..0ee7688 100644
 --- a/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/CapacitorMusicControls.java
 +++ b/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/CapacitorMusicControls.java
-@@ -5,6 +5,9 @@ import com.getcapacitor.Plugin;
+@@ -5,10 +5,15 @@ import com.getcapacitor.Plugin;
  import com.getcapacitor.PluginCall;
  import com.getcapacitor.PluginMethod;
  import com.getcapacitor.annotation.CapacitorPlugin;
@@ -12,7 +12,13 @@ index 144c4a7..8db0f44 100644
  
  
  import android.graphics.Bitmap;
-@@ -33,6 +36,8 @@ import android.os.Bundle;
+ import android.graphics.BitmapFactory;
++import android.graphics.Canvas;
++import android.graphics.drawable.Drawable;
+ import android.net.Uri;
+ import android.support.v4.media.MediaMetadataCompat;
+ import android.support.v4.media.session.MediaSessionCompat;
+@@ -33,6 +38,8 @@ import android.os.Bundle;
  import android.os.Build;
  import android.R;
  import android.content.BroadcastReceiver;
@@ -21,7 +27,7 @@ index 144c4a7..8db0f44 100644
  import android.media.AudioManager;
  
  import org.json.JSONArray;
-@@ -45,7 +50,12 @@ import java.io.InputStream;
+@@ -45,7 +52,12 @@ import java.io.InputStream;
  import java.net.HttpURLConnection;
  import java.net.URL;
  
@@ -35,7 +41,7 @@ index 144c4a7..8db0f44 100644
  public class CapacitorMusicControls extends Plugin {
  
  	private static final String TAG = "CapacitorMusicControls";
-@@ -64,6 +74,84 @@ public class CapacitorMusicControls extends Plugin {
+@@ -64,6 +76,84 @@ public class CapacitorMusicControls extends Plugin {
  	private boolean hasScrubbing = false;
  	private boolean hasPrev = true;
  	private boolean hasNext = true;
@@ -120,7 +126,46 @@ index 144c4a7..8db0f44 100644
  
  
  	private MediaSessionCallback mMediaSessionCallback = new MediaSessionCallback(this);
-@@ -112,10 +200,12 @@ public class CapacitorMusicControls extends Plugin {
+@@ -85,20 +175,31 @@ public class CapacitorMusicControls extends Plugin {
+ 
+ 				final MediaMetadataCompat.Builder metadataBuilder = new MediaMetadataCompat.Builder();
+ 
+-				notification.updateNotification(infos);
++				String safeTitle = (infos.track != null && !infos.track.isEmpty()) ? infos.track : "TamilTunes";
++				String safeArtist = (infos.artist != null && !infos.artist.isEmpty()) ? infos.artist : "TamilTunes";
++				String safeAlbum = (infos.album != null && !infos.album.isEmpty()) ? infos.album : "TamilTunes";
++
++				Bitmap art = (infos.cover != null && !infos.cover.isEmpty()) ? getBitmapCover(infos.cover) : null;
++				if (art == null) {
++					art = getFallbackArtworkBitmap(context);
++				}
++
++				notification.updateNotification(infos, art, true);
+ 
+ 				// track title
+-				metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_TITLE, infos.track);
++				metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_TITLE, safeTitle);
++				metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, safeTitle);
+ 				// artists
+-				metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, infos.artist);
+-				//album
+-				metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_ALBUM, infos.album);
++				metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, safeArtist);
++				metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, safeArtist);
++				// album / movie + TamilTunes branding
++				metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_ALBUM, safeAlbum);
++				metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_DESCRIPTION, safeAlbum);
++				metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ARTIST, "TamilTunes");
+ 
+-				Bitmap art = getBitmapCover(infos.cover);
+ 				if(art != null){
+ 					metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, art);
+ 					metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, art);
+-
+ 				}
+ 
+ 				// duration (ms) must be in the session metadata for the
+@@ -112,10 +213,12 @@ public class CapacitorMusicControls extends Plugin {
  				this.hasPrev = infos.hasPrev;
  				this.hasNext = infos.hasNext;
  
@@ -136,7 +181,46 @@ index 144c4a7..8db0f44 100644
  
  				call.resolve();
  
-@@ -238,9 +328,9 @@ public class CapacitorMusicControls extends Plugin {
+@@ -153,7 +256,16 @@ public class CapacitorMusicControls extends Plugin {
+ 	public void unregisterMediaButtonEvent(){
+ 		if (this.mediaSessionCompat != null) {
+ 			this.mediaSessionCompat.setMediaButtonReceiver(null);
++		}
++	}
++
++	private void releaseMediaSession(){
++		if (this.mediaSessionCompat != null) {
++			this.mediaSessionCompat.setMediaButtonReceiver(null);
++			this.mediaSessionCompat.setActive(false);
+ 			this.mediaSessionCompat.release();
++			this.mediaSessionCompat = null;
++			this.token = null;
+ 		}
+ 	}
+ 
+@@ -172,6 +284,12 @@ public class CapacitorMusicControls extends Plugin {
+ 
+ 
+ 	public void initialize() {
++		// Reuse existing MediaSession, notification, receiver and foreground service connection
++		// across track changes to prevent duplicate notifications and SystemUI media card flicker.
++		if (this.mediaSessionCompat != null && this.notification != null && this.mConnection != null && this.mMessageReceiver != null) {
++			this.mediaSessionCompat.setActive(true);
++			return;
++		}
+ 
+ 		final Activity activity=getActivity();
+ 
+@@ -206,7 +324,7 @@ public class CapacitorMusicControls extends Plugin {
+ 
+ 			}
+ 
+-			unregisterMediaButtonEvent();
++			releaseMediaSession();
+ 
+ 		}
+ 		// end avoid spawn
+@@ -238,9 +356,9 @@ public class CapacitorMusicControls extends Plugin {
  		};
  
  
@@ -147,7 +231,7 @@ index 144c4a7..8db0f44 100644
  			Intent headsetIntent = new Intent("music-controls-media-button");
  			this.mediaButtonPendingIntent = PendingIntent.getBroadcast(
  				context, 0, headsetIntent, 
-@@ -266,6 +356,8 @@ public class CapacitorMusicControls extends Plugin {
+@@ -266,15 +384,66 @@ public class CapacitorMusicControls extends Plugin {
  		final Activity activity = getActivity();
  		final Context context = activity.getApplicationContext();
  
@@ -155,8 +239,11 @@ index 144c4a7..8db0f44 100644
 +		abandonAudioFocus();
  		this.destroyPlayerNotification();
  		this.stopMessageReceiver(context);
- 		this.unregisterMediaButtonEvent();
-@@ -275,6 +367,55 @@ public class CapacitorMusicControls extends Plugin {
+-		this.unregisterMediaButtonEvent();
++		this.releaseMediaSession();
+ 		this.stopServiceConnection(activity);
+ 		
+ 		
  		call.resolve();
  	}
  
@@ -212,7 +299,16 @@ index 144c4a7..8db0f44 100644
  
  	protected void handleOnDestroy() {
  
-@@ -316,6 +457,78 @@ public class CapacitorMusicControls extends Plugin {
+@@ -283,7 +452,7 @@ public class CapacitorMusicControls extends Plugin {
+ 
+ 		this.destroyPlayerNotification();
+ 		this.stopMessageReceiver(context);
+-		this.unregisterMediaButtonEvent();
++		this.releaseMediaSession();
+ 		this.stopServiceConnection(activity);
+ 
+ 	}
+@@ -316,6 +485,78 @@ public class CapacitorMusicControls extends Plugin {
  		}
  	}
  
@@ -291,7 +387,7 @@ index 144c4a7..8db0f44 100644
  	@PluginMethod()
  	public void updateIsPlaying(PluginCall call) {
  		JSObject params = call.getData();
-@@ -329,10 +542,14 @@ public class CapacitorMusicControls extends Plugin {
+@@ -329,10 +570,14 @@ public class CapacitorMusicControls extends Plugin {
  			final boolean isPlaying = params.getBoolean("isPlaying");
  			this.notification.updateIsPlaying(isPlaying);
  
@@ -308,7 +404,7 @@ index 144c4a7..8db0f44 100644
  
  			call.resolve();
  		} catch(JSONException e){
-@@ -352,10 +569,11 @@ public class CapacitorMusicControls extends Plugin {
+@@ -352,10 +597,11 @@ public class CapacitorMusicControls extends Plugin {
  			this.elapsedMs = (long) (params.optDouble("elapsed", this.elapsedMs / 1000.0) * 1000);
  			this.notification.updateIsPlaying(isPlaying);
  
@@ -322,11 +418,179 @@ index 144c4a7..8db0f44 100644
  
  			call.resolve();
  		} catch(JSONException e){
+@@ -464,19 +710,53 @@ public class CapacitorMusicControls extends Plugin {
+ 		}
+ 	}
+ 
++	private Bitmap scaleBitmapIfNeeded(Bitmap src) {
++		if (src == null) return null;
++		int maxDim = 512;
++		int w = src.getWidth();
++		int h = src.getHeight();
++		if (w <= maxDim && h <= maxDim) return src;
++		float ratio = Math.min((float) maxDim / w, (float) maxDim / h);
++		int nw = Math.max(1, Math.round(w * ratio));
++		int nh = Math.max(1, Math.round(h * ratio));
++		return Bitmap.createScaledBitmap(src, nw, nh, true);
++	}
++
++	private Bitmap getFallbackArtworkBitmap(Context context) {
++		try {
++			Drawable icon = context.getApplicationInfo().loadIcon(context.getPackageManager());
++			if (icon == null) return null;
++			int size = 256;
++			Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
++			Canvas canvas = new Canvas(bmp);
++			icon.setBounds(0, 0, size, size);
++			icon.draw(canvas);
++			return bmp;
++		} catch (Exception ex) {
++			return null;
++		}
++	}
++
+ 	// get Remote image
+ 	private Bitmap getBitmapFromURL(String strURL) {
++		HttpURLConnection connection = null;
++		InputStream input = null;
+ 		try {
+ 			URL url = new URL(strURL);
+-			HttpURLConnection connection = (HttpURLConnection) url.openConnection();
++			connection = (HttpURLConnection) url.openConnection();
++			connection.setConnectTimeout(5000);
++			connection.setReadTimeout(5000);
+ 			connection.setDoInput(true);
+ 			connection.connect();
+-			InputStream input = connection.getInputStream();
++			input = new BufferedInputStream(connection.getInputStream());
+ 			Bitmap myBitmap = BitmapFactory.decodeStream(input);
+-			return myBitmap;
++			return scaleBitmapIfNeeded(myBitmap);
+ 		} catch (Exception ex) {
+ 			ex.printStackTrace();
+ 			return null;
++		} finally {
++			try { if (input != null) input.close(); } catch (Exception ignored) {}
++			if (connection != null) connection.disconnect();
+ 		}
+ 	}
+ }
 diff --git a/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/MusicControlsNotification.java b/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/MusicControlsNotification.java
-index 84ea69e..f309317 100644
+index 84ea69e..a9ee6d2 100644
 --- a/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/MusicControlsNotification.java
 +++ b/node_modules/capacitor-music-controls-plugin/android/src/main/java/com/ingageco/capacitormusiccontrols/MusicControlsNotification.java
-@@ -200,7 +200,7 @@ public class MusicControlsNotification {
+@@ -18,6 +18,8 @@ import android.content.Intent;
+ import android.os.Build;
+ import android.graphics.BitmapFactory;
+ import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.drawable.Drawable;
+ import android.net.Uri;
+ 
+ import android.media.session.MediaSession.Token;
+@@ -51,16 +53,18 @@ public class MusicControlsNotification {
+ 		// use channelid for Oreo and higher
+ 		if (Build.VERSION.SDK_INT >= 26) {
+ 			// The user-visible name of the channel.
+-			CharSequence name = "Audio Controls";
++			CharSequence name = "TamilTunes Playback";
+ 			// The user-visible description of the channel.
+-			String description = "Control Playing Audio";
++			String description = "Music playback and lock-screen controls";
+ 
+ 			int importance = NotificationManager.IMPORTANCE_LOW;
+ 
+-			NotificationChannel mChannel = new NotificationChannel(this.CHANNEL_ID, name,importance);
++			NotificationChannel mChannel = new NotificationChannel(this.CHANNEL_ID, name, importance);
+ 
+ 			// Configure the notification channel.
+ 			mChannel.setDescription(description);
++			mChannel.setShowBadge(false);
++			mChannel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+ 
+ 			this.notificationManager.createNotificationChannel(mChannel);
+     }
+@@ -69,10 +73,18 @@ public class MusicControlsNotification {
+ 
+ 	// Show or update notification
+ 	public void updateNotification(MusicControlsInfos newInfos){
++		updateNotification(newInfos, null, false);
++	}
+ 
++	public void updateNotification(MusicControlsInfos newInfos, Bitmap preloadedCover, boolean coverResolved){
+ 		Log.i(TAG, "updateNotification: infos: " + newInfos.toString());
+-		// Check if the cover has changed
+-		if (!newInfos.cover.isEmpty() && (this.infos == null || !newInfos.cover.equals(this.infos.cover))){
++		if (coverResolved) {
++			this.bitmapCover = preloadedCover;
++		} else if (newInfos.cover == null || newInfos.cover.isEmpty()) {
++			// Clear stale artwork when the new track has no cover
++			this.bitmapCover = null;
++		} else if (this.infos == null || !newInfos.cover.equals(this.infos.cover)) {
++			this.bitmapCover = null;
+ 			this.getBitmapCover(newInfos.cover);
+ 		}
+ 		this.infos = newInfos;
+@@ -164,25 +176,47 @@ public class MusicControlsNotification {
+ 		}
+ 	}
+ 
++	private Bitmap getFallbackCoverBitmap(Context context) {
++		try {
++			Drawable icon = context.getApplicationInfo().loadIcon(context.getPackageManager());
++			if (icon == null) return null;
++			int size = 256;
++			Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
++			Canvas canvas = new Canvas(bmp);
++			icon.setBounds(0, 0, size, size);
++			icon.draw(canvas);
++			return bmp;
++		} catch (Exception ex) {
++			return null;
++		}
++	}
++
+ 	private void createBuilder(){
+ 		Context context = cordovaActivity.getApplicationContext();
+-		Notification.Builder builder = new Notification.Builder(context);
+-
+-		// use channelid for Oreo and higher
+-		if (Build.VERSION.SDK_INT >= 26) {
+-			builder.setChannelId(this.CHANNEL_ID);
+-		}
++		Notification.Builder builder = Build.VERSION.SDK_INT >= 26
++			? new Notification.Builder(context, this.CHANNEL_ID)
++			: new Notification.Builder(context);
+ 
+ 		//Configure builder
+-		builder.setContentTitle(this.infos.track);
+-		if (this.infos.artist != null){
++		String title = (this.infos.track != null && !this.infos.track.isEmpty()) ? this.infos.track : "TamilTunes";
++		builder.setContentTitle(title);
++		if (this.infos.artist != null && !this.infos.artist.isEmpty()){
+ 			builder.setContentText(this.infos.artist);
+ 		}
+-		
++		String album = this.infos.album != null ? this.infos.album.trim() : "";
++		if (!album.isEmpty() && !"TamilTunes".equalsIgnoreCase(album)) {
++			builder.setSubText(album);
++		} else {
++			builder.setSubText("TamilTunes");
++		}
++		builder.setColor(0xFFEF4444); // TamilTune red accent
++		builder.setOnlyAlertOnce(true);
++		builder.setShowWhen(false);
+ 		builder.setWhen(0);
+ 
+-		// set if the notification can be destroyed by swiping
+-		if (this.infos.dismissable){
++		// Ongoing while actively playing; dismissible when paused or explicitly dismissable
++		boolean keepOngoing = this.infos.isPlaying && !this.infos.dismissable;
++		if (!keepOngoing){
+ 			builder.setOngoing(false);
+ 			Intent dismissIntent = new Intent("music-controls-destroy");
+ 			PendingIntent dismissPendingIntent = PendingIntent.getBroadcast(context, 1, dismissIntent, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_IMMUTABLE : 0);
+@@ -200,7 +234,7 @@ public class MusicControlsNotification {
  		builder.setVisibility(Notification.VISIBILITY_PUBLIC);
  
  		//Set SmallIcon
@@ -335,7 +599,72 @@ index 84ea69e..f309317 100644
  		if(!usePlayingIcon){
  			int resId = this.getResourceId(this.infos.notificationIcon, 0);
  			usePlayingIcon = resId == 0;
-@@ -280,7 +280,7 @@ public class MusicControlsNotification {
+@@ -217,9 +251,10 @@ public class MusicControlsNotification {
+ 			}
+ 		}
+ 
+-		// Set LargeIcon
+-		if (!this.infos.cover.isEmpty() && this.bitmapCover != null){
+-			builder.setLargeIcon(this.bitmapCover);
++		// Set LargeIcon (use fallback app icon when track artwork is missing)
++		Bitmap largeIcon = this.bitmapCover != null ? this.bitmapCover : this.getFallbackCoverBitmap(context);
++		if (largeIcon != null){
++			builder.setLargeIcon(largeIcon);
+ 		}
+ 
+ 		// Open app if tapped
+@@ -229,7 +264,7 @@ public class MusicControlsNotification {
+ 		PendingIntent resultPendingIntent = PendingIntent.getActivity(context, 0, resultIntent, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_IMMUTABLE : 0);
+ 		builder.setContentIntent(resultPendingIntent);
+ 
+-		// Controls
++		// Controls (with accessible labels for TalkBack / screen readers)
+ 		int nbControls=0;
+ 		/* Previous  */
+ 		if (this.infos.hasPrev){
+@@ -237,20 +272,20 @@ public class MusicControlsNotification {
+ 			nbControls++;
+ 			Intent previousIntent = new Intent("music-controls-previous");
+ 			PendingIntent previousPendingIntent = PendingIntent.getBroadcast(context, 1, previousIntent, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_IMMUTABLE : 0);
+-			builder.addAction(this.getResourceId(this.infos.prevIcon, android.R.drawable.ic_media_previous), "", previousPendingIntent);
++			builder.addAction(this.getResourceId(this.infos.prevIcon, android.R.drawable.ic_media_previous), "Previous", previousPendingIntent);
+ 		}
+ 		if (this.infos.isPlaying){
+ 			/* Pause  */
+ 			nbControls++;
+ 			Intent pauseIntent = new Intent("music-controls-pause");
+ 			PendingIntent pausePendingIntent = PendingIntent.getBroadcast(context, 1, pauseIntent, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_IMMUTABLE : 0);
+-			builder.addAction(this.getResourceId(this.infos.pauseIcon, android.R.drawable.ic_media_pause), "", pausePendingIntent);
++			builder.addAction(this.getResourceId(this.infos.pauseIcon, android.R.drawable.ic_media_pause), "Pause", pausePendingIntent);
+ 		} else {
+ 			/* Play  */
+ 			nbControls++;
+ 			Intent playIntent = new Intent("music-controls-play");
+ 			PendingIntent playPendingIntent = PendingIntent.getBroadcast(context, 1, playIntent, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_IMMUTABLE : 0);
+-			builder.addAction(this.getResourceId(this.infos.playIcon, android.R.drawable.ic_media_play), "", playPendingIntent);
++			builder.addAction(this.getResourceId(this.infos.playIcon, android.R.drawable.ic_media_play), "Play", playPendingIntent);
+ 		}
+ 		/* Next */
+ 		if (this.infos.hasNext){
+@@ -258,7 +293,7 @@ public class MusicControlsNotification {
+ 			nbControls++;
+ 			Intent nextIntent = new Intent("music-controls-next");
+ 			PendingIntent nextPendingIntent = PendingIntent.getBroadcast(context, 1, nextIntent, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_IMMUTABLE : 0);
+-			builder.addAction(this.getResourceId(this.infos.nextIcon, android.R.drawable.ic_media_next), "", nextPendingIntent);
++			builder.addAction(this.getResourceId(this.infos.nextIcon, android.R.drawable.ic_media_next), "Next", nextPendingIntent);
+ 		}
+ 		/* Close */
+ 		if (this.infos.hasClose){
+@@ -266,7 +301,7 @@ public class MusicControlsNotification {
+ 			nbControls++;
+ 			Intent destroyIntent = new Intent("music-controls-destroy");
+ 			PendingIntent destroyPendingIntent = PendingIntent.getBroadcast(context, 1, destroyIntent, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_IMMUTABLE : 0);
+-			builder.addAction(this.getResourceId(this.infos.closeIcon, android.R.drawable.ic_menu_close_clear_cancel), "", destroyPendingIntent);
++			builder.addAction(this.getResourceId(this.infos.closeIcon, android.R.drawable.ic_menu_close_clear_cancel), "Close", destroyPendingIntent);
+ 		}
+ 
+ 		int[] args = new int[nbControls];
+@@ -280,7 +315,7 @@ public class MusicControlsNotification {
  
  	private int getResourceId(String name, int fallback){
  		try{

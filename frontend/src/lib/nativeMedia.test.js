@@ -13,6 +13,9 @@ describe('media notification', () => {
   it('maps notification and headset events to player actions', () => {
     expect(actionForEvent({ message: 'music-controls-play' })).toEqual({ type: 'play' });
     expect(actionForEvent({ message: 'music-controls-pause' })).toEqual({ type: 'pause' });
+    expect(actionForEvent({ message: 'music-controls-stop' })).toEqual({ type: 'pause' });
+    expect(actionForEvent({ message: 'music-controls-toggle-play-pause' })).toEqual({ type: 'toggle' });
+    expect(actionForEvent({ message: 'music-controls-destroy' })).toEqual({ type: 'dismissed' });
     expect(actionForEvent({ message: 'music-controls-headset-unplugged' })).toEqual({ type: 'pause' });
     expect(actionForEvent({ message: 'music-controls-next' })).toEqual({ type: 'next', trigger: 'lock-screen-next' });
     expect(actionForEvent({ message: 'music-controls-synthetic-next' })).toEqual({ type: 'next', trigger: 'native-synthetic-next' });
@@ -20,7 +23,7 @@ describe('media notification', () => {
     expect(actionForEvent({ message: 'music-controls-seek-to', position: '42.5' })).toEqual({ type: 'seek', position: 42.5 });
   });
   it('ignores events it does not use, and a seek with no position', () => {
-    for (const m of ['music-controls-destroy', 'music-controls-media-button', 'music-controls-headset-plugged', 'whatever', undefined]) expect(actionForEvent({ message: m })).toBeNull();
+    for (const m of ['music-controls-media-button', 'music-controls-headset-plugged', 'whatever', undefined]) expect(actionForEvent({ message: m })).toBeNull();
     expect(actionForEvent({ message: 'music-controls-seek-to', position: 'abc' })).toBeNull();
     expect(actionForEvent(null)).toBeNull();
   });
@@ -33,9 +36,11 @@ describe('media notification', () => {
   it('sanitizes non-http cover URLs and avoids rebuilding controls on 1s duration jitter', () => {
     expect(controlsOptions({ title: 'T', image: 'data:image/png;base64,abc' }).cover).toBe('');
     expect(controlsOptions({ title: 'T', image: 'https://c.example/a.jpg' }).cover).toBe('https://c.example/a.jpg');
-    const prev = { songId: 's1', title: 'T', artist: 'A', durationSec: 200 };
-    expect(shouldRecreateControls(prev, { songId: 's1', title: 'T', artist: 'A', durationSec: 201 })).toBe(false);
-    expect(shouldRecreateControls(prev, { songId: 's1', title: 'T', artist: 'A', durationSec: 202 })).toBe(true);
+    const prev = { songId: 's1', title: 'T', artist: 'A', album: 'M', cover: 'https://c.example/1.jpg', durationSec: 200 };
+    expect(shouldRecreateControls(prev, { songId: 's1', title: 'T', artist: 'A', album: 'M', cover: 'https://c.example/1.jpg', durationSec: 201 })).toBe(false);
+    expect(shouldRecreateControls(prev, { songId: 's1', title: 'T', artist: 'A', album: 'M', cover: 'https://c.example/1.jpg', durationSec: 202 })).toBe(true);
+    expect(shouldRecreateControls(prev, { songId: 's1', title: 'T', artist: 'A', album: 'M2', cover: 'https://c.example/1.jpg', durationSec: 200 })).toBe(true);
+    expect(shouldRecreateControls(prev, { songId: 's1', title: 'T', artist: 'A', album: 'M', cover: 'https://c.example/2.jpg', durationSec: 200 })).toBe(true);
     expect(shouldRecreateControls({ songId: 's1', title: 'T', artist: 'A', durationSec: 0 }, { songId: 's1', title: 'T', artist: 'A', durationSec: 1 })).toBe(true);
     expect(shouldRecreateControls(prev, { songId: 's2', title: 'T', artist: 'A', durationSec: 200 })).toBe(true);
   });

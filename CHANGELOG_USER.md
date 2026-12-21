@@ -1,5 +1,12 @@
 # TamilTunes Release Notes
 
+## 1.0.69
+- Upgraded Android media notification with TamilTune red branding, album/movie subtext, and rich MediaSession metadata
+- Reused a single MediaSession and notification across track changes to prevent duplicate notifications and flicker
+- Fixed stale album artwork on song changes and added a TamilTune launcher icon fallback when artwork is missing
+- Added accessible control labels (Previous, Pause/Play, Next) for TalkBack and made paused notifications dismissible
+- Added headphone/Bluetooth play-pause toggle handling and TamilTune red/charcoal styling for the notification permission prompt
+
 ## 1.0.68
 - Improved song metadata and credits with accurate singer, music director, and lyricist separation
 - Fixed movie and album identification for film soundtracks and standalone singles

@@ -124,7 +124,14 @@ const NativeMediaControls = () => {
         const controls = plugin.current;
         if (cancelled || !controls) return;
         if (show) {
-          const nextMeta = { songId: song?.id, title: song?.title, artist: song?.artist, durationSec };
+          const nextMeta = {
+            songId: song?.id,
+            title: song?.title,
+            artist: song?.singers || song?.artist,
+            album: song?.movie || song?.album || '',
+            cover: song?.image || '',
+            durationSec,
+          };
           if (!created.current || shouldRecreateControls(lastMetaRef.current, nextMeta)) {
             const a = latest.current;
             await controls.create(controlsOptions(a.currentSong, { isPlaying: a.isPlaying, duration: a.duration, currentTime: a.currentTime }));
@@ -147,7 +154,7 @@ const NativeMediaControls = () => {
     };
     run();
     return () => { cancelled = true; };
-  }, [native, show, song?.id, song?.title, song?.artist, durationSec, ensure]);
+  }, [native, show, song?.id, song?.title, song?.artist, song?.singers, song?.movie, song?.album, song?.image, durationSec, ensure]);
 
   // JS heartbeat while active/buffering so native synthetic-next only fires if the web layer is truly unresponsive
   useEffect(() => {
@@ -271,6 +278,11 @@ const NativeMediaControls = () => {
       });
       if (act.type === 'play') a.resume();
       else if (act.type === 'pause') a.pause();
+      else if (act.type === 'toggle') (a.isPlaying ? a.pause() : a.resume());
+      else if (act.type === 'dismissed') {
+        created.current = false;
+        lastMetaRef.current = null;
+      }
       else if (act.type === 'duck') a.duck?.(0.3);
       else if (act.type === 'unduck') a.unduck?.();
       else if (act.type === 'next') a.nextTrack(act.trigger || 'lock-screen-next');
@@ -307,7 +319,7 @@ const NativeMediaControls = () => {
           className="fixed bottom-24 left-4 right-4 md:left-auto md:right-4 md:w-96 z-[100001] p-4 rounded-2xl bg-zinc-900 border border-white/10 shadow-2xl space-y-3 animate-in fade-in slide-in-from-bottom duration-200"
         >
           <div className="flex items-start gap-3">
-            <Bell className="w-5 h-5 text-brand-400 mt-0.5 flex-shrink-0" />
+            <Bell className="w-5 h-5 text-red-400 mt-0.5 flex-shrink-0" />
             <div className="space-y-1">
               <p className="text-sm font-semibold text-white">Control music from lock screen</p>
               <p className="text-xs text-zinc-400 leading-relaxed">
@@ -326,7 +338,7 @@ const NativeMediaControls = () => {
             <button
               type="button"
               onClick={handleAllowNotifications}
-              className="press min-h-11 px-5 rounded-full bg-brand-500 hover:bg-brand-400 text-xs font-bold text-black"
+              className="press min-h-11 px-5 rounded-full bg-red-500 hover:bg-red-400 text-xs font-bold text-white"
             >
               Allow
             </button>
