@@ -1,5 +1,13 @@
 # TamilTunes Release Notes
 
+## 1.0.71
+- Improved server wake-up and database recovery handling so cold starts clear cleanly without false warnings
+- Added provider failover, circuit-breaker resilience, and YouTube fallback when audio streams are unavailable
+- Improved original movie/soundtrack identification and separated film soundtracks from compilations and remixes
+- Optimized homepage loading speed and dynamic song rotation with per-user cache isolation
+- Upgraded playlist import matching with ISRC, duration, composer, and Open in Spotify / YouTube links
+- Optimized Android MediaSession position updates to avoid unnecessary ticks during playback
+
 ## 1.0.70
 - Redesigned song cards with charcoal/red fallback artwork, smooth hover zoom, and non-overlapping inline Video badges
 - Fixed Favourite button clipping on narrow mobile Home shelves while keeping full 44px touch targets
