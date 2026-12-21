@@ -9,6 +9,7 @@ import { videoLookup } from '../services/music/videoLookup.js';
 import { searchPublicPlaylists } from '../services/playlistSearch.js';
 import { withCanonical } from '../services/related/identity.js';
 import { groupSearchResults, normalizeSearchLang } from '../services/music/searchHelpers.js';
+import { enrichSongCredits } from '../services/credits/creditEnricher.js';
 
 const SONG_LIST_KEYS = [
   'trending', 'latest', 'gana', 'nineties', 'twoThousands',
@@ -117,7 +118,11 @@ export const getSongById = async (req, res, next) => {
     }
 
     // Adds videoId when known (curated map / 24h cache / optional allow-listed API lookup)
-    const song = await videoLookup.attachOne(found);
+    let song = await videoLookup.attachOne(found);
+    // Lazily enrich missing credits (e.g., lyricist) only when Song Info requests it (?enrich=1)
+    if (req.query.enrich === '1' || req.query.enrich === 'true') {
+      song = await enrichSongCredits(song);
+    }
     res.json({
       success: true,
       data: song

@@ -13,7 +13,7 @@ export function controlsOptions(song, { isPlaying = false, duration = 0, current
   return {
     track: meta.title || '',
     artist,
-    album: meta.album || 'TamilTunes',
+    album: meta.movie || meta.album || 'TamilTunes',
     cover: safeRemoteCover(meta.image || song?.image),
     hasPrev: true,
     hasNext: true,

@@ -147,7 +147,19 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
   const artistNames = meta.singersList;
   const squash = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const displayAlbum = meta.movie || meta.album;
-  const showAlbumChip = Boolean(displayAlbum) && squash(displayAlbum) !== squash(meta.title);
+  const squashedTitle = squash(meta.title);
+  const squashedAlbum = squash(displayAlbum);
+  const showAlbumChip =
+    Boolean(displayAlbum) &&
+    squashedAlbum !== squashedTitle &&
+    !squashedTitle.includes(`from ${squashedAlbum}`);
+  const titleLen = (meta.title || '').length;
+  const titleSizeClass =
+    titleLen > 44
+      ? (activeStyle === 'classic' ? 'text-base sm:text-lg md:text-2xl' : 'text-base sm:text-lg md:text-2xl lg:text-3xl')
+      : titleLen > 26
+        ? (activeStyle === 'classic' ? 'text-lg sm:text-xl md:text-2xl' : 'text-lg sm:text-xl md:text-2xl lg:text-3xl')
+        : (activeStyle === 'classic' ? 'text-xl sm:text-2xl md:text-3xl' : 'text-xl sm:text-2xl md:text-3xl lg:text-[2.15rem]');
 
   // Lock body scroll when full screen player is open on mobile
   useEffect(() => {
@@ -604,16 +616,12 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           <div className="min-w-0 flex-1">
             <h2
               style={{ color: 'var(--theme-text)' }}
-              className={`font-extrabold tracking-tight leading-tight ${
-                activeStyle === 'classic' ? 'text-xl sm:text-2xl md:text-3xl' : 'text-xl sm:text-2xl md:text-3xl lg:text-[2.15rem]'
-              }`}
+              className={`font-extrabold tracking-tight leading-tight ${titleSizeClass}`}
             >
               <MarqueeText
                 text={meta.title}
                 align="left"
-                className={`font-extrabold tracking-tight leading-tight ${
-                  activeStyle === 'classic' ? 'text-xl sm:text-2xl md:text-3xl' : 'text-xl sm:text-2xl md:text-3xl lg:text-[2.15rem]'
-                }`}
+                className={`font-extrabold tracking-tight leading-tight ${titleSizeClass}`}
               />
             </h2>
             <p

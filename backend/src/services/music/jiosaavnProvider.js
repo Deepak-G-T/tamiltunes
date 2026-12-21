@@ -2,7 +2,7 @@ import CryptoJS from 'crypto-js';
 import { MusicProvider } from './musicProvider.js';
 import { config } from '../../config/env.js';
 import { buildSearchQueryVariants, detectLanguage, normalizeSearchLang } from './searchHelpers.js';
-import { normalizeJioSaavnMetadata } from './songMetadata.js';
+import { normalizeJioSaavnMetadata, normalizeReleaseYear } from './songMetadata.js';
 
 const DES_KEY = CryptoJS.enc.Utf8.parse('38346591');
 const LOCAL_PYTHON_JIOSAAVN_URL = 'http://127.0.0.1:5100';
@@ -445,7 +445,7 @@ export class JioSaavnProvider extends MusicProvider {
           name: decodeHtml(a.title || a.name || a.album),
           title: decodeHtml(a.title || a.name || a.album),
           artist: decodeHtml(a.music || a.primary_artists || a.artist || 'Various Artists'),
-          year: a.year || '2024',
+          year: normalizeReleaseYear(a.year),
           language: detectLanguage(a),
           image: sanitizeImage(a.image)
         });
@@ -537,7 +537,7 @@ export class JioSaavnProvider extends MusicProvider {
       name: decodeHtml(data.name || data.title),
       title: decodeHtml(data.name || data.title),
       artist: decodeHtml(data.primary_artists || data.music || 'Various Artists'),
-      year: data.year || '2024',
+      year: normalizeReleaseYear(data.year),
       image: sanitizeImage(data.image),
       songs
     };

@@ -1,8 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Music, Disc, Calendar, PenTool, User, Sparkles } from 'lucide-react';
 import BottomSheet from './BottomSheet';
 import { normalizeSongMetadata } from '../../lib/songMetadata';
+import api from '../../services/api';
+
+const enrichedCache = new Map();
 
 const CreditRow = ({ icon: Icon, label, children }) => (
   <div className="flex items-start gap-3 py-2.5 border-b border-white/10 last:border-b-0">
@@ -20,9 +23,65 @@ const CreditRow = ({ icon: Icon, label, children }) => (
  */
 const SongInfoSheet = ({ song, open, onClose }) => {
   const navigate = useNavigate();
+  const [enriched, setEnriched] = useState(null);
+
+  useEffect(() => {
+    setEnriched(null);
+    if (!open || !song?.id || !String(song.id).startsWith('saavn_')) {
+      return undefined;
+    }
+    const baseMeta = normalizeSongMetadata(song);
+    if (baseMeta.composer && baseMeta.lyricist && baseMeta.year && baseMeta.creditMeta) {
+      return undefined;
+    }
+    const cacheKey = `${song.id}:${baseMeta.title}`;
+    if (enrichedCache.has(cacheKey)) {
+      const cached = enrichedCache.get(cacheKey);
+      if (!cached?.id || cached.id === song.id) setEnriched(cached);
+      return undefined;
+    }
+    let alive = true;
+    api.get(`/music/songs/${encodeURIComponent(song.id)}?enrich=1`)
+      .then(({ data }) => {
+        if (!alive || !data?.success) return;
+        const fetched = data.data || data.song || null;
+        if (fetched && typeof fetched === 'object' && (!fetched.id || fetched.id === song.id)) {
+          enrichedCache.set(cacheKey, fetched);
+          setEnriched(fetched);
+        }
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [open, song]);
+
   if (!open || !song) return null;
 
-  const meta = normalizeSongMetadata(song);
+  const validEnriched = enriched && (!enriched.id || enriched.id === song.id) ? enriched : null;
+  const mergedSong = validEnriched
+    ? {
+        ...song,
+        composer: song.composer || validEnriched.composer,
+        lyricist: song.lyricist || validEnriched.lyricist,
+        year: song.year || validEnriched.year,
+        album: song.album || validEnriched.album,
+        movie: song.movie || validEnriched.movie,
+        singers: song.singers || validEnriched.singers,
+        creditMeta: validEnriched.creditMeta || song.creditMeta || null,
+      }
+    : song;
+  const meta = normalizeSongMetadata(mergedSong);
+  const renderSourceBadge = (field) => {
+    const info = meta.creditMeta?.[field];
+    if (!info || info.status !== 'verified_official_label') return null;
+    return (
+      <span
+        data-testid={`song-info-verified-${field}`}
+        className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-medium text-zinc-300"
+      >
+        Verified · {info.label || 'Official Label'}
+      </span>
+    );
+  };
   const openCreditSearch = (query) => {
     if (!query) return;
     onClose();
@@ -76,7 +135,10 @@ const SongInfoSheet = ({ song, open, onClose }) => {
 
         <CreditRow icon={PenTool} label="Lyricist">
           {meta.lyricist ? (
-            <span data-testid="song-info-lyricist">{meta.lyricist}</span>
+            <span data-testid="song-info-lyricist">
+              {meta.lyricist}
+              {renderSourceBadge('lyricist')}
+            </span>
           ) : (
             <span className="text-zinc-400" data-testid="song-info-lyricist">Not available</span>
           )}
@@ -94,7 +156,7 @@ const SongInfoSheet = ({ song, open, onClose }) => {
           {meta.year ? (
             <span data-testid="song-info-year">{meta.year}</span>
           ) : (
-            <span className="text-zinc-500" data-testid="song-info-year">Not available</span>
+            <span className="text-zinc-400" data-testid="song-info-year">Not available</span>
           )}
         </CreditRow>
       </div>

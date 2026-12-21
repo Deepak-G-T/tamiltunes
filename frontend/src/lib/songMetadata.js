@@ -55,6 +55,57 @@ export function normalizeReleaseYear(value) {
   return year >= 1900 && year <= 2100 ? year : null;
 }
 
+const squashForCompare = (value) =>
+  String(value || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+export function extractMovieFromTitle(title) {
+  const clean = decodeHtmlEntities(title);
+  if (!clean) return null;
+
+  const patterns = [
+    /\(\s*from\s+["“'‘]([^"”'’()]+)["”'’]\s*\)/i,
+    /\[\s*from\s+["“'‘]([^"”'’[\]]+)["”'’]\s*\]/i,
+    /\bfrom\s+["“'‘]([^"”'’]+)["”'’]/i,
+    /\(\s*from\s+([^()]+?)\s*\)/i,
+  ];
+  for (const re of patterns) {
+    const m = clean.match(re);
+    if (m?.[1]) {
+      const candidate = decodeHtmlEntities(m[1]).trim();
+      if (candidate && candidate.toLowerCase() !== 'unknown') return candidate;
+    }
+  }
+  return null;
+}
+
+function isSingleTitleRepeat(candidate, title) {
+  const candSq = squashForCompare(candidate);
+  const titleSq = squashForCompare(title);
+  if (!candSq || !titleSq) return false;
+  if (candSq === titleSq) return true;
+  const baseTitle = String(title || '').replace(/\s*(?:[([].*$|\bfrom\s+["“'‘].*$)/i, '').trim();
+  const baseSq = squashForCompare(baseTitle);
+  return Boolean(baseSq) && candSq === baseSq;
+}
+
+export function resolveMovieAndAlbum({ title, rawMovie, rawAlbum }) {
+  const movieCand = decodeHtmlEntities(rawMovie || '');
+  const albumCand = decodeHtmlEntities(rawAlbum || '');
+  const validMovie = movieCand && movieCand.toLowerCase() !== 'unknown' ? movieCand : null;
+  const validAlbum = albumCand && albumCand.toLowerCase() !== 'unknown' ? albumCand : null;
+
+  const nonRepeatMovie = validMovie && !isSingleTitleRepeat(validMovie, title) ? validMovie : null;
+  const nonRepeatAlbum = validAlbum && !isSingleTitleRepeat(validAlbum, title) ? validAlbum : null;
+  const titleMovie = extractMovieFromTitle(title);
+
+  const movie = nonRepeatMovie || nonRepeatAlbum || titleMovie || null;
+  const album = nonRepeatAlbum || null;
+  return { movie, album };
+}
+
 export function inferProviderId(song) {
   if (!song) return null;
   if (song.providerId != null && String(song.providerId).trim()) {
@@ -86,20 +137,21 @@ export function normalizeSongMetadata(song) {
       album: null,
       movie: null,
       year: null,
+      creditMeta: null,
       duration: 0,
       image: '',
     };
   }
 
   const title = decodeHtmlEntities(song.canonicalTitle || song.title || song.name || '');
+  const explicitSingers = parseCreditNames(song.singers);
   const primaryList = parseCreditNames(song.primaryArtist);
   const featuredList = parseCreditNames(song.featuredArtists);
-  const singerSources = dedupeCreditNames([
-    ...primaryList,
-    ...parseCreditNames(song.singers),
-    ...parseCreditNames(song.artist),
-    ...featuredList,
-  ]);
+  const singerSources = dedupeCreditNames(
+    explicitSingers.length
+      ? [...explicitSingers, ...featuredList]
+      : [...primaryList, ...parseCreditNames(song.artist), ...featuredList]
+  );
   const singersList = singerSources.filter((n) => n.toLowerCase() !== 'tamil artist');
   const primaryArtist = primaryList[0] || singersList[0] || null;
   const featuredArtists = featuredList.length
@@ -115,10 +167,11 @@ export function normalizeSongMetadata(song) {
   const lyricistList = parseCreditNames(song.lyricist);
   const lyricist = lyricistList.length ? lyricistList.join(', ') : null;
 
-  const albumRaw = decodeHtmlEntities(song.album || '');
-  const album = albumRaw && albumRaw.toLowerCase() !== 'unknown' ? albumRaw : null;
-  const movieRaw = decodeHtmlEntities(song.movie || '');
-  const movie = movieRaw && movieRaw.toLowerCase() !== 'unknown' ? movieRaw : album;
+  const { movie, album } = resolveMovieAndAlbum({
+    title,
+    rawMovie: song.movie || '',
+    rawAlbum: song.album || '',
+  });
 
   const year = normalizeReleaseYear(song.year);
   const provider = song.provider || (String(song.id || '').startsWith('saavn_') ? 'jiosaavn' : (song.source === 'youtube' ? 'youtube' : null));
@@ -142,6 +195,7 @@ export function normalizeSongMetadata(song) {
     album,
     movie,
     year,
+    creditMeta: song.creditMeta && typeof song.creditMeta === 'object' ? song.creditMeta : null,
     duration: Number(song.duration) || 0,
     image: song.image || '',
   };

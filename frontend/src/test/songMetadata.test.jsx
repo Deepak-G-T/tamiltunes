@@ -52,6 +52,71 @@ describe('normalizeSongMetadata', () => {
     expect(opts.artist).toBe('Anirudh Ravichander, Shilpa Rao');
     expect(opts.album).toBe('Jailer');
   });
+
+  it('normalizes short, long English, long Tamil, mixed, bracketed titles and long artist lists', () => {
+    const cases = [
+      { title: 'Why', artist: 'Anirudh' },
+      { title: 'FA FA FA (From "O.M: Operation Mole")', artist: 'Sai Abhyankkar, Thamizh Aadhavan' },
+      { title: 'காதல் என்பது எத்தனை இனிமையான உணர்வு (Original Motion Picture Soundtrack)', artist: 'சித்ரா, எஸ்.பி. பாலசுப்ரமணியம்' },
+      { title: 'Vetri Kodi Kattu [Remastered 2026 - Deluxe Edition] (தமிழ் பதிப்பு)', artist: 'Ilaiyaraaja, Mano, Swarnalatha, S. Janaki, Malaysia Vasudevan' },
+    ];
+    for (const c of cases) {
+      const m = normalizeSongMetadata({ id: 'saavn_x', title: c.title, artist: c.artist });
+      expect(m.title).toBe(c.title);
+      expect(m.singersList.length).toBeGreaterThan(0);
+      const lock = controlsOptions({ id: 'saavn_x', title: c.title, artist: c.artist });
+      expect(lock.track).toBe(c.title);
+    }
+  });
+
+  it('resolves Poovukkul -> Jeans, FA FA FA -> O.M: Operation Mole, and null when single repeats title', () => {
+    const poovukkul = normalizeSongMetadata({ id: 'saavn_pv', title: 'Poovukkul', album: 'Jeans' });
+    expect(poovukkul.movie).toBe('Jeans');
+    expect(poovukkul.album).toBe('Jeans');
+
+    const fafafa = normalizeSongMetadata({
+      id: 'saavn_om',
+      title: 'FA FA FA (From "O.M: Operation Mole")',
+      singers: 'Sai Abhyankkar, Thamizh Aadhavan',
+      composer: 'Sai Abhyankkar',
+      lyricist: 'Thamizh Aadhavan',
+      album: 'FA FA FA',
+      year: 2026,
+    });
+    expect(fafafa.title).toBe('FA FA FA (From "O.M: Operation Mole")');
+    expect(fafafa.singers).toBe('Sai Abhyankkar, Thamizh Aadhavan');
+    expect(fafafa.composer).toBe('Sai Abhyankkar');
+    expect(fafafa.lyricist).toBe('Thamizh Aadhavan');
+    expect(fafafa.movie).toBe('O.M: Operation Mole');
+    expect(fafafa.year).toBe(2026);
+    expect(controlsOptions(fafafa).album).toBe('O.M: Operation Mole');
+
+    const withMeta = normalizeSongMetadata({
+      id: 'saavn_om',
+      title: 'FA FA FA (From "O.M: Operation Mole")',
+      lyricist: 'Thamizh Aadhavan',
+      creditMeta: {
+        lyricist: { value: 'Thamizh Aadhavan', source: 'youtube_official_label', label: 'Divo Music', status: 'verified_official_label' },
+      },
+    });
+    expect(withMeta.creditMeta?.lyricist?.status).toBe('verified_official_label');
+    expect(withMeta.creditMeta?.lyricist?.label).toBe('Divo Music');
+
+    const fromNoParens = normalizeSongMetadata({
+      id: 'saavn_fp',
+      title: 'Vaa Vaa From "காதல் தேசம்"',
+      album: 'Vaa Vaa',
+    });
+    expect(fromNoParens.movie).toBe('காதல் தேசம்');
+
+    const singleRepeat = normalizeSongMetadata({
+      id: 'saavn_sr',
+      title: 'Standalone Song',
+      album: 'Standalone Song',
+    });
+    expect(singleRepeat.movie).toBeNull();
+    expect(singleRepeat.album).toBeNull();
+  });
 });
 
 describe('SongInfoSheet', () => {

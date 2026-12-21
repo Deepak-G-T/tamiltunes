@@ -62,4 +62,84 @@ import { JioSaavnProvider } from '../src/services/music/jiosaavnProvider.js';
   assert.equal(song.isPlayable, true);
 }
 
+// 3. Official FA FA FA credits + multi-role artistMap & actor/composer isolation
+{
+  const meta = normalizeJioSaavnMetadata({
+    id: 'om_1',
+    song: 'FA FA FA (From &quot;O.M: Operation Mole&quot;)',
+    year: '2026',
+    more_info: {
+      album: 'O.M: Operation Mole',
+      music: 'Sai Abhyankkar',
+      lyricist: 'Thamizh Aadhavan',
+      artistMap: {
+        primary_artists: [{ name: 'Sai Abhyankkar' }, { name: 'Some Actor' }],
+        artists: [
+          { name: 'Sai Abhyankkar', role: 'singer, music' },
+          { name: 'Thamizh Aadhavan', role: 'singer, lyricist' },
+          { name: 'Some Actor', role: 'starring' },
+        ],
+      },
+    },
+  });
+  assert.equal(meta.title, 'FA FA FA (From "O.M: Operation Mole")');
+  assert.equal(meta.singers, 'Sai Abhyankkar, Thamizh Aadhavan');
+  assert.equal(meta.composer, 'Sai Abhyankkar');
+  assert.equal(meta.lyricist, 'Thamizh Aadhavan');
+  assert.equal(meta.movie, 'O.M: Operation Mole');
+  assert.equal(meta.year, 2026);
+}
+
+// 3b. Never falls back singers to composer when singers are absent
+{
+  const meta = normalizeJioSaavnMetadata({
+    id: 'sep_1',
+    song: 'Instrumental Theme',
+    more_info: { music: 'Anirudh Ravichander' },
+  });
+  assert.equal(meta.composer, 'Anirudh Ravichander');
+  assert.equal(meta.singers, null);
+  assert.equal(meta.lyricist, null);
+}
+
+// 4. Movie vs single-song album vs non-film album regression cases
+{
+  // Film song with album = movie
+  const poovukkul = normalizeJioSaavnMetadata({
+    id: 'pv_1',
+    song: 'Poovukkul',
+    more_info: { album: 'Jeans', music: 'A.R. Rahman', lyricist: 'Vairamuthu', year: '1998' },
+  });
+  assert.equal(poovukkul.movie, 'Jeans');
+  assert.equal(poovukkul.album, 'Jeans');
+
+  // Single-song album repeating song title + movie in "(From ...)"
+  const fafafa = normalizeJioSaavnMetadata({
+    id: 'om_2',
+    song: 'FA FA FA (From "O.M: Operation Mole")',
+    more_info: { album: 'FA FA FA' },
+  });
+  assert.equal(fafafa.title, 'FA FA FA (From "O.M: Operation Mole")');
+  assert.equal(fafafa.movie, 'O.M: Operation Mole');
+  assert.equal(fafafa.album, null);
+
+  // Standalone single repeating title with no movie -> null (never repeats title)
+  const standalone = normalizeJioSaavnMetadata({
+    id: 'st_1',
+    song: 'Solo Breeze',
+    more_info: { album: 'Solo Breeze' },
+  });
+  assert.equal(standalone.movie, null);
+  assert.equal(standalone.album, null);
+
+  // Non-film album preserves genuine album name
+  const indie = normalizeJioSaavnMetadata({
+    id: 'in_1',
+    song: 'Kaathu Veesuthu',
+    more_info: { album: 'Mellisai Independent Vol. 1' },
+  });
+  assert.equal(indie.album, 'Mellisai Independent Vol. 1');
+  assert.equal(indie.movie, 'Mellisai Independent Vol. 1');
+}
+
 console.log('✓ song-metadata: deduplication, missing year/composer/lyricist, and providerId verified');
