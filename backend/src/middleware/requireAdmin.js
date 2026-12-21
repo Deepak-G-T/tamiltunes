@@ -1,6 +1,7 @@
 import { db } from '../prisma/client.js';
 import { requireAuth } from './auth.js';
 import { config, isAdminEmail } from '../config/env.js';
+import { isDbConnectionError, markDbHealthy, markDbUnavailable } from '../startup.js';
 
 /**
  * Re-check admin role and active status directly from DB.
@@ -14,9 +15,10 @@ export const requireAdmin = [
         return res.status(401).json({ message: 'Authentication required' });
       }
 
-      const freshUser = await db.user.findUnique({
+      const freshUser = req._verifiedUser || await db.user.findUnique({
         where: { id: req.user.id }
       });
+      markDbHealthy();
 
       if (!freshUser) {
         return res.status(401).json({ message: 'User not found' });
@@ -38,6 +40,15 @@ export const requireAdmin = [
       req.user = freshUser;
       next();
     } catch (err) {
+      if (isDbConnectionError(err)) {
+        markDbUnavailable();
+        res.setHeader('Retry-After', '3');
+        return res.status(503).json({
+          success: false,
+          code: 'DB_UNAVAILABLE',
+          message: 'Database is waking up. Please try again shortly.'
+        });
+      }
       next(err);
     }
   }

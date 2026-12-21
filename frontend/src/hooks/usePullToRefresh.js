@@ -12,7 +12,7 @@ export function usePullToRefresh(ref, onRefresh, { enabled = true } = {}) {
   const [pull, setPull] = useState(0);
   const start = useRef(null);
   const cb = useRef(onRefresh);
-  cb.current = onRefresh;
+  useEffect(() => { cb.current = onRefresh; }, [onRefresh]);
 
   useEffect(() => {
     const root = ref.current?.closest('main') || null;
@@ -39,6 +39,6 @@ export function usePullToRefresh(ref, onRefresh, { enabled = true } = {}) {
   }, [ref, enabled]);
 
   const pullRef = useRef(0);
-  pullRef.current = pull;
+  useEffect(() => { pullRef.current = pull; }, [pull]);
   return { pull, armed: pull >= PULL_THRESHOLD * 0.5 };
 }

@@ -1,11 +1,12 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Play, ListStart, ListPlus, ListMusic, User as UserIcon, Radio, Trash2, Disc3, Sparkles, Info, Flag } from 'lucide-react';
+import { Play, ListStart, ListPlus, ListMusic, User as UserIcon, Radio, Trash2, Disc3, Sparkles, Info, Flag, ExternalLink } from 'lucide-react';
 import BottomSheet from './BottomSheet';
 import SongInfoSheet from './SongInfoSheet';
 import SongReportDialog from './SongReportDialog';
 import { useAudio } from '../../context/AudioContext';
 import { normalizeSongMetadata } from '../../lib/songMetadata';
+import { buildOpenLinks } from '../../lib/openInServices';
 
 const Ctx = createContext({ open: () => {} });
 
@@ -29,6 +30,8 @@ const SongActionsSheet = ({ target, onClose, onOpenInfo, onOpenReport }) => {
   const { song, onAddToPlaylist, onRemoveFromPlaylist, onOpenPlayerStyle, onOpenDynamicTheme } = target;
   const meta = normalizeSongMetadata(song);
   const go = (fn) => () => { onClose(); fn(); };
+  const openLinks = buildOpenLinks(meta);
+  const openExternal = (url) => () => { onClose(); window.open(url, '_blank', 'noopener,noreferrer'); };
 
   return (
     <BottomSheet open onClose={onClose} title={meta.title} subtitle={meta.artist}>
@@ -41,6 +44,7 @@ const SongActionsSheet = ({ target, onClose, onOpenInfo, onOpenReport }) => {
         {onRemoveFromPlaylist && <Row icon={Trash2} className="text-rose-400" onClick={go(() => onRemoveFromPlaylist(song))}>Remove from playlist</Row>}
         {onOpenPlayerStyle && <Row icon={Disc3} onClick={go(onOpenPlayerStyle)}>Player style</Row>}
         {onOpenDynamicTheme && <Row icon={Sparkles} onClick={go(onOpenDynamicTheme)}>Dynamic theme</Row>}
+        {openLinks.map((l) => <Row key={l.id} icon={ExternalLink} onClick={openExternal(l.url)}>{l.label}</Row>)}
         <Row icon={Info} onClick={go(() => onOpenInfo(song))}>Song info</Row>
         <Row icon={Flag} onClick={go(() => onOpenReport(song))}>Report a problem</Row>
         {meta.primaryArtist && (

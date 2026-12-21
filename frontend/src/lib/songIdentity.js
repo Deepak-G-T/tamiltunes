@@ -268,6 +268,7 @@ export function isSameSong(a, b) {
   if (durationKnown && Math.abs(da - db) > DURATION_TOLERANCE) return false;
   const artistKnown = hasArtist(a) && hasArtist(b);
   if (artistKnown && !shareArtist(a, b)) return false;
+  if (isDerivativeRelease(a) !== isDerivativeRelease(b)) return false;
   if (!durationKnown) { // no length to compare: two different films are two different songs, unless one is just a compilation
     const ma = movieOf(a);
     const mb = movieOf(b);
@@ -295,7 +296,9 @@ export function sameVariant(a, b) {
 // ---------------------------------------------------------------- versions: which copy to show
 
 const SOUNDTRACK_RE = /\b(?:original\s+(?:motion\s+picture\s+)?soundtrack|ost)\b/;
-const COMPILATION_RE = /\b(?:romantic hits|konjam paatu|pov|best of|jukebox|mashup|top\s*\d+|playlist|greatest hits|chartbusters?|non[- ]?stop|radio mix|hits of|tamil\s+(?:wedding|love|sad|party|dance|selected|melody|romantic|blockbuster)?\s*(?:songs|hits)|(?:wedding|love|sad|party|dance|hit|super\s*hit|evergreen|selected|mass\s+hero)\s+songs|(?:golden|hit|hits|best|super|mega|ultimate|classic|retro|romantic|love|tamil|evergreen|complete|greatest|music)\s+collection|collection\s+of|(?:diwali|valentine'?s?(?:\s+day)?|actress|actor|hero|birthday|weekend|summer|monsoon|christmas|new year|pongal)\s+special|(?:[a-z]+\s+){1,3}special(?:\s+20\d{2})?$|(?:blast|dance|melody|peppy|powerhouse|super-dance|mass|top)\s+hits|hits\b.*\bvol\.?(?:\s*\d+)?|vol\.?(?:\s*\d+)?\b.*\bhits)\b|\bhits$/;
+const RERELEASE_RE = /\b(?:remaster(?:ed)?|deluxe(?:\s+edition)?|anniversary(?:\s+edition)?|expanded(?:\s+edition)?|re-?release|reissue)\b/;
+const DERIVATIVE_RELEASE_RE = /\b(?:remix(?:ed)?|lo-?fi|slowed|reverb|sped\s*up|8d|mashup|cover|karaoke|instrumental|unplugged|live(?:\s+(?:at|in|from|version|performance))?|tribute|ringtone)\b/;
+const COMPILATION_RE = /\b(?:romantic hits|konjam paatu|pov|best of|jukebox|mashup|top\s*\d+|top\s+hits|super\s*hits|mega\s+hits|golden\s+hits|retro\s+hits|anthology|rewind|playlist|greatest hits|chartbusters?|non[- ]?stop|radio mix|hits of|tamil\s+(?:wedding|love|sad|party|dance|selected|melody|romantic|blockbuster)?\s*(?:songs|hits)|(?:wedding|love|sad|party|dance|hit|super\s*hit|evergreen|selected|mass\s+hero|devotional)\s+(?:songs|hits)|(?:golden|hit|hits|best|super|mega|ultimate|classic|retro|romantic|love|tamil|evergreen|complete|greatest|music)\s+collection|collection\s+of|(?:diwali|valentine'?s?(?:\s+day)?|actress|actor|hero|birthday|weekend|summer|monsoon|christmas|new year|pongal)\s+special|(?:[a-z]+\s+){1,3}special(?:\s+20\d{2})?$|(?:blast|dance|melody|peppy|powerhouse|super-dance|mass|top)\s+hits|hits\b.*\bvol\.?(?:\s*\d+)?|vol\.?(?:\s*\d+)?\b.*\bhits)\b|\bhits$/;
 /** Compilation or playlist-style albums ("Romantic Hits", "Best of ...", "Jukebox") are the low-priority copy of a song. */
 export const isCompilation = (song) => {
   const album = base(song?.album ?? song?.movie ?? '');
@@ -303,12 +306,28 @@ export const isCompilation = (song) => {
   return COMPILATION_RE.test(album);
 };
 
+export const isDerivativeRelease = (song) => {
+  const text = base(`${song?.title || ''} ${song?.album || ''} ${song?.releaseType || ''}`);
+  return DERIVATIVE_RELEASE_RE.test(text);
+};
+
+export const releaseRank = (song) => {
+  if (isDerivativeRelease(song)) return 3;
+  if (isCompilation(song) || song?.releaseType === 'compilation') return 2;
+  const text = base(`${song?.title || ''} ${song?.album || ''} ${song?.releaseType || ''}`);
+  if (RERELEASE_RE.test(text) || song?.releaseType === 're-release') return 1;
+  return 0;
+};
+
 const quality = (s) => (s.isPlayable === false ? 0 : 1) + (s.streamUrl ? 1 : 0) + (/320|high|hq/i.test(String(s.quality || s.streamUrl || '')) ? 0.5 : 0);
-/** Negative when `a` is the better copy to show: original release over a compilation, then plays, then source quality, then completeness. */
+/** Negative when `a` is the better copy to show: original release over re-release/compilation/derivative, earlier year, then plays, quality, completeness. */
 export function compareVersions(a, b) {
-  const ca = isCompilation(a);
-  const cb = isCompilation(b);
-  if (ca !== cb) return ca ? 1 : -1;
+  const ra = releaseRank(a);
+  const rb = releaseRank(b);
+  if (ra !== rb) return ra - rb;
+  const ya = Number(a.year) || 0;
+  const yb = Number(b.year) || 0;
+  if (ya > 0 && yb > 0 && ya !== yb) return ya - yb;
   const pa = Number(a.playCount) || 0;
   const pb = Number(b.playCount) || 0;
   if (pa !== pb) return pb - pa;

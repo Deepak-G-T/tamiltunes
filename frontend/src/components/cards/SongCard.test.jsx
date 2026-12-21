@@ -117,4 +117,23 @@ describe('SongCard search states', () => {
     expect(favIdx).toBeGreaterThan(moreIdx);
     if (artworkEnd !== -1) expect(favIdx).toBeGreaterThan(artworkEnd);
   });
+
+  it('renders subtle catalog provider badges without confusing provider with playback format', () => {
+    const saavnHtml = renderToString(
+      <SongCard song={{ id: 'saavn_123', title: 'Track A', artist: 'Artist', streamUrl: 'https://s/1.mp4', isPlayable: true }} />
+    );
+    expect(saavnHtml).toContain('data-testid="song-source-badge"');
+    expect(saavnHtml).toContain('JioSaavn');
+
+    const ytHtml = renderToString(
+      <SongCard song={{ id: 'yt_abc', title: 'Track B', artist: 'Artist', source: 'youtube', videoId: 'abc12345678' }} />
+    );
+    expect(ytHtml).toContain('YouTube');
+    expect(ytHtml).toContain('data-testid="song-video-badge"');
+
+    const localHtml = renderToString(
+      <SongCard song={{ id: 'local_1', title: 'Track C', artist: 'Artist', provider: 'local', streamUrl: '/audio/1.mp3', isPlayable: true }} />
+    );
+    expect(localHtml).toContain('Local');
+  });
 });

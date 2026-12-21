@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Play,
-  Pause,
   Trash2,
   Edit2,
   Clock,
@@ -35,7 +34,7 @@ const formatDuration = (seconds) => {
 const PlaylistDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { currentSong, isPlaying, playSong, togglePlay } = useAudio();
+  const { currentSong, isPlaying, playSong } = useAudio();
   const { user } = useAuth();
 
   const [playlist, setPlaylist] = useState(null);

@@ -20,7 +20,10 @@ export function readShown(storage) {
 
 export function writeShown(storage, ids) {
   try {
-    const clean = [...new Set((ids || []).filter(Boolean))].slice(0, MAX_SHOWN);
+    const fresh = (ids || []).filter(Boolean);
+    if (!fresh.length) return;
+    const prev = readShown(storage);
+    const clean = [...new Set([...fresh, ...prev])].slice(0, MAX_SHOWN);
     if (clean.length) storage?.setItem(SHOWN_KEY, JSON.stringify(clean));
   } catch {
     /* storage full or blocked: the next mix just does not avoid the last one */

@@ -1,11 +1,10 @@
 import { VideoGrid } from '../components/cards/VideoThumbCard';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, useOutletContext } from 'react-router-dom';
-import { Play, Pause, Heart, ArrowLeft, Loader2, Music2, Disc } from 'lucide-react';
+import { Play, ArrowLeft, Loader2, Music2, Disc } from 'lucide-react';
 import CoverImage from '../components/common/CoverImage';
 import { useAudio } from '../context/AudioContext';
 import useCoverColor from '../hooks/useCoverColor';
-import { useAuth } from '../context/AuthContext';
 import SongCard from '../components/cards/SongCard';
 import AlbumCard from '../components/cards/AlbumCard';
 import api from '../services/api';
@@ -14,8 +13,7 @@ const ArtistDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { onOpenAddToPlaylist } = useOutletContext();
-  const { currentSong, isPlaying, playSong, togglePlay } = useAudio();
-  const { isAuthenticated } = useAuth();
+  const { playSong } = useAudio();
 
   const [artist, setArtist] = useState(null);
   const coverRgb = useCoverColor(artist?.image, artist?.id || artist?.name);

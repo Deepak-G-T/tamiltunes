@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate, useOutletContext } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Compass, Music } from 'lucide-react';
 import { tileColor } from '../lib/tileColors';
 

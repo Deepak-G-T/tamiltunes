@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { config } from '../config/env.js';
 import { db } from '../prisma/client.js';
+import { markDbHealthy, markDbUnavailable } from '../startup.js';
 
 const PRESENCE_EVERY_MS = 60 * 1000;
 /** "Online now" in the admin panel: remember the last request, at most once a minute per person (a failed write never breaks the request). */
@@ -24,11 +25,31 @@ export const requireAuth = async (req, res, next) => {
     }
 
     const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, config.jwtSecret);
+    let decoded;
+    try {
+      decoded = jwt.verify(token, config.jwtSecret);
+    } catch {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid or expired session token'
+      });
+    }
 
-    const user = await db.user.findUnique({
-      where: { id: decoded.userId }
-    });
+    let user;
+    try {
+      user = await db.user.findUnique({
+        where: { id: decoded.userId }
+      });
+      markDbHealthy();
+    } catch {
+      markDbUnavailable();
+      res.setHeader('Retry-After', '3');
+      return res.status(503).json({
+        success: false,
+        code: 'DB_UNAVAILABLE',
+        message: 'Database is waking up. Please try again shortly.'
+      });
+    }
 
     if (!user) {
       return res.status(401).json({
@@ -45,6 +66,7 @@ export const requireAuth = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Invalid or expired session token' }); // signed in before the password was changed
     }
 
+    req._verifiedUser = user;
     req.user = {
       id: user.id,
       email: user.email,
@@ -72,7 +94,8 @@ export const optionalAuth = async (req, res, next) => {
       const decoded = jwt.verify(token, config.jwtSecret);
       const user = await db.user.findUnique({ where: { id: decoded.userId } });
       if (user && user.isActive !== false && !config.blockedEmails?.has(String(user.email || '').trim().toLowerCase()) && !tokenPredatesPasswordChange(decoded, user)) {
-        req.user = {
+        req._verifiedUser = user;
+    req.user = {
           id: user.id,
           email: user.email,
           name: user.name,

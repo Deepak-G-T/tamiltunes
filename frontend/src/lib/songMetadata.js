@@ -91,18 +91,28 @@ function isSingleTitleRepeat(candidate, title) {
   return Boolean(baseSq) && candSq === baseSq;
 }
 
+const COMPILATION_ALBUM_RE = /\b(?:best of|greatest hits|super\s*hits|top\s*\d+|top\s+hits|hit\s+songs|hits\s+of|evergreen|jukebox|mashup|non[- ]?stop|chartbusters?|anthology|rewind|mega\s+hits|golden\s+hits|retro\s+hits|party\s+hits|romantic\s+hits|melody\s+hits|sad\s+songs|love\s+songs|wedding\s+songs|devotional\s+hits|collection\s+of|hits\s+vol\.?\s*\d*|vol\.?\s*\d+\s+hits|special\s+20\d{2})\b|\bhits$/i;
+const SOUNDTRACK_ALBUM_RE = /\b(?:original\s+(?:motion\s+picture\s+)?soundtrack|ost)\b/i;
+
+export function isCompilationAlbumName(name) {
+  const clean = decodeHtmlEntities(name || '');
+  if (!clean || SOUNDTRACK_ALBUM_RE.test(clean)) return false;
+  return COMPILATION_ALBUM_RE.test(clean);
+}
+
 export function resolveMovieAndAlbum({ title, rawMovie, rawAlbum }) {
   const movieCand = decodeHtmlEntities(rawMovie || '');
   const albumCand = decodeHtmlEntities(rawAlbum || '');
   const validMovie = movieCand && movieCand.toLowerCase() !== 'unknown' ? movieCand : null;
   const validAlbum = albumCand && albumCand.toLowerCase() !== 'unknown' ? albumCand : null;
 
-  const nonRepeatMovie = validMovie && !isSingleTitleRepeat(validMovie, title) ? validMovie : null;
+  const nonRepeatMovie = validMovie && !isSingleTitleRepeat(validMovie, title) && !isCompilationAlbumName(validMovie) ? validMovie : null;
   const nonRepeatAlbum = validAlbum && !isSingleTitleRepeat(validAlbum, title) ? validAlbum : null;
+  const albumIsCompilation = Boolean(nonRepeatAlbum && isCompilationAlbumName(nonRepeatAlbum));
   const titleMovie = extractMovieFromTitle(title);
 
-  const movie = nonRepeatMovie || nonRepeatAlbum || titleMovie || null;
-  const album = nonRepeatAlbum || null;
+  const movie = nonRepeatMovie || (!albumIsCompilation ? nonRepeatAlbum : null) || titleMovie || null;
+  const album = nonRepeatAlbum || (!validAlbum ? titleMovie : null) || null;
   return { movie, album };
 }
 

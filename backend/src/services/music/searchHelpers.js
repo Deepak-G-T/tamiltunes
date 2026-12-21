@@ -8,6 +8,7 @@ import {
   isCompilation,
   DURATION_TOLERANCE,
 } from '../related/identity.js';
+import { normalizeTamilText, stripTamilStopwords, expandTamilSynonyms } from './tamilSearch.js';
 
 const TAMIL_SCRIPT_RE = /[\u0b80-\u0bff]/;
 const DEVANAGARI_SCRIPT_RE = /[\u0900-\u097f]/;
@@ -92,12 +93,17 @@ export function buildSearchQueryVariants(query) {
   }
 
   if (TAMIL_SCRIPT_RE.test(raw)) {
-    const latin = transliterateTamil(raw);
-    const phon = phoneticText(latin);
-    if (phon) push(phon);
-    // Tamil script transliterates intervocalic ட as 't' and க as 'k', while Tanglish often uses 'd' and 'g'
-    if (phon && phon.includes('t')) {
-      push(phon.replace(/t/g, 'd'));
+    const cleanedTamil = stripTamilStopwords(normalizeTamilText(raw));
+    const synVariants = expandTamilSynonyms(cleanedTamil || raw);
+    for (const tv of synVariants) {
+      if (tv && tv !== raw) push(tv);
+      const latin = transliterateTamil(tv);
+      const phon = phoneticText(latin);
+      if (phon) push(phon);
+      // Tamil script transliterates intervocalic ட as 't' and க as 'k', while Tanglish often uses 'd' and 'g'
+      if (phon && phon.includes('t')) {
+        push(phon.replace(/t/g, 'd'));
+      }
     }
   } else if (INDIC_SCRIPT_RE.test(raw)) {
     const latin = transliterateIndic(raw).replace(/\s+/g, ' ').trim();

@@ -46,29 +46,56 @@ const Home = () => {
   const startRadio = useStartRadio();
   const firstName = (user?.name || '').trim().split(/\s+/)[0];
 
+const homeCacheKey = (uid) => `tamiltunes_home_cache_${uid || 'guest'}`;
+
+const EMPTY_HOME_DATA = {
+  trending: [],
+  albums: [],
+  artists: [],
+  nineties: [],
+  twoThousands: [],
+  melodies: [],
+  gana: [],
+  folk: []
+};
+
+const readCachedHomeData = (uid) => {
+  try {
+    const raw = localStorage.getItem(homeCacheKey(uid));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.trending)) {
+      return { ...EMPTY_HOME_DATA, ...parsed };
+    }
+  } catch { /* ignore */ }
+  return null;
+};
+
+  const userScope = user?.id || 'guest';
   const [activeTab, setActiveTab] = useState('all');
-  const [loading, setLoading] = useState(true);
-  const [homeData, setHomeData] = useState({
-    trending: [],
-    albums: [],
-    artists: [],
-    nineties: [],
-    twoThousands: [],
-    melodies: [],
-    gana: [],
-    folk: []
-  });
+  const [homeData, setHomeData] = useState(() => readCachedHomeData(userScope) || EMPTY_HOME_DATA);
+  const [loading, setLoading] = useState(() => !readCachedHomeData(userScope));
   const [favoritesMap, setFavoritesMap] = useState({});
 
   useEffect(() => {
     let isMounted = true;
-    setLoading(true);
+    const cached = readCachedHomeData(userScope);
+    if (cached) {
+      setHomeData(cached);
+      setLoading(false);
+    } else {
+      setHomeData(EMPTY_HOME_DATA);
+      setLoading(true);
+    }
 
     // Fetch home data from backend music service
     api.get('/music/home')
       .then(({ data }) => {
         if (isMounted && data.success) {
           setHomeData(data.data);
+          try {
+            localStorage.setItem(homeCacheKey(userScope), JSON.stringify(data.data));
+          } catch { /* ignore storage quota */ }
         }
       })
       .catch((err) => {
@@ -114,7 +141,7 @@ const Home = () => {
   // Everything below Speed Dial comes from one request, so no song is shown twice. It waits for Speed Dial so those songs can be left out.
   const speedReady = !loading && speedDial.status !== 'loading';
   const guestArtists = useMemo(() => (isAuthenticated ? [] : topGuestArtists(window.localStorage)), [isAuthenticated]); // a guest's Daily Mix comes from what they play in this browser
-  const feed = useHomeFeed({ tab: activeTab, ready: speedReady, excludeIds: activeTab === 'all' ? speedDial.items.map((i) => i.id) : [], artists: guestArtists }); // Speed Dial is only shown on "All"
+  const feed = useHomeFeed({ tab: activeTab, ready: speedReady, excludeIds: activeTab === 'all' ? speedDial.items.map((i) => i.id) : [], artists: guestArtists, userId: userScope }); // Speed Dial is only shown on "All"
   const pageRef = useRef(null);
   const { pull, armed } = usePullToRefresh(pageRef, feed.refresh, { enabled: feed.status !== 'loading' && !feed.refreshing });
 

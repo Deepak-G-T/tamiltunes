@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 // Swipe gesture helpers. The classifier is pure (unit tested); useSwipe wires it to touch events.
 
@@ -63,7 +63,6 @@ export const useSwipe = (handlers, options) => {
   useEffect(() => {
     handlersRef.current = handlers;
   });
-  const trackerRef = useRef(null);
-  if (!trackerRef.current) trackerRef.current = createSwipeTracker(() => handlersRef.current, options);
-  return trackerRef.current;
+  const [tracker] = useState(() => createSwipeTracker(() => handlersRef.current, options));
+  return tracker;
 };

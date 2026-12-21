@@ -1,6 +1,17 @@
 import { reportError } from '../monitoring.js';
+import { isDbConnectionError, markDbUnavailable } from '../startup.js';
 
 export const errorHandler = (err, req, res, next) => {
+  if (isDbConnectionError(err)) {
+    markDbUnavailable();
+    res.setHeader('Retry-After', '3');
+    return res.status(503).json({
+      success: false,
+      code: 'DB_UNAVAILABLE',
+      message: 'Database is waking up. Please try again shortly.'
+    });
+  }
+
   const isProduction = process.env.NODE_ENV === 'production';
   const statusCode = err.statusCode || err.status || (err.name === 'ZodError' ? 400 : 500);
 

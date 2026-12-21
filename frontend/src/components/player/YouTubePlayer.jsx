@@ -147,12 +147,23 @@ const YouTubePlayer = forwardRef(({
 
     // Check if script already appended
     const existingScript = document.getElementById('youtube-iframe-api');
+    const handleApiFail = () => {
+      if (!window.YT?.Player) {
+        onError?.({ data: 150 });
+      }
+    };
     if (!existingScript) {
       const tag = document.createElement('script');
       tag.id = 'youtube-iframe-api';
       tag.src = 'https://www.youtube.com/iframe_api';
+      tag.onerror = () => {
+        tag.remove();
+        handleApiFail();
+      };
       const firstScriptTag = document.getElementsByTagName('script')[0];
       firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+    } else {
+      existingScript.addEventListener('error', handleApiFail, { once: true });
     }
 
     const prevOnReady = window.onYouTubeIframeAPIReady;
@@ -253,7 +264,7 @@ const YouTubePlayer = forwardRef(({
           const cur = playerRef.current.getCurrentTime() || 0;
           const dur = playerRef.current.getDuration() || 0;
           if (onTimeUpdate) onTimeUpdate(cur, dur);
-        } catch (e) {}
+        } catch {}
       }
     }, 250);
   };

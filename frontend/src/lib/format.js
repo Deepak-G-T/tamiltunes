@@ -20,8 +20,6 @@ export function parseTimestamp(text) {
   return (m[1] ? Number(m[1]) : 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
 }
 
-const TS_RE = /(?<![\d:])(\d{1,2}:[0-5]\d(?::[0-5]\d)?)(?![\d:])/g;
-
 /** "Just now", "5m", "3h", "2d", then a short date. */
 export function timeAgo(date, now = Date.now()) {
   const t = new Date(date).getTime();

@@ -1,23 +1,47 @@
-// A free Render server sleeps after about 15 minutes and takes 30 to 60 seconds to wake up.
-// These rules decide when a failed request is "the server is still waking" (retry quietly) and when it is a real error.
-export const API_TIMEOUT_MS = 60000; // long enough for a cold start
-export const COLD_START_RETRY_DELAYS_MS = [2500, 5000]; // wait before the 1st and 2nd retry
-const WAKING_STATUS = new Set([502, 503, 504]); // what a proxy answers while the server boots
+export const API_TIMEOUT_MS = 60000;
+export const COLD_START_RETRY_DELAYS_MS = [2500, 5000];
+export const COLD_START_DEADLINE_MS = 75000;
+export const SLOW_REQUEST_THRESHOLD_MS = 5000;
 
-/** Did this request fail only because the server was not reachable yet? */
-export function looksLikeWaking(error) {
-  if (error?.response) return WAKING_STATUS.has(error.response.status);
-  return error?.code === 'ECONNABORTED' || Boolean(error?.message && error.message.includes('Network Error'));
+const WAKING_STATUS = new Set([502, 503, 504]);
+const SAFE_READ_METHODS = new Set(['get', 'head']);
+
+export function isCancelledError(error, config) {
+  if (config?.signal?.aborted) return true;
+  if (!error) return false;
+  return (
+    error.code === 'ERR_CANCELED' ||
+    error.name === 'CanceledError' ||
+    error.name === 'AbortError'
+  );
 }
 
-/**
- * Should this failed request be tried again?
- * Only reads (GET) are retried: saving something twice could do harm. At most two retries.
- * @returns {number | null} milliseconds to wait before the retry, or null for "do not retry"
- */
-export function coldStartRetryDelay(config, error) {
-  if (!config || (config.method || 'get').toLowerCase() !== 'get') return null;
-  const done = config._coldStartRetries || 0;
-  if (done >= COLD_START_RETRY_DELAYS_MS.length) return null;
-  return looksLikeWaking(error) ? COLD_START_RETRY_DELAYS_MS[done] : null;
+export function looksLikeWaking(error) {
+  if (!error || isCancelledError(error, error.config)) return false;
+  if (error.response?.data?.code === 'PROVIDER_UNAVAILABLE') return false;
+  if (!error.response) return true; // timeout or network error before a reply arrived
+  return WAKING_STATUS.has(error.response.status);
+}
+
+export function classifyRequestFailure(error, { isOffline = false, serverWarm = false } = {}) {
+  if (isCancelledError(error, error?.config)) return 'cancelled';
+  if (isOffline) return 'offline';
+  if (!error) return 'error';
+  if (error.response?.data?.code === 'PROVIDER_UNAVAILABLE') return 'provider_unavailable';
+  const status = error.response?.status;
+  if (status && WAKING_STATUS.has(status)) return 'waking';
+  if (status) return 'error';
+  return serverWarm ? 'slow' : 'waking';
+}
+
+export function coldStartRetryDelay(config, error, now = Date.now()) {
+  if (!config || isCancelledError(error, config)) return null;
+  const method = String(config.method || 'get').toLowerCase();
+  if (!SAFE_READ_METHODS.has(method)) return null;
+  if (!looksLikeWaking(error)) return null;
+  if (config._coldStartStartedAt && now - config._coldStartStartedAt >= COLD_START_DEADLINE_MS) {
+    return null;
+  }
+  const attempt = config._coldStartRetries || 0;
+  return attempt < COLD_START_RETRY_DELAYS_MS.length ? COLD_START_RETRY_DELAYS_MS[attempt] : null;
 }

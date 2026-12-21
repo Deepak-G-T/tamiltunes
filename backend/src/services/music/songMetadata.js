@@ -107,19 +107,93 @@ function isSingleTitleRepeat(candidate, title) {
   return Boolean(baseSq) && candSq === baseSq;
 }
 
+const COMPILATION_ALBUM_RE = /\b(?:best of|greatest hits|super\s*hits|top\s*\d+|top\s+hits|hit\s+songs|hits\s+of|evergreen|jukebox|mashup|non[- ]?stop|chartbusters?|anthology|rewind|mega\s+hits|golden\s+hits|retro\s+hits|party\s+hits|romantic\s+hits|melody\s+hits|sad\s+songs|love\s+songs|wedding\s+songs|devotional\s+hits|collection\s+of|hits\s+vol\.?\s*\d*|vol\.?\s*\d+\s+hits|(?:hits|songs)\s+(?:19|20)\d{2}|(?:19|20)\d{2}\s+(?:hits|songs)|special\s+20\d{2})\b|\bhits$/i;
+const SOUNDTRACK_ALBUM_RE = /\b(?:original\s+(?:motion\s+picture\s+)?soundtrack|ost)\b/i;
+const RERELEASE_RE = /\b(?:remaster(?:ed)?|deluxe(?:\s+edition)?|anniversary(?:\s+edition)?|expanded(?:\s+edition)?|re-?release|reissue)\b/i;
+const REMIX_RE = /\b(?:remix(?:ed)?|lo-?fi|slowed|reverb|sped\s*up|8d|mashup|dj\s*mix|club\s*mix|trap\s*mix|flip)\b/i;
+const COVER_RE = /\b(?:cover|tribute)\b/i;
+const LIVE_RE = /\b(?:live(?:\s+(?:at|in|from|version|performance))?|unplugged|concert)\b/i;
+const INSTRUMENTAL_RE = /\b(?:instrumental|karaoke|bgm|ringtone)\b/i;
+
+export function isCompilationAlbumName(name) {
+  const clean = decodeHtmlEntities(name || '');
+  if (!clean || SOUNDTRACK_ALBUM_RE.test(clean)) return false;
+  return COMPILATION_ALBUM_RE.test(clean);
+}
+
+export function classifyReleaseType({ title = '', album = '', movie = '' } = {}) {
+  const t = decodeHtmlEntities(title);
+  const a = decodeHtmlEntities(album);
+  const combined = `${t} ${a}`.trim();
+  if (REMIX_RE.test(combined)) return 'remix';
+  if (COVER_RE.test(combined)) return 'cover';
+  if (LIVE_RE.test(combined)) return 'live';
+  if (INSTRUMENTAL_RE.test(combined)) return 'instrumental';
+  if (RERELEASE_RE.test(combined)) return 're-release';
+  if (isCompilationAlbumName(a)) return 'compilation';
+  if (SOUNDTRACK_ALBUM_RE.test(a) || Boolean(extractMovieFromTitle(t)) || Boolean(movie && !isCompilationAlbumName(movie))) {
+    return 'soundtrack';
+  }
+  if (a && isSingleTitleRepeat(a, t)) return 'single';
+  return a ? 'album' : 'single';
+}
+
 export function resolveMovieAndAlbum({ title, rawMovie, rawAlbum }) {
   const movieCand = decodeHtmlEntities(rawMovie || '');
   const albumCand = decodeHtmlEntities(rawAlbum || '');
   const validMovie = movieCand && movieCand.toLowerCase() !== 'unknown' ? movieCand : null;
   const validAlbum = albumCand && albumCand.toLowerCase() !== 'unknown' ? albumCand : null;
 
-  const nonRepeatMovie = validMovie && !isSingleTitleRepeat(validMovie, title) ? validMovie : null;
+  const nonRepeatMovie = validMovie && !isSingleTitleRepeat(validMovie, title) && !isCompilationAlbumName(validMovie) ? validMovie : null;
   const nonRepeatAlbum = validAlbum && !isSingleTitleRepeat(validAlbum, title) ? validAlbum : null;
+  const albumIsCompilation = Boolean(nonRepeatAlbum && isCompilationAlbumName(nonRepeatAlbum));
   const titleMovie = extractMovieFromTitle(title);
 
-  const movie = nonRepeatMovie || nonRepeatAlbum || titleMovie || null;
-  const album = nonRepeatAlbum || null;
+  // Never let a compilation album name overwrite the movie/soundtrack name when a verified movie hint exists
+  const movie = nonRepeatMovie || (!albumIsCompilation ? nonRepeatAlbum : null) || titleMovie || null;
+  const album = nonRepeatAlbum || (!validAlbum ? titleMovie : null) || null;
   return { movie, album };
+}
+
+/**
+ * Resolve conflicting metadata field-by-field without letting compilation or lower-confidence
+ * sources overwrite verified original release fields.
+ */
+export function mergeMetadataFieldByField(primary, secondary, { confidence = 0 } = {}) {
+  if (!primary) return secondary || null;
+  if (!secondary || confidence < 0.85) return primary;
+
+  const primaryType = classifyReleaseType(primary);
+  const secondaryType = classifyReleaseType(secondary);
+  const primaryIsCompilation = primaryType === 'compilation' || primaryType === 're-release';
+  const secondaryIsOriginal = secondaryType === 'soundtrack' || secondaryType === 'album' || secondaryType === 'single';
+
+  const pickAlbum = primaryIsCompilation && secondaryIsOriginal && secondary.album
+    ? secondary.album
+    : (primary.album || secondary.album || null);
+  const pickMovie = primaryIsCompilation && secondaryIsOriginal && secondary.movie
+    ? secondary.movie
+    : (primary.movie || secondary.movie || null);
+  const pickImage = (primaryIsCompilation && secondaryIsOriginal && secondary.image)
+    ? secondary.image
+    : (primary.image || secondary.image || null);
+
+  const pickArtist = (!primary.artist || primary.artist === 'Tamil Artist' || (primaryIsCompilation && secondaryIsOriginal)) && secondary.artist
+    ? secondary.artist
+    : (primary.artist || secondary.artist || null);
+
+  return {
+    ...primary,
+    album: pickAlbum,
+    movie: pickMovie,
+    image: pickImage,
+    artist: pickArtist,
+    singers: primary.singers || secondary.singers || null,
+    composer: primary.composer || secondary.composer || null,
+    lyricist: primary.lyricist || secondary.lyricist || null,
+    year: primary.year || secondary.year || null,
+    metadataSource: secondaryIsOriginal && primaryIsCompilation ? 'merged' : (primary.metadataSource || 'provider'),
+  };
 }
 
 function extractRoleNames(artistMap, roles) {
@@ -187,6 +261,16 @@ export function normalizeJioSaavnMetadata(raw) {
   ]);
   const lyricist = rawLyricist.length ? rawLyricist.join(', ') : null;
 
+  const nonActorRoles = new Set(['singer', 'singers', 'vocalist', 'vocals', 'music', 'music director', 'composer', 'lyricist', 'lyrics', 'writer']);
+  const nonActorNames = new Set(
+    (Array.isArray(artistMap?.artists) ? artistMap.artists : [])
+      .filter((a) => {
+        const tokens = String(a?.role || '').toLowerCase().split(/[,/&]+/).map((r) => r.trim()).filter(Boolean);
+        return tokens.some((t) => nonActorRoles.has(t));
+      })
+      .map((a) => decodeHtmlEntities(a.name).toLowerCase())
+      .filter(Boolean)
+  );
   const actorOnlyNames = new Set(
     (Array.isArray(artistMap?.artists) ? artistMap.artists : [])
       .filter((a) => {
@@ -194,7 +278,7 @@ export function normalizeJioSaavnMetadata(raw) {
         return tokens.length > 0 && tokens.every((t) => t === 'starring' || t === 'actor' || t === 'actress' || t === 'director');
       })
       .map((a) => decodeHtmlEntities(a.name).toLowerCase())
-      .filter(Boolean)
+      .filter((n) => n && !nonActorNames.has(n))
   );
   const filterNonActors = (list) => list.filter((n) => !actorOnlyNames.has(n.toLowerCase()));
 
@@ -228,6 +312,8 @@ export function normalizeJioSaavnMetadata(raw) {
 
   const year = normalizeReleaseYear(raw.year ?? raw.more_info?.year ?? raw.release_date ?? raw.more_info?.release_date);
   const providerId = raw.id != null ? String(raw.id) : null;
+  const isrc = decodeHtmlEntities(raw.isrc || raw.more_info?.isrc || '') || null;
+  const releaseType = classifyReleaseType({ title, album: album || '', movie: movie || '' });
 
   return {
     providerId,
@@ -242,5 +328,8 @@ export function normalizeJioSaavnMetadata(raw) {
     album,
     movie,
     year,
+    isrc,
+    releaseType,
+    metadataSource: 'jiosaavn',
   };
 }

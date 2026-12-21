@@ -5,7 +5,12 @@ import {
   parseSpotifyJson,
   parseImportPayload,
   isSpotifyLink,
+  isYouTubeMusicLink,
+  isAppleMusicLink,
+  parseYouTubeMusicUrl,
   SPOTIFY_LINK_MESSAGE,
+  YOUTUBE_MUSIC_LINK_MESSAGE,
+  APPLE_MUSIC_LINK_MESSAGE,
 } from '../src/services/playlistImport/parser.js';
 import {
   scoreCandidate,
@@ -98,6 +103,25 @@ assert.equal(isSpotifyLink('Naa Ready - Anirudh'), false);
 const linkResult = parseImportPayload({ type: 'text', content: spotifyUrl });
 assert.equal(linkResult.isSpotifyLink, true);
 assert.equal(linkResult.message, SPOTIFY_LINK_MESSAGE);
+
+// 4b. YouTube Music & Apple Music Link Detection
+const ytmPl = 'https://music.youtube.com/playlist?list=PL_TEST_123';
+const ytmWatch = 'https://music.youtube.com/watch?v=dNaW_BJgclk&list=PL_TEST_123';
+const applePl = 'https://music.apple.com/in/playlist/tamil-top-50/pl.u-123';
+assert.equal(isYouTubeMusicLink(ytmPl), true);
+assert.equal(isYouTubeMusicLink(ytmWatch), true);
+assert.equal(isAppleMusicLink(applePl), true);
+assert.deepEqual(parseYouTubeMusicUrl(ytmPl), { matched: true, isMusicHost: true, videoId: null, playlistId: 'PL_TEST_123' });
+assert.deepEqual(parseYouTubeMusicUrl(ytmWatch), { matched: true, isMusicHost: true, videoId: 'dNaW_BJgclk', playlistId: 'PL_TEST_123' });
+const ytmRes = parseImportPayload({ type: 'text', content: ytmPl });
+assert.equal(ytmRes.isExternalLink, true);
+assert.equal(ytmRes.service, 'youtube-music');
+assert.equal(ytmRes.message, YOUTUBE_MUSIC_LINK_MESSAGE);
+const appleRes = parseImportPayload({ type: 'text', content: applePl });
+assert.equal(appleRes.isExternalLink, true);
+assert.equal(appleRes.service, 'apple-music');
+assert.equal(appleRes.message, APPLE_MUSIC_LINK_MESSAGE);
+assert.equal(parseText(`${ytmPl}\n${applePl}\nNaa Ready - Anirudh`).length, 1);
 assert.match(linkResult.message, /Spotify playlist link cannot be read directly/i);
 assert.doesNotMatch(linkResult.message, /Exportify|TuneMyMusic|Soundiiz/i, 'Must not name third-party tools');
 assert.doesNotMatch(linkResult.message, /future|coming soon|roadmap/i, 'Must not promise future features');
@@ -377,6 +401,53 @@ try {
   config.requireLogin = origRequireLogin;
   server.close();
   await db.$disconnect?.();
+}
+
+// 12. Intelligent matching: ISRC exact match, different-movie rejection, derivative rejection, and duration mismatch
+{
+  const isrcScore = scoreCandidate(
+    { title: 'Vaseegara', artist: 'Bombay Jayashri', isrc: 'INS170100123' },
+    { id: 's1', title: 'Vaseegara', artist: 'Bombay Jayashri', isrc: 'ins170100123' }
+  );
+  assert.equal(isrcScore, 1.0, 'ISRC exact match returns 1.0');
+
+  const diffMovieScore = scoreCandidate(
+    { title: 'Uyire', artist: 'A.R. Rahman', album: 'Bombay' },
+    { id: 's2', title: 'Uyire', artist: 'A.R. Rahman', album: 'Minnale' }
+  );
+  assert.ok(diffMovieScore < 0.85, `Same title with different movie must not auto-match (<0.85), got ${diffMovieScore}`);
+
+  const coverScore = scoreCandidate(
+    { title: 'Munbe Vaa', artist: 'Shreya Ghoshal', album: 'Sillunu Oru Kaadhal' },
+    { id: 's3', title: 'Munbe Vaa (Lo-Fi Cover)', artist: 'Shreya Ghoshal', album: 'Sillunu Oru Kaadhal' }
+  );
+  assert.ok(coverScore < 0.85, `Cover/lo-fi version must not auto-match (<0.85), got ${coverScore}`);
+
+  const durMismatch = scoreCandidate(
+    { title: 'Naa Ready', artist: 'Anirudh', duration: 248 },
+    { id: 's4', title: 'Naa Ready', artist: 'Anirudh', duration: 90 }
+  );
+  assert.ok(durMismatch < 0.85, `Large duration mismatch must not auto-match (<0.85), got ${durMismatch}`);
+
+  const spJson = parseSpotifyJson(JSON.stringify({
+    playlists: [{
+      name: 'My Mix',
+      items: [{
+        track: {
+          trackName: 'Hukum',
+          artistName: 'Anirudh',
+          albumName: 'Jailer',
+          duration_ms: 206000,
+          external_ids: { isrc: 'INS999' },
+          trackUri: 'spotify:track:4iV5W9uYEdYUVa79Axb7Rh',
+        },
+      }],
+    }],
+  }));
+  assert.equal(spJson.songs[0].duration, 206);
+  assert.equal(spJson.songs[0].isrc, 'INS999');
+  assert.equal(spJson.songs[0].sourceUrl, 'https://open.spotify.com/track/4iV5W9uYEdYUVa79Axb7Rh');
+  console.log('✓ intelligent-matching: ISRC, different-movie, cover/remix, duration, and Spotify metadata verified');
 }
 
 console.log('--- ALL PLAYLIST IMPORT TESTS PASSED ---');

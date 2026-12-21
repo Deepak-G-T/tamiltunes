@@ -1,7 +1,7 @@
 import { VideoGrid } from '../components/cards/VideoThumbCard';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useOutletContext } from 'react-router-dom';
-import { Search as SearchIcon, X, Loader2, Music, Disc, User, Clock, ListMusic, Mic } from 'lucide-react';
+import { Search as SearchIcon, X, Music, Disc, User, Clock, ListMusic, Mic } from 'lucide-react';
 import { tileColor } from '../lib/tileColors';
 import SongCard from '../components/cards/SongCard';
 import AlbumCard from '../components/cards/AlbumCard';
@@ -45,6 +45,9 @@ const Search = () => {
   const [missingReportedFor, setMissingReportedFor] = useState('');
   const [missingBusy, setMissingBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [ytFallbackSongs, setYtFallbackSongs] = useState([]);
+  const [ytFallbackLoading, setYtFallbackLoading] = useState(false);
+  const [ytFallbackNote, setYtFallbackNote] = useState('');
   // Recent searches are saved only when a search is committed (Enter, a chip or tile, or an action on a result), never while typing
   const { recent: recentSearches, save: saveRecentSearch, remove: removeRecent, clear: clearRecent } = useRecentSearches();
   const [voiceOpen, setVoiceOpen] = useState(false);
@@ -176,6 +179,34 @@ const Search = () => {
       setMissingBusy(false);
     }
   };
+
+  const searchYouTubeFallback = async () => {
+    const q = debouncedTerm.trim();
+    if (!q || ytFallbackLoading) return;
+    setYtFallbackLoading(true);
+    setYtFallbackNote('');
+    try {
+      const { data } = await api.get('/music/youtube-fallback', {
+        params: { query: q, lang: activeLang },
+      });
+      const songs = data?.data?.songs || [];
+      setYtFallbackSongs(songs);
+      if (data?.data?.quotaExhausted) {
+        setYtFallbackNote('YouTube search quota reached for today.');
+      } else if (songs.length === 0) {
+        setYtFallbackNote('No embeddable YouTube matches found for this query.');
+      }
+    } catch {
+      setYtFallbackNote('YouTube fallback search is temporarily unavailable.');
+    } finally {
+      setYtFallbackLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    setYtFallbackSongs([]);
+    setYtFallbackNote('');
+  }, [debouncedTerm, activeLang]);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -416,20 +447,57 @@ const Search = () => {
 
       {/* Empty State when searched but nothing returned */}
       {!loading && debouncedTerm && !hasResults && !error && (
-        <div className="py-16 text-center text-zinc-400 space-y-3">
+        <div className="py-12 text-center text-zinc-400 space-y-3">
           <p className="text-base font-semibold text-white">No results found for "{debouncedTerm}"</p>
           <p className="text-xs max-w-md mx-auto">
             Try searching for a different song name, movie, singer, or Tamil composer like "Anirudh", "AR Rahman", or "Ilaiyaraaja".
           </p>
-          {(activeFilter !== 'all' || activeLang !== 'all') && (
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {(activeFilter !== 'all' || activeLang !== 'all') && (
+              <button
+                type="button"
+                onClick={() => { setActiveFilter('all'); setActiveLang('all'); }}
+                className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors"
+              >
+                Reset filters
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => { setActiveFilter('all'); setActiveLang('all'); }}
-              className="mt-1 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors"
+              onClick={searchYouTubeFallback}
+              disabled={ytFallbackLoading}
+              data-testid="search-youtube-fallback"
+              className="px-4 py-2 rounded-full bg-brand-500/20 hover:bg-brand-500/30 border border-brand-500/40 text-brand-300 text-xs font-semibold transition-colors disabled:opacity-60"
             >
-              Reset filters
+              {ytFallbackLoading ? 'Searching YouTube...' : 'Search on YouTube'}
             </button>
+            <a
+              href={`https://open.spotify.com/search/${encodeURIComponent(debouncedTerm.trim())}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors"
+            >
+              Open in Spotify
+            </a>
+          </div>
+          {ytFallbackNote && (
+            <p className="text-xs text-amber-300">{ytFallbackNote}</p>
           )}
+        </div>
+      )}
+
+      {/* Optional YouTube fallback matches */}
+      {ytFallbackSongs.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-lg font-bold text-white">YouTube Matches</h3>
+            <span className="text-[11px] text-zinc-400">Official YouTube IFrame Player</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+            {ytFallbackSongs.map((song) => (
+              <SongCard key={song.id} song={song} onAddToPlaylist={onOpenAddToPlaylist} />
+            ))}
+          </div>
         </div>
       )}
 

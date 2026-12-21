@@ -24,10 +24,14 @@ const MainLayout = () => {
   const [importPlaylistOpen, setImportPlaylistOpen] = useState(false);
   const [addToPlaylistSong, setAddToPlaylistSong] = useState(null);
   const [isServerWaking, setIsServerWaking] = useState(false);
+  const [wakingStatus, setWakingStatus] = useState('waking');
 
   useEffect(() => {
     const handleColdStart = (e) => {
       setIsServerWaking(!!e.detail?.isWaking);
+      if (e.detail?.status) {
+        setWakingStatus(e.detail.status);
+      }
     };
 
     window.addEventListener('tamiltunes:server-coldstart', handleColdStart);
@@ -77,16 +81,18 @@ const MainLayout = () => {
         <OfflineBanner />
         <PwaBar />
 
-        {/* Cold Start Indicator for Render Free Tier */}
+        {/* Cold Start Indicator */}
         {isServerWaking && (
           <div
             role="status"
             aria-live="polite"
-            className="bg-amber-950/80 border-b border-amber-500/40 text-amber-200 text-xs px-4 py-2 flex items-center justify-center gap-2.5 z-40 animate-pulse shadow-md"
+            className="bg-amber-950/80 border-b border-amber-500/40 text-amber-200 text-xs px-4 py-2 flex items-center justify-center gap-2.5 z-40 shadow-md"
           >
             <RefreshCw className="w-3.5 h-3.5 text-amber-400 animate-spin flex-shrink-0" />
             <span className="font-medium">
-              Waking up the server (Render free tier may take up to 30s)... Retrying request automatically.
+              {wakingStatus === 'db_waking'
+                ? 'Server is starting up... Trying again automatically.'
+                : 'Connecting to server... Trying again automatically.'}
             </span>
           </div>
         )}
