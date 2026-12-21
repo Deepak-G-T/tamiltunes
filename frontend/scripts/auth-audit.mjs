@@ -48,6 +48,7 @@ async function fakeApi(route) {
 async function newPage(browser, width, height, { google = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height } });
   if (google) await installGoogleStub(ctx);
+  else await ctx.addInitScript(() => { window.__TT_GOOGLE_CLIENT_ID = ''; });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));

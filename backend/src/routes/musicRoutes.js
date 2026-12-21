@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   getHomeFeed,
   searchMusic,
+  youtubeFallbackSearch,
   getSongById,
   getAlbumById,
   getArtistById,
@@ -19,6 +20,7 @@ const router = Router();
 
 router.get('/home', getHomeFeed);
 router.get('/search', searchLimiter, searchMusic);
+router.get('/youtube-fallback', searchLimiter, youtubeFallbackSearch);
 router.post('/missing-song', missingSongLimiter, validateBody(missingSongSchema), reportMissingSong);
 router.post('/songs/resolve', resolveLimiter, validateBody(resolveSchema), resolveSongsRoute);
 router.get('/song/:id', songLimiter, getSongById);

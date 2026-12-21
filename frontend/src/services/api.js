@@ -1,26 +1,94 @@
 import axios from 'axios';
 import { API_BASE_URL } from '../config/app';
-import { API_TIMEOUT_MS, coldStartRetryDelay } from '../lib/coldStart';
+import {
+  API_TIMEOUT_MS,
+  COLD_START_DEADLINE_MS,
+  SLOW_REQUEST_THRESHOLD_MS,
+  coldStartRetryDelay,
+  isCancelledError,
+  looksLikeWaking,
+} from '../lib/coldStart';
 import { getToken, clearToken } from '../lib/tokenStore';
-
+import {
+  isServerRecentlyWarm,
+  markServerCold,
+  markServerHealthy,
+  waitForServerReady,
+  warmUpServer,
+} from '../lib/warmUp';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
-  timeout: API_TIMEOUT_MS, // a sleeping Render server needs 30 to 60 seconds to wake up
+  timeout: API_TIMEOUT_MS,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-let activeSlowRequestsCount = 0;
+let nextRequestId = 1;
+const activeRequestIds = new Set();
+const wakingRequestIds = new Set();
+let coldStartActive = false;
 
-const notifySlowStatus = (isSlow) => {
+const notifySlowStatus = (isWaking, status = isWaking ? 'waking' : 'ready') => {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('tamiltunes:server-coldstart', { detail: { isWaking: isSlow } }));
+    window.dispatchEvent(
+      new CustomEvent('tamiltunes:server-coldstart', {
+        detail: { isWaking, status },
+      })
+    );
   }
 };
 
-// Request interceptor to attach JWT token & track 5s cold starts
+const startWakingCycle = (requestId, status = 'waking') => {
+  if (requestId != null) {
+    wakingRequestIds.add(requestId);
+  }
+  if (!coldStartActive) {
+    coldStartActive = true;
+    notifySlowStatus(true, status);
+  }
+};
+
+const finishRequestTracking = (config) => {
+  if (!config) return;
+  if (config._slowTimer) {
+    clearTimeout(config._slowTimer);
+    config._slowTimer = null;
+  }
+  const reqId = config._requestId;
+  if (reqId != null) {
+    activeRequestIds.delete(reqId);
+    wakingRequestIds.delete(reqId);
+  }
+  if (coldStartActive && (wakingRequestIds.size === 0 || activeRequestIds.size === 0)) {
+    coldStartActive = false;
+    wakingRequestIds.clear();
+    notifySlowStatus(false, 'ready');
+  }
+};
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('offline', () => {
+    if (coldStartActive) {
+      coldStartActive = false;
+      wakingRequestIds.clear();
+      notifySlowStatus(false, 'offline');
+    }
+  });
+  window.addEventListener('online', () => {
+    warmUpServer({ force: true });
+  });
+}
+
+export const resetApiColdStartStateForTests = () => {
+  activeRequestIds.clear();
+  wakingRequestIds.clear();
+  coldStartActive = false;
+  nextRequestId = 1;
+};
+
+// Request interceptor to attach JWT token & track cold-start wake-up state
 api.interceptors.request.use(
   (config) => {
     const token = getToken();
@@ -28,60 +96,130 @@ api.interceptors.request.use(
       config.headers.Authorization = `Bearer ${token}`;
     }
 
-    // Set a timer for 5s to indicate Render server wake-up state
-    config._slowTimer = setTimeout(() => {
-      activeSlowRequestsCount += 1;
-      notifySlowStatus(true);
-    }, 5000);
+    if (config._requestId == null) {
+      config._requestId = nextRequestId++;
+    }
+    activeRequestIds.add(config._requestId);
+
+    if (config._slowTimer) {
+      clearTimeout(config._slowTimer);
+    }
+
+    // Only treat a slow request as a server wake-up if the server isn't already known warm
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (!isOffline && !isServerRecentlyWarm()) {
+      config._slowTimer = setTimeout(() => {
+        if (!isServerRecentlyWarm() && activeRequestIds.has(config._requestId)) {
+          startWakingCycle(config._requestId, 'waking');
+        }
+      }, SLOW_REQUEST_THRESHOLD_MS);
+    }
 
     return config;
   },
   (error) => Promise.reject(error)
 );
 
-// Response interceptor to handle completion, retries, and auth errors
+// Response interceptor to handle completion, bounded retries, and auth errors
 api.interceptors.response.use(
   (response) => {
-    if (response.config?._slowTimer) {
-      clearTimeout(response.config._slowTimer);
-      if (activeSlowRequestsCount > 0) {
-        activeSlowRequestsCount -= 1;
-        if (activeSlowRequestsCount === 0) {
-          notifySlowStatus(false);
-        }
-      }
-    }
+    markServerHealthy();
+    finishRequestTracking(response.config);
     return response;
   },
   async (error) => {
     const config = error.config;
     if (config?._slowTimer) {
       clearTimeout(config._slowTimer);
-      if (activeSlowRequestsCount > 0) {
-        activeSlowRequestsCount -= 1;
-        if (activeSlowRequestsCount === 0) {
-          notifySlowStatus(false);
+      config._slowTimer = null;
+    }
+
+    if (isCancelledError(error, config)) {
+      finishRequestTracking(config);
+      return Promise.reject(error);
+    }
+
+    const status = error.response?.status;
+    // Any non-gateway HTTP response means the server + DB are reachable
+    if (status && status < 500) {
+      markServerHealthy();
+    } else if (!status || status >= 502) {
+      markServerCold();
+    }
+
+    if (config && !config._coldStartStartedAt) {
+      config._coldStartStartedAt = Date.now();
+    }
+
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const retryDelay = isOffline ? null : coldStartRetryDelay(config, error);
+
+    if (retryDelay !== null) {
+      config._coldStartRetries = (config._coldStartRetries || 0) + 1;
+      config._hasColdStartRetried = true;
+
+      const isDbWaking = error.response?.data?.code === 'DB_UNAVAILABLE';
+      const wakingStatus = isDbWaking ? 'db_waking' : 'waking';
+      startWakingCycle(config._requestId, wakingStatus);
+
+      const elapsed = Date.now() - (config._coldStartStartedAt || Date.now());
+      const remainingBudget = Math.max(0, COLD_START_DEADLINE_MS - elapsed);
+
+      if (remainingBudget > 0) {
+        if (!isDbWaking) {
+          // Coordinate through the shared /api/health readiness gate so concurrent requests don't storm
+          const readiness = await waitForServerReady({
+            maxWaitMs: Math.min(remainingBudget, 35000),
+            signal: config.signal,
+          });
+
+          if (readiness.status === 'offline' || readiness.status === 'cancelled') {
+            finishRequestTracking(config);
+            return Promise.reject(error);
+          }
+
+          if (!readiness.ready || readiness.status === 'db_degraded') {
+            const waitMs = Math.min(
+              retryDelay,
+              Math.max(0, COLD_START_DEADLINE_MS - (Date.now() - config._coldStartStartedAt))
+            );
+            if (waitMs > 0) {
+              await new Promise((resolve) => setTimeout(resolve, waitMs));
+            }
+          }
+        } else {
+          // Neon is waking: wait briefly and retry the DB-backed GET directly
+          const waitMs = Math.min(retryDelay, remainingBudget);
+          if (waitMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, waitMs));
+          }
+        }
+
+        if (config.signal?.aborted) {
+          finishRequestTracking(config);
+          return Promise.reject(error);
+        }
+
+        if (Date.now() - config._coldStartStartedAt < COLD_START_DEADLINE_MS) {
+          return api(config);
         }
       }
     }
 
-    // The server may still be waking up (free Render sleeps when idle). Reads are retried quietly, up to twice; writes never are.
-    const retryDelay = coldStartRetryDelay(config, error);
-    if (retryDelay !== null) {
-      config._coldStartRetries = (config._coldStartRetries || 0) + 1;
-      config._hasColdStartRetried = true; // kept for older callers: "this request was retried at least once"
-      notifySlowStatus(true); // shows the "server is waking up" notice
-      await new Promise((resolve) => setTimeout(resolve, retryDelay));
-      return api(config);
-    }
+    finishRequestTracking(config);
 
-    if (error.response && error.response.status === 401) {
-      // Clear token if invalid or expired
+    if (status === 401) {
       clearToken();
       localStorage.removeItem('tamiltunes_user');
-      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/signup')) {
+      if (
+        typeof window !== 'undefined' &&
+        !window.location.pathname.startsWith('/login') &&
+        !window.location.pathname.startsWith('/signup')
+      ) {
         window.location.href = '/login';
       }
+    } else if (looksLikeWaking(error)) {
+      // Transient failure; preserve auth session
     }
 
     return Promise.reject(error);

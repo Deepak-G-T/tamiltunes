@@ -7,10 +7,10 @@
  */
 import { isNativeApp } from './platform';
 
-// The client id is a public value, set at build time (VITE_GOOGLE_CLIENT_ID). Test hook: an automated browser (the audits) may supply one with
-// window.__TT_GOOGLE_CLIENT_ID; a real visitor's browser ignores it. The server still checks the token's audience against ITS own list.
-const fromTestHook = () => (typeof navigator !== 'undefined' && navigator.webdriver === true && typeof window !== 'undefined' && window.__TT_GOOGLE_CLIENT_ID) || '';
-export const getGoogleClientId = () => import.meta.env.VITE_GOOGLE_CLIENT_ID || fromTestHook();
+// The client id is a public value, set at build time (VITE_GOOGLE_CLIENT_ID). Test hook: an automated browser (the audits) may override it with
+// window.__TT_GOOGLE_CLIENT_ID (even empty string); a real visitor's browser ignores it. The server still checks the token's audience against ITS own list.
+const hasTestHook = () => typeof navigator !== 'undefined' && navigator.webdriver === true && typeof window !== 'undefined' && Object.prototype.hasOwnProperty.call(window, '__TT_GOOGLE_CLIENT_ID');
+export const getGoogleClientId = () => (hasTestHook() ? String(window.__TT_GOOGLE_CLIENT_ID || '') : (import.meta.env.VITE_GOOGLE_CLIENT_ID || ''));
 export const GIS_SRC = 'https://accounts.google.com/gsi/client';
 export const googleConfigured = () => Boolean(getGoogleClientId());
 

@@ -13,12 +13,33 @@ const TAB_PARAM = { '90s': 'nineties', '2000s': 'twoThousands' }; // category ch
  * last time are sent as `avoid` so the new mix starts with songs you did not just see. Switching tabs keeps the same visit.
  * @param {{ tab: string, ready: boolean, excludeIds: string[], artists?: string[] }} args  `ready`: Speed Dial has finished loading; `artists`: a guest's favourite artists
  */
-export function useHomeFeed({ tab, ready, excludeIds, artists = [] }) {
-  const [state, setState] = useState({ status: 'loading', hero: null, sections: [] });
+const feedCacheKey = (userId) => `tamiltunes_home_feed_v1_${userId || 'guest'}_all`;
+
+function readCachedFeed(tab, userId) {
+  if (tab !== 'all' || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage?.getItem(feedCacheKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.sections) && parsed.sections.length > 0) {
+      return parsed;
+    }
+  } catch { /* ignore */ }
+  return null;
+}
+
+export function useHomeFeed({ tab, ready, excludeIds, artists = [], userId = 'guest' }) {
+  const [state, setState] = useState(() => {
+    const cached = readCachedFeed(tab, userId);
+    return cached
+      ? { status: 'ready', hero: cached.hero || null, sections: cached.sections }
+      : { status: 'loading', hero: null, sections: [] };
+  });
   const excludeRef = useRef(excludeIds);
   const artistsRef = useRef(artists);
   const gen = useRef(0);
   const visit = useRef(newVisit());
+  const lastUserRef = useRef(userId);
   const avoid = useRef(readShown(typeof window === 'undefined' ? null : window.localStorage)); // what the last visit showed
   const [retryTick, setRetryTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -42,22 +63,36 @@ export function useHomeFeed({ tab, ready, excludeIds, artists = [] }) {
     if (artistsRef.current.length) params.artists = artistsRef.current.join(',');
     const langs = getPreferredLanguages();
     if (langs.length) params.langs = langs.join(',');
+    const cached = readCachedFeed(tab, userId);
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setState((s) => ({ ...s, status: s.sections.length ? 'refreshing' : 'loading' })); // keep what is on screen while a new tab loads
+    setState((s) => {
+      if (s.sections.length && lastUserRef.current === userId) {
+        return { ...s, status: 'refreshing' };
+      }
+      return cached
+        ? { status: 'ready', hero: cached.hero || null, sections: cached.sections }
+        : { status: 'loading', hero: null, sections: [] };
+    });
+    lastUserRef.current = userId;
     api.get('/home', { params })
       .then(({ data }) => {
         if (mine !== gen.current) return;
         setState({ status: 'ready', hero: data.hero || null, sections: data.sections || [] });
         setRefreshing(false);
-        if (tab === 'all') writeShown(window.localStorage, [data.hero?.id, ...(data.sections || []).flatMap((sec) => (sec.kind === 'songs' ? sec.items.map((x) => x.id) : []))]);
+        if (tab === 'all') {
+          writeShown(window.localStorage, [data.hero?.id, ...(data.sections || []).flatMap((sec) => (sec.kind === 'songs' ? sec.items.map((x) => x.id) : []))]);
+          try {
+            window.localStorage?.setItem(feedCacheKey(userId), JSON.stringify({ hero: data.hero || null, sections: data.sections || [] }));
+          } catch { /* ignore quota */ }
+        }
       })
       .catch(() => {
         if (mine !== gen.current) return;
-        setState((s) => ({ ...s, status: 'error' }));
+        setState((s) => (s.sections.length > 0 ? { ...s, status: 'ready' } : { ...s, status: 'error' }));
         setRefreshing(false);
       });
     return () => { gen.current += 1; };
-  }, [tab, ready, retryTick]);
+  }, [tab, ready, retryTick, userId]);
 
   const retry = useCallback(() => setRetryTick((n) => n + 1), []);
   /** A new mix now: what is on screen is remembered (so it sinks), a new visit token is used, the shelves stay until the new ones arrive. */

@@ -1,12 +1,11 @@
 import { VideoGrid } from '../components/cards/VideoThumbCard';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, useOutletContext } from 'react-router-dom';
-import { Play, Pause, Disc, Clock, Heart, PlusCircle, ArrowLeft, Loader2, Music2 } from 'lucide-react';
+import { Play, Pause, Clock, PlusCircle, ArrowLeft, Loader2 } from 'lucide-react';
 import CoverImage from '../components/common/CoverImage';
 import Equalizer from '../components/common/Equalizer';
 import { useAudio } from '../context/AudioContext';
 import useCoverColor from '../hooks/useCoverColor';
-import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import SongMoreButton from '../components/common/SongMoreButton';
 
@@ -22,7 +21,6 @@ const AlbumDetail = () => {
   const navigate = useNavigate();
   const { onOpenAddToPlaylist } = useOutletContext();
   const { currentSong, isPlaying, playSong, togglePlay } = useAudio();
-  const { isAuthenticated } = useAuth();
 
   const [album, setAlbum] = useState(null);
   const coverRgb = useCoverColor(album?.image, album?.id); // hook must stay above the early returns

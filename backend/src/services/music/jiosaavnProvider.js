@@ -3,6 +3,7 @@ import { MusicProvider } from './musicProvider.js';
 import { config } from '../../config/env.js';
 import { buildSearchQueryVariants, detectLanguage, normalizeSearchLang } from './searchHelpers.js';
 import { normalizeJioSaavnMetadata, normalizeReleaseYear } from './songMetadata.js';
+import { ProviderCircuitBreaker, ProviderError, withExponentialBackoff } from './providerResilience.js';
 
 const DES_KEY = CryptoJS.enc.Utf8.parse('38346591');
 const LOCAL_PYTHON_JIOSAAVN_URL = 'http://127.0.0.1:5100';
@@ -72,10 +73,25 @@ const sanitizeImage = (url) => {
 };
 
 export class JioSaavnProvider extends MusicProvider {
-  constructor() {
+  constructor({
+    baseUrl = config.jiosaavnApiUrl,
+    fallbackUrls = config.jiosaavnFallbackUrls,
+    timeoutMs = config.jiosaavnTimeoutMs,
+    fetchFn = (...args) => fetch(...args),
+    circuitBreaker = new ProviderCircuitBreaker({
+      name: 'jiosaavn',
+      failureThreshold: config.providerCbFailureThreshold,
+      cooldownMs: config.providerCbCooldownMs,
+    }),
+  } = {}) {
     super('jiosaavn');
     this.pythonServiceUrl = LOCAL_PYTHON_JIOSAAVN_URL;
-    this.baseUrl = config.jiosaavnApiUrl;
+    this.baseUrl = baseUrl;
+    this.fallbackUrls = Array.isArray(fallbackUrls) ? fallbackUrls : [];
+    this.timeoutMs = timeoutMs;
+    this.fetchFn = fetchFn;
+    this.circuitBreaker = circuitBreaker;
+    this._lastError = null;
     this.cache = new Map();
     this.cacheTimeoutMs = 15 * 60 * 1000; // 15 mins cache
     this.searchCache = new Map();
@@ -83,6 +99,14 @@ export class JioSaavnProvider extends MusicProvider {
     this._inFlight = 0;
     this._maxConcurrent = 4;
     this._queue = [];
+  }
+
+  getHealth() {
+    return this.circuitBreaker.getStatus();
+  }
+
+  isCircuitOpen() {
+    return this.circuitBreaker.getStatus().state === 'OPEN';
   }
 
   async _withLimit(fn) {
@@ -173,66 +197,134 @@ export class JioSaavnProvider extends MusicProvider {
       ...params
     });
 
-    const url = `${this.baseUrl}?${searchParams.toString()}`;
-    const cacheKey = url;
+    const endpoints = [...new Set([this.baseUrl, ...this.fallbackUrls].filter(Boolean))];
+    const queryStr = searchParams.toString();
+    const cacheKey = `${endpoints[0] || ''}::${queryStr}`;
     const cached = this.cache.get(cacheKey);
 
     if (cached && Date.now() - cached.timestamp < this.cacheTimeoutMs) {
       return cached.data;
     }
 
-    try {
-      const doFetch = async (attempt = 0) => {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 20000);
-        const res = await this._withLimit(() =>
-          fetch(url, {
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-              Accept: 'application/json',
-              'X-Forwarded-For': '103.208.71.1',
-              'Client-IP': '103.208.71.1'
-            },
-            signal: controller.signal
-          })
-        );
-        clearTimeout(timeoutId);
-
-        if ((res.status === 403 || res.status === 429 || res.status >= 500) && attempt < 3) {
-          const delay = (450 + Math.random() * 450) * (attempt + 1);
-          await new Promise((r) => setTimeout(r, delay));
-          return doFetch(attempt + 1);
-        }
-        return res;
-      };
-
-      const res = await doFetch();
-
-      if (!res.ok) {
-        console.warn(`JioSaavn direct provider HTTP error: ${res.status}`);
-        return null;
-      }
-
-      const text = await res.text();
-      let data;
-      try {
-        data = JSON.parse(text);
-      } catch (err) {
-        try {
-          const cleaned = text.replace(/^[^{]*(\{.*\})[^}]*$/, '$1');
-          data = JSON.parse(cleaned);
-        } catch (e2) {
-          console.warn(`[JioSaavn] JSON parse failed for [${callName}], status: ${res.status}, snippet: ${text.slice(0, 150)}`);
-          return null;
-        }
-      }
-
-      this.cache.set(cacheKey, { data, timestamp: Date.now() });
-      return data;
-    } catch (err) {
-      console.warn(`JioSaavn direct fetch error [${callName}]:`, err.message);
-      return null;
+    if (!this.circuitBreaker.canRequest()) {
+      this._lastError = new ProviderError('JioSaavn circuit breaker open', {
+        provider: 'jiosaavn',
+        kind: 'circuit_open',
+        retryable: false,
+      });
+      return cached?.data || null;
     }
+
+    let lastErr = null;
+    for (const endpoint of endpoints) {
+      const url = `${endpoint}?${queryStr}`;
+      try {
+        const data = await withExponentialBackoff(
+          async () => {
+            const startedAt = Date.now();
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
+            let res;
+            try {
+              res = await this._withLimit(() =>
+                this.fetchFn(url, {
+                  headers: {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                    Accept: 'application/json',
+                    'X-Forwarded-For': '103.208.71.1',
+                    'Client-IP': '103.208.71.1'
+                  },
+                  signal: controller.signal
+                })
+              );
+            } catch (fetchErr) {
+              if (fetchErr?.name === 'AbortError') {
+                throw new ProviderError(`JioSaavn request timeout [${callName}]`, {
+                  provider: 'jiosaavn',
+                  kind: 'timeout',
+                  retryable: true,
+                });
+              }
+              throw new ProviderError(fetchErr?.message || 'JioSaavn network error', {
+                provider: 'jiosaavn',
+                kind: 'network',
+                retryable: true,
+              });
+            } finally {
+              clearTimeout(timeoutId);
+            }
+
+            if (res.status === 401 || res.status === 403) {
+              throw new ProviderError(`JioSaavn authorization error: HTTP ${res.status}`, {
+                provider: 'jiosaavn',
+                kind: 'auth',
+                statusCode: res.status,
+                retryable: false,
+              });
+            }
+            if (!res.ok) {
+              throw new ProviderError(`JioSaavn HTTP error: ${res.status}`, {
+                provider: 'jiosaavn',
+                kind: 'http',
+                statusCode: res.status,
+                retryable: res.status === 429 || res.status >= 500,
+              });
+            }
+
+            const text = await res.text();
+            let parsed;
+            try {
+              parsed = JSON.parse(text);
+            } catch {
+              try {
+                const cleaned = text.replace(/^[^{]*(\{.*\})[^}]*$/, '$1');
+                parsed = JSON.parse(cleaned);
+              } catch {
+                throw new ProviderError(`Invalid JioSaavn JSON for [${callName}]`, {
+                  provider: 'jiosaavn',
+                  kind: 'format',
+                  statusCode: res.status,
+                  retryable: false,
+                });
+              }
+            }
+
+            if (!parsed || typeof parsed !== 'object') {
+              throw new ProviderError(`Unexpected JioSaavn payload shape for [${callName}]`, {
+                provider: 'jiosaavn',
+                kind: 'format',
+                statusCode: res.status,
+                retryable: false,
+              });
+            }
+
+            this.circuitBreaker.recordSuccess(Date.now() - startedAt);
+            this._lastError = null;
+            return parsed;
+          },
+          {
+            maxRetries: 1,
+            baseDelayMs: 300,
+            maxDelayMs: 1200,
+            shouldRetry: (err) => err?.retryable === true,
+          }
+        );
+
+        this.cache.set(cacheKey, { data, timestamp: Date.now() });
+        return data;
+      } catch (err) {
+        lastErr = err instanceof ProviderError
+          ? err
+          : new ProviderError(err?.message || 'JioSaavn fetch error', { provider: 'jiosaavn', kind: 'network' });
+        console.warn(`JioSaavn direct fetch error [${callName}] (${endpoint}):`, lastErr.message);
+      }
+    }
+
+    if (lastErr) {
+      this.circuitBreaker.recordFailure(lastErr);
+      this._lastError = lastErr;
+    }
+    return cached?.data || null;
   }
 
   async searchSongs(query, limit = 25, { fast = false, lang = 'all' } = {}) {

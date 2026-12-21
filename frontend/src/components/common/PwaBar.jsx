@@ -15,7 +15,7 @@ const PwaBar = () => {
   const isPlaying = Boolean(audio?.isPlaying);
   const [hasPendingUpdate, setHasPendingUpdate] = useState(false);
   const playingRef = useRef(false);
-  playingRef.current = isPlaying;
+  useEffect(() => { playingRef.current = isPlaying; }, [isPlaying]);
   useEffect(() => { setPlayingProbe(() => playingRef.current); return () => setPlayingProbe(null); }, []); // lets the automatic update see whether music is playing
   const [canInstall, setCanInstall] = useState(() => Boolean(getInstallEvent())); // the offer may have arrived before this bar mounted
   const [hidden, setHidden] = useState(() => isNativeApp() || isStandalone() || wasDismissed(window.localStorage));

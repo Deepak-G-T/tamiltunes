@@ -31,6 +31,12 @@ describe('visit token and shown songs', () => {
     writeShown(s, []);
     expect(readShown(s)).toEqual(['a']);
   });
+  it('maintains a rolling history across visits so older songs return gradually', () => {
+    const s = store();
+    writeShown(s, ['v1_a', 'v1_b']);
+    writeShown(s, ['v2_a', 'v1_a']);
+    expect(readShown(s)).toEqual(['v2_a', 'v1_a', 'v1_b']);
+  });
 });
 
 describe('guest favourite artists (for Daily Mix)', () => {

@@ -5,7 +5,13 @@ import {
   parseSpotifyJson,
   parseImportPayload,
   isSpotifyLink,
+  isYouTubeMusicLink,
+  isAppleMusicLink,
+  parseYouTubeMusicUrl,
+  detectExternalPlaylistLink,
   SPOTIFY_LINK_MESSAGE,
+  YOUTUBE_MUSIC_LINK_MESSAGE,
+  APPLE_MUSIC_LINK_MESSAGE,
 } from './playlistParser';
 
 describe('Frontend Playlist Parser', () => {
@@ -105,6 +111,43 @@ describe('Frontend Playlist Parser', () => {
     expect(res.message).not.toMatch(/future|coming soon|roadmap/i);
   });
 
+  it('detects YouTube Music and Apple Music links and extracts watch videoId separately from playlistId', () => {
+    const ytmPl = 'https://music.youtube.com/playlist?list=PL1234567890_abc';
+    const ytmWatch = 'https://music.youtube.com/watch?v=dNaW_BJgclk&list=PL999';
+    const applePl = 'https://music.apple.com/in/playlist/tamil-hits/pl.u-123456';
+
+    expect(isYouTubeMusicLink(ytmPl)).toBe(true);
+    expect(isYouTubeMusicLink(ytmWatch)).toBe(true);
+    expect(isAppleMusicLink(applePl)).toBe(true);
+
+    expect(parseYouTubeMusicUrl(ytmPl)).toEqual({
+      matched: true,
+      isMusicHost: true,
+      videoId: null,
+      playlistId: 'PL1234567890_abc',
+    });
+    expect(parseYouTubeMusicUrl(ytmWatch)).toEqual({
+      matched: true,
+      isMusicHost: true,
+      videoId: 'dNaW_BJgclk',
+      playlistId: 'PL999',
+    });
+
+    const ytmRes = parseImportPayload({ type: 'text', content: ytmPl });
+    expect(ytmRes.isExternalLink).toBe(true);
+    expect(ytmRes.isSpotifyLink).toBe(false);
+    expect(ytmRes.service).toBe('youtube-music');
+    expect(ytmRes.message).toBe(YOUTUBE_MUSIC_LINK_MESSAGE);
+
+    const appleRes = parseImportPayload({ type: 'text', content: applePl });
+    expect(appleRes.isExternalLink).toBe(true);
+    expect(appleRes.service).toBe('apple-music');
+    expect(appleRes.message).toBe(APPLE_MUSIC_LINK_MESSAGE);
+
+    expect(detectExternalPlaylistLink('Naa Ready - Anirudh')).toBeNull();
+    expect(parseText(`${ytmPl}\n${applePl}\nNaa Ready - Anirudh`)).toHaveLength(1);
+  });
+
   it('caps at 500 songs and enforces 2 MB limit', () => {
     const manyLines = Array.from({ length: 550 }, (_, i) => `Song ${i} - Artist ${i}`).join('\n');
     const songs = parseText(manyLines);
@@ -112,5 +155,33 @@ describe('Frontend Playlist Parser', () => {
 
     const oversized = 'a'.repeat(2 * 1024 * 1024 + 50);
     expect(() => parseImportPayload({ type: 'text', content: oversized })).toThrow(/too large/i);
+  });
+
+  it('extracts Spotify duration, ISRC, track link, and parses youtu.be links', () => {
+    const json = JSON.stringify({
+      playlists: [{
+        name: 'Spotify Mix',
+        items: [{
+          track: {
+            trackName: 'Badass',
+            artistName: 'Anirudh Ravichander',
+            albumName: 'Leo',
+            duration_ms: 229000,
+            external_ids: { isrc: 'INS123' },
+            trackUri: 'spotify:track:abc123XYZ',
+          },
+        }],
+      }],
+    });
+    const parsed = parseSpotifyJson(json);
+    expect(parsed.songs[0]).toMatchObject({
+      title: 'Badass',
+      duration: 229,
+      isrc: 'INS123',
+      sourceUrl: 'https://open.spotify.com/track/abc123XYZ',
+    });
+
+    const ytShort = parseYouTubeMusicUrl('https://youtu.be/IqwIOlhfCak');
+    expect(ytShort).toMatchObject({ matched: true, videoId: 'IqwIOlhfCak' });
   });
 });

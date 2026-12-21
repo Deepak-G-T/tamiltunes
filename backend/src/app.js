@@ -10,6 +10,7 @@ import { config } from './config/env.js';
 import { db } from './prisma/client.js';
 import { musicService } from './services/music/providerManager.js';
 import { apiLimiter } from './middleware/rateLimiter.js';
+import { getReadinessState } from './startup.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { loginGate } from './middleware/auth.js';
 
@@ -90,11 +91,14 @@ app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 // Apply rate limiter to /api
 app.use('/api', apiLimiter);
 
-// Trimmed health check handler returning status and uptime only
+// Trimmed health check handler returning status, uptime, and in-memory readiness
 const healthHandler = (req, res) => {
+  const readiness = getReadinessState();
   res.json({
     status: 'ok',
-    uptime: Math.round(process.uptime())
+    uptime: Math.round(process.uptime()),
+    ready: readiness.ready,
+    db: readiness.db
   });
 };
 

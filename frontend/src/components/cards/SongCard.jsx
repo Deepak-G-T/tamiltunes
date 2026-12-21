@@ -41,6 +41,15 @@ export function partitionOtherVersions(otherVersions = [], limit = OTHER_VERSION
 
 const MUSIC_COVER_FALLBACK = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23271219'/%3E%3Cstop offset='50%25' stop-color='%2318181b'/%3E%3Cstop offset='100%25' stop-color='%2309090b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='300' height='300' rx='16' fill='url(%23bg)'/%3E%3Ccircle cx='150' cy='150' r='60' fill='%23e11d48' opacity='0.22'/%3E%3Cpath d='M135 180V120l50-14v54m-50 0a16 16 0 11-32 0 16 16 0 0132 0zm50-14a16 16 0 11-32 0 16 16 0 0132 0z' stroke='%23fb7185' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
 
+const formatSourceLabel = (song, meta) => {
+  const raw = String(meta?.provider || song?.provider || '').toLowerCase().trim();
+  const id = String(song?.id || '').toLowerCase();
+  if (raw === 'jiosaavn' || id.startsWith('saavn_')) return 'JioSaavn';
+  if (raw === 'youtube' || song?.source === 'youtube' || id.startsWith('yt_')) return 'YouTube';
+  if (raw === 'local' || song?.source === 'local' || id.startsWith('local_')) return 'Local';
+  return null;
+};
+
 const formatLangLabel = (lang) => {
   const l = String(lang || '').toLowerCase().trim();
   if (!l || l === 'unknown') return 'Other';
@@ -50,6 +59,7 @@ const formatLangLabel = (lang) => {
 /** `radio`: playing this card starts a radio from the song instead of following `playlist` (used for search results). */
 const SongCard = ({ song, playlist, radio = false, showLanguage = false, onAddToPlaylist, onToggleFavorite, isFavorite }) => {
   const meta = normalizeSongMetadata(song);
+  const sourceLabel = formatSourceLabel(song, meta);
   const actions = useSongActions();
   const queueFor = radio ? null : playlist;
   const playable = song.isPlayable !== false && Boolean(song.streamUrl || song.source === 'youtube' || song.videoId);
@@ -182,7 +192,7 @@ const SongCard = ({ song, playlist, radio = false, showLanguage = false, onAddTo
             {meta.movie || meta.album}
           </p>
         )}
-        {(song.videoId || (showLanguage && song.language)) && (
+        {(song.videoId || sourceLabel || (showLanguage && song.language)) && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             {song.videoId && (
               <span
@@ -191,6 +201,14 @@ const SongCard = ({ song, playlist, radio = false, showLanguage = false, onAddTo
               >
                 <Video className="w-2.5 h-2.5 text-rose-400" aria-hidden="true" />
                 <span>Video</span>
+              </span>
+            )}
+            {sourceLabel && (
+              <span
+                data-testid="song-source-badge"
+                className="inline-block px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-medium text-zinc-400 tracking-wide"
+              >
+                {sourceLabel}
               </span>
             )}
             {showLanguage && song.language && (

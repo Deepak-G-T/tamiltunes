@@ -10,6 +10,7 @@ import { searchPublicPlaylists } from '../services/playlistSearch.js';
 import { withCanonical } from '../services/related/identity.js';
 import { groupSearchResults, normalizeSearchLang } from '../services/music/searchHelpers.js';
 import { enrichSongCredits } from '../services/credits/creditEnricher.js';
+import { searchYouTubeFallbackDetailed } from '../services/music/youtubeIframeProvider.js';
 
 const SONG_LIST_KEYS = [
   'trending', 'latest', 'gana', 'nineties', 'twoThousands',
@@ -86,6 +87,8 @@ export const searchMusic = async (req, res, next) => {
       return res.status(503).json({
         success: false,
         retryable: true,
+        code: 'PROVIDER_UNAVAILABLE',
+        provider: err?.provider || 'jiosaavn',
         message: 'Search temporarily unavailable. Please try again.'
       });
     }
@@ -94,6 +97,27 @@ export const searchMusic = async (req, res, next) => {
       success: true,
       data
     });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const youtubeFallbackSearch = async (req, res, next) => {
+  try {
+    const { query, artist = '', album = '', composer = '', duration = '0', lang: rawLang = 'all' } = req.query;
+    const q = String(query || '').trim();
+    if (!q) {
+      return res.json({ success: true, data: { songs: [], quotaExhausted: false, reason: 'empty_query' } });
+    }
+    const lang = normalizeSearchLang(rawLang);
+    const result = await searchYouTubeFallbackDetailed(q, {
+      lang,
+      artist: String(artist || '').trim(),
+      album: String(album || '').trim(),
+      composer: String(composer || '').trim(),
+      duration: Number(duration || 0),
+    });
+    res.json({ success: true, data: result });
   } catch (err) {
     next(err);
   }

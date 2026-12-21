@@ -28,7 +28,7 @@ import ContinueHerePrompt from '../components/player/ContinueHerePrompt';
 import Toast from '../components/common/Toast';
 import { engineFor, canToggleVideo, getVideoId, planSwitch, planEmbedError, hasAudioStream, canFallbackToYouTube } from '../lib/playbackLogic';
 import { getToken } from '../lib/tokenStore';
-import { resolveDuration, pauseKind, stallShouldFinish, errorAction, verifyResolvedTrack, PAUSE_FINISH_MS, STALL_FINISH_MS, TRANSITION_WATCHDOG_MS, DEBOUNCE_PAUSE_MS, ERROR_RETRY_BACKOFF_MS } from '../lib/playbackEnd';
+import { resolveDuration, pauseKind, stallShouldFinish, errorAction, verifyResolvedTrack, PAUSE_FINISH_MS, STALL_FINISH_MS, TRANSITION_WATCHDOG_MS, ERROR_RETRY_BACKOFF_MS } from '../lib/playbackEnd';
 import { getOnlineStatus, subscribeOnlineStatus } from '../lib/networkStatus';
 import { logPlaybackEvent } from '../lib/playbackLog';
 import { loadCrossfadeSec, saveCrossfadeSec, isIosBrowser, shouldCrossfade, computeCrossfadeVolumes } from '../lib/crossfade';
@@ -210,7 +210,9 @@ export const AudioProvider = ({ children }) => {
   }, [connectionType]);
   const videoBlocked = videoBlockedByData(videoPrefs, connectionType);
   const videoBlockedRef = useRef(videoBlocked);
-  videoBlockedRef.current = videoBlocked;
+  useEffect(() => {
+    videoBlockedRef.current = videoBlocked;
+  }, [videoBlocked]);
   const userChoseAudioRef = useRef(null); // the song the person switched to audio themselves: "Prefer video" leaves it alone
   const videoRequestRef = useRef(null); // a song tapped on a video thumbnail: play it as video once Now Playing is open
   const [unavailableVersion, setUnavailableVersion] = useState(0);
@@ -251,8 +253,8 @@ export const AudioProvider = ({ children }) => {
 
   // ---- Saved queue: restore on app open (paused), save a moment after every change (guests: browser, signed in: account)
   const restoredRef = useRef(null); // { id, positionSec } while a restored song waits for the first Play
-  const deviceIdRef = useRef(null);
-  if (!deviceIdRef.current) deviceIdRef.current = getDeviceId(typeof window !== 'undefined' ? window.localStorage : null);
+  const [initialDeviceId] = useState(() => getDeviceId(typeof window !== 'undefined' ? window.localStorage : null));
+  const deviceIdRef = useRef(initialDeviceId);
   const currentTimeRef = useRef(0);
   const isAuthRef = useRef(false);
   const queueReadyRef = useRef(false); // nothing is saved until the restore attempt is over, so a saved queue is never overwritten by an empty one
@@ -1053,7 +1055,7 @@ export const AudioProvider = ({ children }) => {
             audio.load();
             setIsBuffering(true);
             await safeAudioPlay(audio, requestId);
-          } catch (e2) {
+          } catch {
             if (requestId === playRequestIdRef.current) {
               await handleExpiredStream(song);
             }
@@ -1073,7 +1075,7 @@ export const AudioProvider = ({ children }) => {
   const seekAudioWhenReady = (t) => {
     const audio = audioRef.current;
     const apply = () => {
-      try { audio.currentTime = t; } catch (e) { /* ignore */ }
+      try { audio.currentTime = t; } catch { /* ignore */ }
     };
     if (audio.readyState >= 1) apply();
     else audio.addEventListener('loadedmetadata', apply, { once: true });
@@ -1346,6 +1348,16 @@ export const AudioProvider = ({ children }) => {
         audioRef.current.currentTime = timeInSeconds;
         setCurrentTime(timeInSeconds);
       }
+    }
+
+    if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && currentSong && duration > 0) {
+      try {
+        navigator.mediaSession.setPositionState({
+          duration,
+          playbackRate: 1,
+          position: Math.min(Math.max(0, timeInSeconds), duration),
+        });
+      } catch { /* position outside the song: ignore */ }
     }
   };
 
@@ -1829,19 +1841,6 @@ export const AudioProvider = ({ children }) => {
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
     }
   }, [isPlaying]);
-
-  // Sync position state to MediaSession
-  useEffect(() => {
-    if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession && duration > 0 && isFinite(currentTime)) {
-      try {
-        navigator.mediaSession.setPositionState({
-          duration: Math.max(0, duration),
-          playbackRate: 1,
-          position: Math.min(Math.max(0, currentTime), duration)
-        });
-      } catch (e) {}
-    }
-  }, [currentTime, duration]);
 
   // Global accessible keyboard shortcuts (Space, M, N next, P previous, Q queue, Arrows)
   // Strictly disabled while typing in Search, Login, or any input/textarea

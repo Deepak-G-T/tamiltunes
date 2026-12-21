@@ -7,9 +7,18 @@ import { nativeGoogleSignOut } from '../lib/googleAuth';
 
 const AuthContext = createContext();
 
+const readCachedUser = () => {
+  try {
+    const raw = localStorage.getItem('tamiltunes_user');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
   const [token, setToken] = useState(() => getToken());
+  const [user, setUser] = useState(() => (getToken() ? readCachedUser() : null));
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -28,10 +37,12 @@ export const AuthProvider = ({ children }) => {
         }
       } catch (err) {
         console.warn('Auth check failed:', err.message);
-        clearToken();
-        localStorage.removeItem('tamiltunes_user');
-        setToken(null);
-        setUser(null);
+        if (err?.response?.status === 401) {
+          clearToken();
+          localStorage.removeItem('tamiltunes_user');
+          setToken(null);
+          setUser(null);
+        }
       } finally {
         setIsLoading(false);
       }
@@ -68,10 +79,24 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const clearPersonalizedHomeCaches = () => {
+    try {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith('tamiltunes_home_feed_v1_') || k.startsWith('tamiltunes_home_cache') || k === 'tamiltunes_home_shown_v1')) {
+          keys.push(k);
+        }
+      }
+      keys.forEach((k) => localStorage.removeItem(k));
+    } catch { /* ignore */ }
+  };
+
   const logout = () => {
     nativeGoogleSignOut(); // the Android app forgets the Google account so the next sign-in asks which one
     clearToken();
     localStorage.removeItem('tamiltunes_user');
+    clearPersonalizedHomeCaches();
     setToken(null);
     setUser(null);
   };

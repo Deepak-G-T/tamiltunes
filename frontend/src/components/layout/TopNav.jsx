@@ -6,7 +6,6 @@ import {
   Search,
   User,
   LogOut,
-  Settings,
   Music,
   Menu,
   ShieldAlert,

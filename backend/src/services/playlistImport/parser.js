@@ -9,13 +9,62 @@ export const MAX_IMPORT_SONGS = 500;
 export const MIN_IMPORT_SONGS = 1;
 
 export const SPOTIFY_LINK_REGEX = /(?:https?:\/\/open\.spotify\.com\/(?:intl-[a-z]+\/)?playlist\/[a-zA-Z0-9]+|spotify:playlist:[a-zA-Z0-9]+)/i;
+export const YOUTUBE_MUSIC_LINK_REGEX = /https?:\/\/(?:(?:music\.youtube\.com|www\.youtube\.com|youtube\.com)\/(?:playlist|watch)\?[^\s]+|youtu\.be\/[a-zA-Z0-9_-]{11}(?:[?#][^\s]*)?)/i;
+export const APPLE_MUSIC_LINK_REGEX = /https?:\/\/music\.apple\.com\/[^\s]*\/playlist\/[^\s]+/i;
 
 export const SPOTIFY_LINK_MESSAGE = "A Spotify playlist link cannot be read directly. Please paste the song names as text, or upload a CSV file or the Spotify data export file.";
+export const YOUTUBE_MUSIC_LINK_MESSAGE = "A YouTube Music playlist link cannot be read directly. Please paste the song names as text, or upload a CSV or exported playlist file.";
+export const APPLE_MUSIC_LINK_MESSAGE = "An Apple Music playlist link cannot be read directly. Please paste the song names as text, or upload a CSV or exported playlist file.";
 
 /** Detects if input is a Spotify playlist link */
 export function isSpotifyLink(text) {
   if (typeof text !== 'string') return false;
   return SPOTIFY_LINK_REGEX.test(text.trim());
+}
+
+/** Parses a YouTube / YouTube Music / youtu.be URL, extracting watch video ID and playlist list ID separately. */
+export function parseYouTubeMusicUrl(text) {
+  if (typeof text !== 'string') return null;
+  const m = text.trim().match(/https?:\/\/(?:(?:music\.youtube\.com|www\.youtube\.com|youtube\.com)\/[^\s]+|youtu\.be\/[a-zA-Z0-9_-]{11}(?:[?#][^\s]*)?)/i);
+  if (!m) return null;
+  try {
+    const u = new URL(m[0]);
+    const host = u.hostname.toLowerCase();
+    const isShortHost = host === 'youtu.be';
+    const rawV = isShortHost ? u.pathname.replace(/^\/+/, '').split('/')[0] : u.searchParams.get('v');
+    const videoId = rawV && /^[a-zA-Z0-9_-]{11}$/.test(rawV) ? rawV : null;
+    const rawList = u.searchParams.get('list');
+    const playlistId = rawList && /^[a-zA-Z0-9_-]+$/.test(rawList) ? rawList : null;
+    const isMusicHost = host === 'music.youtube.com';
+    if (!playlistId && !(videoId && (isMusicHost || isShortHost || u.pathname === '/watch'))) return null;
+    return { matched: true, isMusicHost, videoId, playlistId };
+  } catch {
+    return null;
+  }
+}
+
+export function isYouTubeMusicLink(text) {
+  return Boolean(parseYouTubeMusicUrl(text));
+}
+
+export function isAppleMusicLink(text) {
+  if (typeof text !== 'string') return false;
+  return APPLE_MUSIC_LINK_REGEX.test(text.trim());
+}
+
+export function detectExternalPlaylistLink(text) {
+  if (typeof text !== 'string') return null;
+  if (isSpotifyLink(text)) {
+    return { matched: true, service: 'spotify', label: 'Spotify Link Detected', message: SPOTIFY_LINK_MESSAGE, videoId: null, playlistId: null };
+  }
+  const yt = parseYouTubeMusicUrl(text);
+  if (yt) {
+    return { matched: true, service: 'youtube-music', label: 'YouTube Music Link Detected', message: YOUTUBE_MUSIC_LINK_MESSAGE, videoId: yt.videoId, playlistId: yt.playlistId };
+  }
+  if (isAppleMusicLink(text)) {
+    return { matched: true, service: 'apple-music', label: 'Apple Music Link Detected', message: APPLE_MUSIC_LINK_MESSAGE, videoId: null, playlistId: null };
+  }
+  return null;
 }
 
 /** Strips leading track numbers like '1. ', '01 - ', '[1] ', '(1) ' */
@@ -32,7 +81,7 @@ export function parseText(rawText) {
   const songs = [];
 
   for (const line of lines) {
-    if (isSpotifyLink(line)) continue;
+    if (detectExternalPlaylistLink(line)) continue;
     const clean = stripTrackNumber(line);
     if (!clean) continue;
 
@@ -125,6 +174,36 @@ export function parseCsvRows(text) {
 const TITLE_HEADERS = ['track name', 'track_name', 'trackname', 'track', 'song name', 'song_name', 'songname', 'song', 'title', 'name'];
 const ARTIST_HEADERS = ['artist name(s)', 'artist names', 'artist_name', 'artistname', 'artist name', 'artists', 'artist', 'singers', 'singer'];
 const ALBUM_HEADERS = ['album name', 'album_name', 'albumname', 'album'];
+const COMPOSER_HEADERS = ['composer', 'music director', 'music_director'];
+const DURATION_MS_HEADERS = ['duration (ms)', 'duration_ms', 'durationms', 'track duration (ms)'];
+const DURATION_SEC_HEADERS = ['duration', 'duration_sec', 'duration (s)'];
+const ISRC_HEADERS = ['isrc', 'track isrc'];
+const URI_HEADERS = ['track uri', 'spotify uri', 'uri', 'track url', 'spotify url', 'url', 'link'];
+
+function toSpotifyTrackUrl(uriOrUrl) {
+  const s = String(uriOrUrl || '').trim();
+  if (!s) return null;
+  if (/^https:\/\/open\.spotify\.com\/track\/[a-zA-Z0-9]+/i.test(s)) return s;
+  const m = s.match(/^spotify:track:([a-zA-Z0-9]+)$/i);
+  return m ? `https://open.spotify.com/track/${m[1]}` : null;
+}
+
+function parseDurationSec(rawMs, rawSec) {
+  if (rawMs !== undefined && rawMs !== '') {
+    const ms = Number(rawMs);
+    if (Number.isFinite(ms) && ms > 0) return Math.round(ms / 1000);
+  }
+  if (rawSec !== undefined && rawSec !== '') {
+    const str = String(rawSec).trim();
+    if (/^\d+:\d{1,2}$/.test(str)) {
+      const [m, s] = str.split(':').map(Number);
+      return m * 60 + s;
+    }
+    const sec = Number(str);
+    if (Number.isFinite(sec) && sec > 0) return Math.round(sec);
+  }
+  return 0;
+}
 
 /** Parses CSV file content into songs */
 export function parseCsv(csvText) {
@@ -137,6 +216,11 @@ export function parseCsv(csvText) {
   let titleCol = header.findIndex((h) => TITLE_HEADERS.includes(h));
   let artistCol = header.findIndex((h) => ARTIST_HEADERS.includes(h));
   let albumCol = header.findIndex((h) => ALBUM_HEADERS.includes(h));
+  const composerCol = header.findIndex((h) => COMPOSER_HEADERS.includes(h));
+  const durationMsCol = header.findIndex((h) => DURATION_MS_HEADERS.includes(h));
+  const durationSecCol = header.findIndex((h) => DURATION_SEC_HEADERS.includes(h));
+  const isrcCol = header.findIndex((h) => ISRC_HEADERS.includes(h));
+  const uriCol = header.findIndex((h) => URI_HEADERS.includes(h));
 
   // If no title header recognized, check if first row is data or fallback to col 0 = title, col 1 = artist
   let startIdx = 1;
@@ -157,11 +241,22 @@ export function parseCsv(csvText) {
 
     const artist = artistCol >= 0 && cols[artistCol] ? cols[artistCol] : '';
     const album = albumCol >= 0 && cols[albumCol] ? cols[albumCol] : '';
+    const composer = composerCol >= 0 && cols[composerCol] ? cols[composerCol] : '';
+    const duration = parseDurationSec(
+      durationMsCol >= 0 ? cols[durationMsCol] : '',
+      durationSecCol >= 0 ? cols[durationSecCol] : ''
+    );
+    const isrc = isrcCol >= 0 && cols[isrcCol] ? cols[isrcCol].trim().toUpperCase() : '';
+    const sourceUrl = uriCol >= 0 && cols[uriCol] ? toSpotifyTrackUrl(cols[uriCol]) : null;
 
     songs.push({
       title: cleanTitle,
       artist,
       album,
+      ...(composer ? { composer } : {}),
+      ...(duration > 0 ? { duration } : {}),
+      ...(isrc ? { isrc } : {}),
+      ...(sourceUrl ? { sourceUrl } : {}),
       raw: cols.join(' - '),
     });
   }
@@ -205,12 +300,21 @@ export function parseSpotifyJson(jsonText) {
 
     const artist = track.artistName || track.artists || track.artist || '';
     const album = track.albumName || track.album || '';
+    const artistStr = typeof artist === 'string' ? artist : Array.isArray(artist) ? artist.map((a) => a.name || a).join(', ') : '';
+    const duration = parseDurationSec(track.duration_ms ?? track.durationMs ?? track.msPlayed, track.duration);
+    const isrc = String(track.external_ids?.isrc || track.isrc || '').trim().toUpperCase();
+    const composer = String(track.composer || '').trim();
+    const sourceUrl = toSpotifyTrackUrl(track.external_urls?.spotify || track.trackUri || track.uri);
 
     songs.push({
       title: cleanTitle,
-      artist: typeof artist === 'string' ? artist : Array.isArray(artist) ? artist.map((a) => a.name || a).join(', ') : '',
+      artist: artistStr,
       album: typeof album === 'string' ? album : album.name || '',
-      raw: `${cleanTitle} - ${artist}`,
+      ...(composer ? { composer } : {}),
+      ...(duration > 0 ? { duration } : {}),
+      ...(isrc ? { isrc } : {}),
+      ...(sourceUrl ? { sourceUrl } : {}),
+      raw: `${cleanTitle} - ${artistStr}`,
     });
   }
 
@@ -235,10 +339,15 @@ export function parseImportPayload({ type, content }) {
     throw new Error(`File is too large (${(byteLength / (1024 * 1024)).toFixed(1)} MB). Maximum allowed size is 2 MB.`);
   }
 
-  if (isSpotifyLink(content)) {
+  const externalLink = detectExternalPlaylistLink(content);
+  if (externalLink) {
     return {
-      isSpotifyLink: true,
-      message: SPOTIFY_LINK_MESSAGE,
+      isSpotifyLink: externalLink.service === 'spotify',
+      isExternalLink: true,
+      service: externalLink.service,
+      message: externalLink.message,
+      videoId: externalLink.videoId,
+      playlistId: externalLink.playlistId,
       songs: [],
       name: '',
     };

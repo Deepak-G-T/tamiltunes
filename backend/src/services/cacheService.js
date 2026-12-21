@@ -7,6 +7,7 @@ export class LruCacheService {
     this.maxEntries = maxEntries;
     this.defaultTtlMs = defaultTtlSeconds * 1000; // 10 minutes
     this.cache = new Map();
+    this.stale = new Map();
     this.hits = 0;
     this.misses = 0;
   }
@@ -50,11 +51,28 @@ export class LruCacheService {
       }
     }
 
-    this.cache.set(key, {
+    const entry = {
       data,
       expiresAt: Date.now() + ttlMs,
       savedAt: Date.now()
-    });
+    };
+    this.cache.set(key, entry);
+    if (this.stale.has(key)) this.stale.delete(key);
+    else if (this.stale.size >= this.maxEntries) {
+      const oldestStale = this.stale.keys().next().value;
+      if (oldestStale !== undefined) this.stale.delete(oldestStale);
+    }
+    this.stale.set(key, entry);
+  }
+
+  getStale(key, maxStaleMs = 24 * 60 * 60 * 1000) {
+    const item = this.stale.get(key);
+    if (!item) return null;
+    if (Date.now() - item.savedAt > maxStaleMs) {
+      this.stale.delete(key);
+      return null;
+    }
+    return item.data;
   }
 
   has(key) {
@@ -67,6 +85,7 @@ export class LruCacheService {
 
   clear() {
     this.cache.clear();
+    this.stale.clear();
     this.hits = 0;
     this.misses = 0;
   }

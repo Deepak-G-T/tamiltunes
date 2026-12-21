@@ -23,6 +23,8 @@ export const FEED_TTL_MS = 3 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 300;
 const TAB_MAX = 30;
 const cache = new Map(); // key -> { at, value }
+const inflightHome = new Map();
+const inflightPoolSearch = new Map();
 
 export const TAB_TITLES = {
   trending: 'Trending now',
@@ -56,17 +58,28 @@ async function search(query) {
   const key = `homepool:${musicService.providerName}:${query}`;
   const hit = musicCache.get(key);
   if (hit) return hit;
-  const provider = musicService.activeProvider;
-  const songs = (await provider.searchSongs?.(query, 15).catch(() => [])) || [];
-  musicCache.set(key, songs, 600);
-  return songs;
+  if (inflightPoolSearch.has(key)) return inflightPoolSearch.get(key);
+  const p = (async () => {
+    try {
+      const provider = musicService.activeProvider;
+      const songs = (await provider.searchSongs?.(query, 15).catch(() => [])) || [];
+      musicCache.set(key, songs, 600);
+      return songs;
+    } finally {
+      inflightPoolSearch.delete(key);
+    }
+  })();
+  inflightPoolSearch.set(key, p);
+  return p;
 }
 
 const playable = (list) => (list || []).filter((s) => s?.id && s.title && s.streamUrl);
 
 async function poolFor(name, feed, extra = true) {
   const base = playable(feed[name === 'new' ? 'latest' : name]);
-  const more = extra ? (await Promise.all((QUERIES[name] || []).map(search))).flat() : [];
+  // Only top up from provider searches when the feed's own list is short (< 12 playable songs)
+  const needsExtra = extra && base.length < 12;
+  const more = needsExtra ? (await Promise.all((QUERIES[name] || []).map(search))).flat() : [];
   return playable([...base, ...more]);
 }
 
@@ -149,26 +162,35 @@ export async function buildHome({ userId = null, exclude = [], tab = null, now =
   const cacheKey = `${userId || 'guest'}|${tab || 'all'}|${day}|${visit || ''}|${musicService.providerName}|${ex.join(',')}|${av.join(',')}|${hints.join(',')}|${allowedLanguages.join(',')}`;
   const hit = cache.get(cacheKey);
   if (hit && now - hit.at < FEED_TTL_MS) return hit.value;
+  if (inflightHome.has(cacheKey)) return inflightHome.get(cacheKey);
 
+  const buildPromise = (async () => {
+  try {
   const signals = getHomeSignals();
-  const feed = await musicService.getHomeFeed(allowedLanguages);
+  const sinceMs = new Date(now - NO_REPEAT.homeSkipPlayedHours * 3600e3);
+  const [feed, weekPlays, recentHistory, blocked] = await Promise.all([
+    musicService.getHomeFeed(allowedLanguages),
+    userId ? signals.weekPlays(userId, now).catch(() => new Map()) : Promise.resolve(new Map()),
+    userId ? getSignalsStore().playHistory(userId, { since: sinceMs, limit: 300 }).catch(() => []) : Promise.resolve([]),
+    userId ? getBlocksStore().list(userId).catch(() => []) : Promise.resolve([]),
+  ]);
+  const recentPlayed = recentHistory.map((p) => p.song).filter(Boolean);
   const seed = `${userId || 'guest'}:${day}${visit ? `:${visit}` : ''}`;
-  const weekPlays = userId ? await signals.weekPlays(userId, now).catch(() => new Map()) : new Map();
   let plan;
   let pools;
   if (tab === 'videos') {
     // the "Videos" chip: every pool we have, only songs with a video, shown as 16:9 thumbnails
-    const all = (await Promise.all(['trending', 'new', 'melodies', 'nineties', 'twoThousands', 'gana', 'love', 'folk'].map((n) => poolFor(n, feed)))).flat();
+    const all = (await Promise.all(['trending', 'new', 'melodies', 'nineties', 'twoThousands', 'gana', 'love', 'folk'].map((n) => poolFor(n, feed).catch(() => [])))).flat();
     const pool = withVideos(all);
     pools = { videos: pool };
     plan = [{ id: 'videos', title: TAB_TITLES.videos, display: 'video', pool, min: 1, max: TAB_MAX, caps: false }];
   } else if (tab && TAB_TITLES[tab]) {
-    const pool = await poolFor(tab, feed);
+    const pool = await poolFor(tab, feed).catch(() => []);
     pools = { [tab]: pool };
     plan = [{ id: tab, title: TAB_TITLES[tab], pool, min: 1, max: TAB_MAX, caps: false }];
   } else {
     const [trendingPool, newPool, ninetiesPool, aughtsPool, recent, topArtists, trendingNow] = await Promise.all([
-      poolFor('trending', feed), poolFor('new', feed), poolFor('nineties', feed), poolFor('twoThousands', feed),
+      poolFor('trending', feed).catch(() => []), poolFor('new', feed).catch(() => []), poolFor('nineties', feed).catch(() => []), poolFor('twoThousands', feed).catch(() => []),
       userId ? signals.recentSongs(userId, 30).catch(() => []) : [],
       userId ? signals.topArtists(userId, MAX_MIXES * 2, now).catch(() => []) : [],
       signals.globalTrending(30, now).catch(() => []),
@@ -198,24 +220,23 @@ export async function buildHome({ userId = null, exclude = [], tab = null, now =
     ];
   }
 
-  // No-repeat rules for the page (docs/NO_REPEAT.md): songs played in the last day and blocked songs are kept out of the shelves
-  let recent = [];
-  let blocked = [];
-  if (userId) {
-    const sinceMs = new Date(now - NO_REPEAT.homeSkipPlayedHours * 3600e3);
-    recent = (await getSignalsStore().playHistory(userId, { since: sinceMs, limit: 300 }).catch(() => [])).map((p) => p.song).filter(Boolean);
-    blocked = await getBlocksStore().list(userId).catch(() => []);
-  }
   if (!tab) plan = eraPlan(plan, taste?.eras);
   const excluded = await resolveExclude(ex, pools);
   // songs shown last time count like songs played a lot this week: they sink, but stay if a shelf would be thin
   const penalty = new Map(weekPlays);
   for (const id of av) penalty.set(id, Math.max(penalty.get(id) || 0, ROTATION_PLAYS));
-  const result = assembleHome(plan, { exclude: excluded, seed, weekPlays: penalty, hero: !tab, recent, blocked, exempt: NO_REPEAT.homeShelvesExempt.concat(['continue']) });
+  const result = assembleHome(plan, { exclude: excluded, seed, weekPlays: penalty, hero: !tab, recent: recentPlayed, blocked, exempt: NO_REPEAT.homeShelvesExempt.concat(['continue']) });
   const value = { seed, ...result };
   if (cache.size >= MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value);
   cache.set(cacheKey, { at: now, value });
   return value;
+  } finally {
+    inflightHome.delete(cacheKey);
+  }
+  })();
+
+  inflightHome.set(cacheKey, buildPromise);
+  return buildPromise;
 }
 
 export const clearHomeCache = () => cache.clear();

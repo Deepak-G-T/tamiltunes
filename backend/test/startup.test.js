@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createGatedServer, isInstant } from '../src/startup.js';
+import { createGatedServer, getReadinessState, isInstant, isDbConnectionError, markDbUnavailable, markDbHealthy } from '../src/startup.js';
 
 const served = [];
 const app = (req, res) => { served.push(`${req.method} ${req.url}`); res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ok: true, url: req.url })); };
@@ -52,6 +52,8 @@ assert.equal(isInstant({ method: 'GET', url: '/api/health/../me' }), false);
     assert.equal(r1.status, 503);
     assert.equal(r1.retry, '5');
     assert.equal(r1.body.success, false);
+    assert.equal(r1.body.code, 'SERVER_STARTING');
+    assert.deepEqual(getReadinessState(), { ready: false, db: 'error' });
     const r2 = await get(port, '/api/music/home');
     assert.equal(r2.status, 503, 'a request after the failure is told straight away');
     assert.equal((await get(port, '/api/health')).status, 200, 'health still answers');
@@ -73,5 +75,24 @@ assert.equal(isInstant({ method: 'GET', url: '/api/health/../me' }), false);
     assert.equal(served.length, before, 'the timed-out request is not served afterwards');
     console.log('✓ startup: a request that waits longer than the limit gets 503 and is not served late');
   } finally { server.close(); }
+}
+
+// 4. Neon suspension & recovery tracking in memory without touching /health DB queries
+{
+  markDbHealthy();
+  assert.deepEqual(getReadinessState(), { ready: true, db: 'ready' });
+  assert.equal(isDbConnectionError({ code: 'P1001' }), true);
+  assert.equal(isDbConnectionError(new Error("Can't reach database server")), true);
+  assert.equal(isDbConnectionError(new Error('Validation failed')), false);
+
+  markDbUnavailable();
+  assert.deepEqual(getReadinessState(), { ready: true, db: 'degraded' });
+  // Auto-expires stale degraded state after 15s
+  assert.deepEqual(getReadinessState(Date.now() + 16000), { ready: true, db: 'ready' });
+
+  markDbUnavailable();
+  markDbHealthy();
+  assert.deepEqual(getReadinessState(), { ready: true, db: 'ready' });
+  console.log('✓ startup: Neon suspension/recovery updates in-memory readiness and expires stale degraded state');
 }
 process.exit(0);

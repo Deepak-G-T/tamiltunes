@@ -92,6 +92,13 @@ export function checkArtistOverlap(inputArtist, candidate) {
 export function scoreCandidate(item, candidate) {
   if (!item || !candidate || !candidate.title) return 0;
 
+  // ISRC exact match check (when both input & candidate provide ISRC)
+  const inIsrc = String(item.isrc || '').trim().toUpperCase();
+  const candIsrc = String(candidate.isrc || '').trim().toUpperCase();
+  if (inIsrc && candIsrc && inIsrc === candIsrc) {
+    return 1.0;
+  }
+
   // Tanglish phonetic similarity (0..1) using cleaned import title
   const cleanTitle = cleanImportTitle(item.title) || item.title;
   const baseTitleSim = titleSimilarity({ title: cleanTitle }, candidate);
@@ -102,11 +109,17 @@ export function scoreCandidate(item, candidate) {
   let rawScore = baseTitleSim;
 
   const hasArtist = Boolean(item.artist && item.artist.trim().length > 0);
+  const artistMatched = hasArtist && checkArtistOverlap(item.artist, candidate);
   if (hasArtist) {
-    rawScore += checkArtistOverlap(item.artist, candidate) ? 0.15 : -0.25;
+    rawScore += artistMatched ? 0.15 : -0.25;
   }
 
-  // Album preference: match requested album (ignoring "(OST)"/"- Tamil" & Tanglish spelling), otherwise prefer original soundtrack
+  // Composer match boost when available
+  if (item.composer && candidate.composer && checkArtistOverlap(item.composer, { composer: candidate.composer })) {
+    rawScore += 0.10;
+  }
+
+  // Album / movie preference: match requested album, penalize clearly different movies so identical titles from different films don't auto-match
   const candAlbumRaw = candidate.album || candidate.movie || '';
   const inMovie = movieOf({ album: item.album });
   const candMovie = movieOf({ album: candAlbumRaw });
@@ -121,16 +134,25 @@ export function scoreCandidate(item, candidate) {
   );
 
   if (inAlb && candAlb) {
-    rawScore += albumMatched ? 0.15 : -0.10;
+    rawScore += albumMatched ? 0.15 : -0.35;
   }
 
   if (isCompilation(candidate) && !albumMatched) {
     rawScore -= 0.20;
   }
 
+  // Duration comparison when both have positive duration (seconds)
+  const inDur = Number(item.duration || 0);
+  const candDur = Number(candidate.duration || 0);
+  if (inDur > 0 && candDur > 0) {
+    const diff = Math.abs(inDur - candDur);
+    if (diff <= 6) rawScore += 0.08;
+    else if (diff > 25) rawScore -= 0.35;
+  }
+
   const queryAskedForDerivative = DERIVATIVE_RE.test(`${item.title || ''} ${item.album || ''}`);
   if (!queryAskedForDerivative && isDerivativeVersion(candidate)) {
-    rawScore -= 0.20;
+    rawScore -= 0.35;
   }
 
   // Title-only query constraint: never accept title-only low-confidence match silently.
@@ -139,6 +161,12 @@ export function scoreCandidate(item, candidate) {
   score = Math.max(0.0, score);
 
   return Math.round(score * 100) / 100;
+}
+
+export function classifyConfidence(score) {
+  if (score >= HIGH_CONFIDENCE_THRESHOLD) return 'high';
+  if (score >= UNCERTAIN_THRESHOLD) return 'medium';
+  return 'low';
 }
 
 /** Formats a candidate song for response */
@@ -151,7 +179,10 @@ function formatCandidate(song, score) {
     image: song.image || null,
     duration: song.duration || 0,
     canonicalId: song.canonicalId || song.id,
+    provider: song.provider || song.source || 'jiosaavn',
+    videoId: song.videoId || song.youtubeId || null,
     score,
+    confidence: classifyConfidence(score),
   };
 }
 
@@ -250,6 +281,7 @@ export async function matchOneSong(item, searchFn = (q) => musicService.search(q
 
   return {
     status,
+    confidence: best.confidence,
     query: item,
     selected: best,
     candidates: topCandidates,

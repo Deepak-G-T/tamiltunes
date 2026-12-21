@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 /**
  * Classify a tap against the previous tap to detect left/right double-tap seeking.
@@ -121,10 +121,7 @@ export function useLongPress(handlers, options) {
   useEffect(() => {
     handlersRef.current = handlers;
   });
-  const trackerRef = useRef(null);
-  if (!trackerRef.current) {
-    trackerRef.current = createLongPressTracker(() => handlersRef.current, options);
-  }
-  useEffect(() => () => trackerRef.current?.dispose?.(), []);
-  return trackerRef.current;
+  const [tracker] = useState(() => createLongPressTracker(() => handlersRef.current, options));
+  useEffect(() => () => tracker.dispose?.(), [tracker]);
+  return tracker;
 }

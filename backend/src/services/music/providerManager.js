@@ -4,6 +4,9 @@ import { LocalAudioProvider, CURATED_TAMIL_SONGS, CURATED_ALBUMS, CURATED_ARTIST
 import { musicCache } from '../cacheService.js';
 import { config } from '../../config/env.js';
 import { detectLanguage, normalizeSearchLang } from './searchHelpers.js';
+import { ProviderError } from './providerResilience.js';
+import { isCompilationAlbumName, mergeMetadataFieldByField } from './songMetadata.js';
+import { isSameSong, releaseRank } from '../related/identity.js';
 
 // Recognized official Tamil cinema distributors, indie channels, and devotional labels
 const OFFICIAL_LABELS = [
@@ -250,10 +253,17 @@ export class MusicProviderManager {
     try {
       const liveData = await this.activeProvider.search(query, type, { ...options, lang });
       if (liveData) {
-        result.songs = (liveData.songs || []).filter((s) => {
+        const filtered = (liveData.songs || []).filter((s) => {
           if (!s) return false;
           const combined = `${s.title || ''} ${s.artist || ''} ${s.album || ''} ${s.singers || ''}`.toLowerCase();
           return !SPAM_PATTERNS.some((pattern) => pattern.test(combined));
+        });
+        // Resolve compilation-only artwork/album fields using any verified original release in the pool or curated catalog
+        const originals = [...CURATED_TAMIL_SONGS, ...filtered].filter((c) => c && releaseRank(c) === 0);
+        result.songs = filtered.map((s) => {
+          if (!isCompilationAlbumName(s.album)) return s;
+          const orig = originals.find((o) => o.id !== s.id && isSameSong(s, o));
+          return orig ? mergeMetadataFieldByField(s, orig, { confidence: 0.90 }) : s;
         });
         result.albums = liveData.albums || [];
         result.artists = liveData.artists || [];
@@ -305,8 +315,9 @@ export class MusicProviderManager {
       }
     }
 
-    // 3. YouTube fallback when JioSaavn has 0 Tamil matches (e.g. YouTube-only Tamil dubs) and YOUTUBE_API_KEY is configured
-    if ((type === 'all' || type === 'songs') && (lang === 'all' || lang === 'tamil') && !result.songs.some((s) => s.language === 'tamil') && config.youtubeApiKey) {
+    // 3. YouTube fallback when JioSaavn has 0 Tamil matches or is experiencing an outage, and YOUTUBE_API_KEY is configured
+    const activeProviderDown = Boolean(providerFailed || this.activeProvider?.isCircuitOpen?.() || this.activeProvider?._lastError);
+    if ((type === 'all' || type === 'songs') && (activeProviderDown || ((lang === 'all' || lang === 'tamil') && !result.songs.some((s) => s.language === 'tamil'))) && config.youtubeApiKey) {
       const ytFallback = await searchYouTubeFallback(query, { lang: lang === 'all' ? 'tamil' : lang, limit: 6 }).catch(() => []);
       for (const s of ytFallback) {
         if (!result.songs.some((ex) => ex.id === s.id)) {
@@ -315,8 +326,13 @@ export class MusicProviderManager {
       }
     }
 
-    if (providerFailed && result.songs.length === 0 && result.albums.length === 0 && result.artists.length === 0) {
-      throw new Error('Provider search unavailable');
+    if (activeProviderDown && result.songs.length === 0 && result.albums.length === 0 && result.artists.length === 0) {
+      const stale = musicCache.getStale(cacheKey);
+      if (stale) return { ...stale, stale: true };
+      throw new ProviderError('Provider search unavailable', {
+        provider: this.providerName,
+        kind: this.activeProvider?._lastError?.kind || 'circuit_open',
+      });
     }
 
     musicCache.set(cacheKey, result, 180); // 3 minute TTL
@@ -356,13 +372,21 @@ export class MusicProviderManager {
     }
 
     try {
-      const song = await this.activeProvider.getSong(id);
+      let song = await this.activeProvider.getSong(id);
       if (song) {
+        if (isCompilationAlbumName(song.album)) {
+          const orig = CURATED_TAMIL_SONGS.find((o) => o.id !== song.id && releaseRank(o) === 0 && isSameSong(song, o));
+          if (orig) song = mergeMetadataFieldByField(song, orig, { confidence: 0.90 });
+        }
         musicCache.set(cacheKey, song, 600);
         return song;
       }
     } catch (e) {
       console.warn(`getSong error [${id}]:`, e.message);
+    }
+    if (!fresh) {
+      const staleSong = musicCache.getStale(cacheKey);
+      if (staleSong) return staleSong;
     }
     return null;
   }
@@ -542,6 +566,7 @@ export class MusicProviderManager {
       status: 'operational',
       activeProvider: this.providerName,
       cache: musicCache.stats(),
+      circuitBreaker: this.activeProvider.getHealth?.() || null,
       providerDetails: providerHealth
     };
   }

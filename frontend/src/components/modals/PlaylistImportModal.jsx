@@ -17,8 +17,7 @@ import api from '../../services/api';
 import CoverImage from '../common/CoverImage';
 import {
   parseImportPayload,
-  isSpotifyLink,
-  SPOTIFY_LINK_MESSAGE,
+  detectExternalPlaylistLink,
   MAX_IMPORT_BYTES,
 } from '../../lib/playlistParser';
 
@@ -49,6 +48,8 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
   const [manualSearchQuery, setManualSearchQuery] = useState('');
   const [manualSearchResults, setManualSearchResults] = useState([]);
   const [isSearchingManual, setIsSearchingManual] = useState(false);
+  const [ytFallbackLoading, setYtFallbackLoading] = useState(false);
+  const [ytFallbackNote, setYtFallbackNote] = useState('');
 
   // Confirmation dialogs
   const [showAcceptAllModal, setShowAcceptAllModal] = useState(false);
@@ -74,12 +75,10 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
     onClose();
   };
 
-  // Spotify link detection
-  const detectedSpotifyLink = useMemo(() => {
-    if (sourceType === 'text') {
-      return isSpotifyLink(textContent);
-    }
-    return isSpotifyLink(fileContent);
+  // External playlist link detection (Spotify, YouTube Music, Apple Music)
+  const detectedExternalLink = useMemo(() => {
+    const raw = sourceType === 'text' ? textContent : fileContent;
+    return detectExternalPlaylistLink(raw);
   }, [sourceType, textContent, fileContent]);
 
   // Handle file select
@@ -125,7 +124,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
       return;
     }
 
-    if (parsed.isSpotifyLink) {
+    if (parsed.isExternalLink || parsed.isSpotifyLink) {
       return;
     }
 
@@ -177,19 +176,17 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
     if (abortRef.current) return;
 
-    // Convert results to review items sorted alphabetically before importing
-    const titleOf = (r) => String(r?.selected?.title || r?.query?.title || r?.query?.raw || '').trim();
-    const reviewRows = [...allResults]
-      .sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { sensitivity: 'base' }))
-      .map((r, idx) => ({
-        index: idx,
-        query: r.query,
-        status: r.status, // 'matched' | 'uncertain' | 'not_found' | 'error'
-        error: r.error,
-        selected: r.selected, // null or candidate object
-        candidates: r.candidates || [],
-        skipped: r.status === 'not_found' || r.status === 'error',
-      }));
+    // Preserve original imported playlist order
+    const reviewRows = allResults.map((r, idx) => ({
+      index: idx,
+      query: r.query,
+      status: r.status, // 'matched' | 'uncertain' | 'not_found' | 'error'
+      confidence: r.confidence || r.selected?.confidence || null,
+      error: r.error,
+      selected: r.selected, // null or candidate object
+      candidates: r.candidates || [],
+      skipped: r.status === 'not_found' || r.status === 'error',
+    }));
 
     setReviewedItems(reviewRows);
     setReviewFilter('all');
@@ -258,6 +255,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
   const runManualSearch = async (queryText) => {
     if (!queryText?.trim()) return;
     setIsSearchingManual(true);
+    setYtFallbackNote('');
     try {
       const { data } = await api.get('/music/search', { params: { query: queryText.trim(), type: 'songs' } });
       const songs = data?.data?.songs || data?.songs || [];
@@ -266,6 +264,36 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
       setManualSearchResults([]);
     } finally {
       setIsSearchingManual(false);
+    }
+  };
+
+  const runYouTubeFallbackSearch = async () => {
+    const q = manualSearchQuery.trim();
+    if (!q) return;
+    const item = manualSearchIdx !== null ? reviewedItems[manualSearchIdx]?.query : null;
+    setYtFallbackLoading(true);
+    setYtFallbackNote('');
+    try {
+      const { data } = await api.get('/music/youtube-fallback', {
+        params: {
+          query: q,
+          artist: item?.artist || '',
+          album: item?.album || '',
+          composer: item?.composer || '',
+          duration: item?.duration || 0,
+        },
+      });
+      const songs = data?.data?.songs || [];
+      if (data?.data?.quotaExhausted) {
+        setYtFallbackNote('YouTube search quota reached for today. Try again later.');
+      } else if (songs.length === 0) {
+        setYtFallbackNote('No embeddable official YouTube matches found.');
+      }
+      setManualSearchResults(songs.slice(0, 8));
+    } catch {
+      setYtFallbackNote('YouTube search failed. Please try again.');
+    } finally {
+      setYtFallbackLoading(false);
     }
   };
 
@@ -279,6 +307,9 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
       image: song.image || null,
       duration: song.duration || 0,
       canonicalId: song.canonicalId || song.id,
+      provider: song.provider || song.source || 'jiosaavn',
+      videoId: song.videoId || song.youtubeId || null,
+      confidence: song.confidence || 'high',
       score: 1.0,
     };
     handleSelectCandidate(manualSearchIdx, formatted);
@@ -304,9 +335,15 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
     setCommitError('');
     setIsCommitting(true);
 
-    const chosenSongIds = reviewedItems
-      .filter((r) => !r.skipped && r.selected?.id)
-      .map((r) => r.selected.id);
+    const seenCanonical = new Set();
+    const chosenSongIds = [];
+    for (const r of reviewedItems) {
+      if (r.skipped || !r.selected?.id) continue;
+      const canon = r.selected.canonicalId || r.selected.id;
+      if (seenCanonical.has(canon)) continue;
+      seenCanonical.add(canon);
+      chosenSongIds.push(r.selected.id);
+    }
 
     if (chosenSongIds.length === 0) {
       setCommitError('Please select at least one song to import.');
@@ -410,13 +447,13 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                 </button>
               </div>
 
-              {/* Neutral Spotify Link Warning */}
-              {detectedSpotifyLink && (
+              {/* Neutral External Playlist Link Warning */}
+              {detectedExternalLink && (
                 <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2.5">
                   <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
                   <div className="space-y-1">
-                    <p className="font-semibold text-amber-200">Spotify Link Detected</p>
-                    <p className="text-[11px] leading-relaxed text-amber-300/90">{SPOTIFY_LINK_MESSAGE}</p>
+                    <p className="font-semibold text-amber-200">{detectedExternalLink.label}</p>
+                    <p className="text-[11px] leading-relaxed text-amber-300/90">{detectedExternalLink.message}</p>
                   </div>
                 </div>
               )}
@@ -661,6 +698,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                               </p>
                               <p className="text-[11px] text-zinc-400 truncate">
                                 {item.selected.artist} {item.selected.album ? `· ${item.selected.album}` : ''}
+                                {item.selected.provider === 'youtube' ? ' · YouTube' : ''}
                               </p>
                             </div>
                           </div>
@@ -727,6 +765,17 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                           </span>
                         )}
 
+                        {item.query?.sourceUrl && (
+                          <a
+                            href={item.query.sourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[10px] text-emerald-400 hover:underline inline-block mt-0.5"
+                          >
+                            Open in Spotify
+                          </a>
+                        )}
+
                         <button
                           type="button"
                           onClick={() => openManualSearch(item.index)}
@@ -780,7 +829,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
             <button
               type="button"
               onClick={handleStartImport}
-              disabled={detectedSpotifyLink}
+              disabled={Boolean(detectedExternalLink)}
               className="px-5 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-black font-bold text-xs transition-colors inline-flex items-center gap-1.5"
             >
               <span>Match Songs</span>
@@ -845,6 +894,21 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
               </div>
 
               {/* Results */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-zinc-400">Can't find in audio catalogue?</span>
+                <button
+                  type="button"
+                  onClick={runYouTubeFallbackSearch}
+                  disabled={ytFallbackLoading || !manualSearchQuery.trim()}
+                  className="px-2.5 py-1 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 border border-brand-500/30 text-brand-300 text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-50"
+                >
+                  {ytFallbackLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3" />}
+                  <span>Search on YouTube</span>
+                </button>
+              </div>
+              {ytFallbackNote && (
+                <p className="text-[11px] text-amber-300">{ytFallbackNote}</p>
+              )}
               <div className="space-y-1.5 max-h-60 overflow-y-auto">
                 {manualSearchResults.map((song) => (
                   <button
@@ -860,11 +924,12 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                       <p className="text-xs font-semibold text-white truncate">{song.title}</p>
                       <p className="text-[10px] text-zinc-400 truncate">
                         {song.artist || (Array.isArray(song.singers) ? song.singers.join(', ') : '')}
+                        {song.provider === 'youtube' ? ' · YouTube' : ''}
                       </p>
                     </div>
                   </button>
                 ))}
-                {!isSearchingManual && manualSearchResults.length === 0 && (
+                {!isSearchingManual && !ytFallbackLoading && manualSearchResults.length === 0 && (
                   <p className="text-center text-xs text-zinc-500 py-4">No matching songs found.</p>
                 )}
               </div>

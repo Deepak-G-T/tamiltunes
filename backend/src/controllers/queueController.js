@@ -4,6 +4,7 @@ import { musicService } from '../services/music/providerManager.js';
 import { getSignalsStore } from '../services/related/signalsStore.js';
 import { getQueueStore } from '../services/queueState/store.js';
 import { resolveSongs } from '../services/queueState/resolve.js';
+import { needsMetadataRepair } from '../services/music/metadataRepair.js';
 
 export const MAX_UPCOMING = 500;
 export const MAX_HISTORY = 50;
@@ -29,11 +30,21 @@ export const queueSchema = z.object({
 const songs = {
   byIds: (ids) => getSignalsStore().songsByIds(ids),
   fetchOne: (id) => musicService.getSong(id),
-  save: (s) => db.song.upsert({
-    where: { id: s.id },
-    create: { id: s.id, title: s.title, artist: s.artist || s.singers || 'Tamil Artist', album: s.album ?? null, image: s.image ?? null, duration: s.duration || 210, streamUrl: s.streamUrl ?? null, isPlayable: true },
-    update: {},
-  }),
+  save: async (s) => {
+    const existing = await db.song.findUnique({ where: { id: s.id } }).catch(() => null);
+    if (!existing) {
+      return db.song.create({
+        data: { id: s.id, title: s.title, artist: s.artist || s.singers || 'Tamil Artist', album: s.album ?? null, image: s.image ?? null, duration: s.duration || 210, streamUrl: s.streamUrl ?? null, isPlayable: true },
+      });
+    }
+    if (needsMetadataRepair(existing) && !needsMetadataRepair(s)) {
+      return db.song.update({
+        where: { id: s.id },
+        data: { album: s.album ?? existing.album, artist: s.artist || existing.artist, image: s.image || existing.image },
+      });
+    }
+    return existing;
+  },
 };
 
 export const resolveMany = (ids) => resolveSongs(ids, songs);

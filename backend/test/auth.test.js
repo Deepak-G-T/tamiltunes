@@ -220,6 +220,48 @@ try {
   assert.equal((await call('GET', '/auth/me', { token: mine.token })).status, 401, 'the old session ends');
   assert.equal((await db.user.findUnique({ where: { id: mine.user.id } })).name, 'Owner', 'name and the rest are unchanged');
   console.log('✓ auth: the reset-password script changes only the password (all data stays), the verify script is read-only');
+
+  // ---- DB unavailability during requireAuth returns 503 (never 401) so active sessions are preserved
+  const freshLogin = await call('POST', '/auth/login', { body: { email: `owner-${tag}@example.com`, password: 'owner-new-pass-9' } });
+  const origFindUnique = db.user.findUnique;
+  db.user.findUnique = async () => { throw new Error('Simulated DB connection timeout'); };
+  try {
+    const dbDownRes = await call('GET', '/auth/me', { token: freshLogin.json.token });
+    assert.equal(dbDownRes.status, 503);
+    assert.equal(dbDownRes.json.code, 'DB_UNAVAILABLE');
+  } finally {
+    db.user.findUnique = origFindUnique;
+  }
+  console.log('✓ auth: transient DB failure in requireAuth returns 503 DB_UNAVAILABLE (not 401)');
+
+  // ---- requireAdmin reuses req._verifiedUser from requireAuth (no redundant DB query)
+  const { requireAdmin } = await import('../src/middleware/requireAdmin.js');
+  let findCount = 0;
+  db.user.findUnique = async (args) => {
+    findCount += 1;
+    return origFindUnique(args);
+  };
+  try {
+    const req = { headers: { authorization: `Bearer ${freshLogin.json.token}` } };
+    const res = {
+      statusCode: 200,
+      headers: {},
+      setHeader(k, v) { this.headers[k] = v; },
+      status(c) { this.statusCode = c; return this; },
+      json(b) { this.body = b; return this; }
+    };
+    await new Promise((resolve) => requireAdmin[0](req, res, resolve));
+    assert.equal(findCount, 1, 'requireAuth queries DB once');
+    await new Promise((resolve, reject) => {
+      res.json = (b) => { res.body = b; resolve(); return res; };
+      requireAdmin[1](req, res, (err) => (err ? reject(err) : resolve()));
+    });
+    assert.equal(findCount, 1, 'requireAdmin reuses req._verifiedUser without a duplicate DB query');
+    assert.equal(res.statusCode, 403, 'non-admin user still rejected by requireAdmin');
+  } finally {
+    db.user.findUnique = origFindUnique;
+  }
+  console.log('✓ auth: requireAdmin reuses verified DB user from requireAuth (1 query instead of 2)');
 } finally {
   server.close();
 }

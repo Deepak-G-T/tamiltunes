@@ -7,6 +7,7 @@ import { resolveSongs } from '../services/queueState/resolve.js';
 import { getSignalsStore } from '../services/related/signalsStore.js';
 import { musicService } from '../services/music/providerManager.js';
 import { withCanonical } from '../services/related/identity.js';
+import { needsMetadataRepair } from '../services/music/metadataRepair.js';
 
 export const parseSchema = z.object({
   type: z.enum(['text', 'csv', 'json', 'spotify-json']).default('text'),
@@ -18,6 +19,10 @@ export const matchBatchSchema = z.object({
     title: z.string().min(1),
     artist: z.string().optional().default(''),
     album: z.string().optional().default(''),
+    composer: z.string().optional().default(''),
+    duration: z.number().nonnegative().optional(),
+    isrc: z.string().optional().default(''),
+    sourceUrl: z.string().optional().nullable(),
     raw: z.string().optional(),
   })).min(1).max(50, 'Batch size must be at most 50 items'),
 });
@@ -74,20 +79,30 @@ export const matchImport = async (req, res, next) => {
 const resolveIo = {
   byIds: (ids) => getSignalsStore().songsByIds(ids),
   fetchOne: (id) => musicService.getSong(id),
-  save: (s) => db.song.upsert({
-    where: { id: s.id },
-    create: {
-      id: s.id,
-      title: s.title,
-      artist: s.artist || s.singers || 'Tamil Artist',
-      album: s.album ?? null,
-      image: s.image ?? null,
-      duration: s.duration || 210,
-      streamUrl: s.streamUrl ?? null,
-      isPlayable: true,
-    },
-    update: {},
-  }).then(() => {}),
+  save: async (s) => {
+    const existing = await db.song.findUnique({ where: { id: s.id } }).catch(() => null);
+    if (!existing) {
+      await db.song.create({
+        data: {
+          id: s.id,
+          title: s.title,
+          artist: s.artist || s.singers || 'Tamil Artist',
+          album: s.album ?? null,
+          image: s.image ?? null,
+          duration: s.duration || 210,
+          streamUrl: s.streamUrl ?? null,
+          isPlayable: true,
+        },
+      });
+      return;
+    }
+    if (needsMetadataRepair(existing) && !needsMetadataRepair(s)) {
+      await db.song.update({
+        where: { id: s.id },
+        data: { album: s.album ?? existing.album, artist: s.artist || existing.artist, image: s.image || existing.image },
+      });
+    }
+  },
 };
 
 /** Finalize and create the playlist from user-confirmed song IDs */

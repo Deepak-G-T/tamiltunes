@@ -1,6 +1,7 @@
 import { MusicProvider } from './musicProvider.js';
 import { config } from '../../config/env.js';
 import { detectLanguage } from './searchHelpers.js';
+import { musicCache } from '../cacheService.js';
 
 const decodeHtml = (s) =>
   String(s || '')
@@ -11,57 +12,215 @@ const decodeHtml = (s) =>
     .replace(/&gt;/g, '>');
 
 const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const OFFICIAL_CHANNEL_RE = /\b(topic|vevo|official|sony\s*music|saregama|think\s*music|divo|t-?series|sun\s*tv|sun\s*pictures|aditya\s*music|zee\s*music|lahari|tips|yrf|eros)\b/i;
+const DERIVATIVE_YT_RE = /\b(remix|lo-?fi|slowed|reverb|karaoke|instrumental|8d|mashup|cover|reaction|shorts|status|ringtone)\b/i;
+const inflightFallback = new Map();
+
+export function parseIsoDuration(iso) {
+  const m = String(iso || '').match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+  if (!m) return 0;
+  return (Number(m[1] || 0) * 3600) + (Number(m[2] || 0) * 60) + Number(m[3] || 0);
+}
+
+export function extractYouTubeVideoId(input) {
+  const text = String(input || '').trim();
+  if (!text) return null;
+  if (YT_ID_RE.test(text)) return text;
+  try {
+    const u = new URL(text);
+    const host = u.hostname.toLowerCase();
+    if (host === 'youtu.be') {
+      const id = u.pathname.replace(/^\/+/, '').split('/')[0];
+      return YT_ID_RE.test(id) ? id : null;
+    }
+    if (host === 'music.youtube.com' || host === 'www.youtube.com' || host === 'youtube.com' || host === 'm.youtube.com') {
+      const v = u.searchParams.get('v');
+      if (v && YT_ID_RE.test(v)) return v;
+      const embedMatch = u.pathname.match(/^\/(?:embed|shorts)\/([A-Za-z0-9_-]{11})/);
+      if (embedMatch) return embedMatch[1];
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function buildFallbackSong(videoId, snippet, { durationSec = 210, durationEstimated = true, lang = 'all', confidence = 'medium', isOfficialChannel = false } = {}) {
+  const title = decodeHtml(snippet?.title || 'YouTube Track');
+  const artist = decodeHtml(snippet?.channelTitle || 'YouTube Music');
+  const embedUrl = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&enablejsapi=1`;
+  return {
+    id: `yt_${videoId}`,
+    title,
+    artist,
+    singers: artist,
+    album: 'YouTube',
+    duration: durationSec > 0 ? durationSec : 210,
+    durationEstimated,
+    image: snippet?.thumbnails?.high?.url || snippet?.thumbnails?.medium?.url || snippet?.thumbnails?.default?.url || '',
+    youtubeId: videoId,
+    videoId,
+    embedUrl,
+    streamUrl: embedUrl,
+    isPlayable: true,
+    provider: 'youtube',
+    source: 'youtube',
+    isOfficialChannel,
+    confidence,
+    language: detectLanguage({ title, album: 'YouTube', language: lang !== 'all' ? lang : '' }),
+  };
+}
+
+/**
+ * Validated YouTube Data API fallback search for tracks unavailable in JioSaavn.
+ * Deduplicates concurrent requests, caches responses, checks embeddability/duration, and handles quota exhaustion cleanly.
+ */
+export async function searchYouTubeFallbackDetailed(
+  query,
+  { apiKey = config.youtubeApiKey, lang = 'all', limit = 6, artist = '', album = '', composer = '', duration = 0, fetchFn = fetch, cache = musicCache } = {}
+) {
+  const q = String(query || '').trim();
+  if (!q) return { songs: [], quotaExhausted: false, reason: 'empty_query' };
+  if (!apiKey) return { songs: [], quotaExhausted: false, reason: 'missing_api_key' };
+
+  const directVideoId = extractYouTubeVideoId(q);
+  const searchTerms = directVideoId ? directVideoId : [q, album, artist, composer].filter(Boolean).join(' ').trim();
+  const cacheKey = `yt_fb:${lang}:${limit}:${Number(duration || 0)}:${searchTerms.toLowerCase()}`;
+  const cached = cache?.get ? cache.get(cacheKey) : null;
+  if (cached) return cached;
+
+  if (inflightFallback.has(cacheKey)) {
+    return inflightFallback.get(cacheKey);
+  }
+
+  const run = (async () => {
+    const fetchWithTimeout = async (url) => {
+      const controller = new AbortController();
+      const tid = setTimeout(() => controller.abort(), 5000);
+      try {
+        return await fetchFn(url, { signal: controller.signal });
+      } finally {
+        clearTimeout(tid);
+      }
+    };
+
+    try {
+      let candidateItems = [];
+
+      if (directVideoId) {
+        candidateItems = [{ id: { videoId: directVideoId }, snippet: null }];
+      } else {
+        const qLower = searchTerms.toLowerCase();
+        const hint = lang === 'tamil' || lang === 'all'
+          ? (qLower.includes('tamil') ? `${searchTerms} song` : `${searchTerms} tamil song`)
+          : (qLower.includes(lang) ? `${searchTerms} song` : `${searchTerms} ${lang} song`);
+        const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10&maxResults=${Math.min(10, Math.max(1, limit))}&q=${encodeURIComponent(hint)}&key=${encodeURIComponent(apiKey)}`;
+        const res = await fetchWithTimeout(searchUrl);
+        if (res?.status === 403 || res?.status === 429) {
+          return { songs: [], quotaExhausted: true, reason: 'quota_exceeded' };
+        }
+        if (!res?.ok) return { songs: [], quotaExhausted: false, reason: 'upstream_error' };
+        const json = await res.json();
+        candidateItems = json?.items || [];
+      }
+
+      const ids = candidateItems.map((i) => i?.id?.videoId).filter((id) => id && YT_ID_RE.test(id));
+      if (ids.length === 0) return { songs: [], quotaExhausted: false, reason: 'no_results' };
+
+      // Batch validate embeddability, availability, and duration via videos.list (1 quota unit)
+      let detailsById = new Map();
+      try {
+        const detailsUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,status&id=${ids.join(',')}&key=${encodeURIComponent(apiKey)}`;
+        const dRes = await fetchWithTimeout(detailsUrl);
+        if (dRes?.status === 403 || dRes?.status === 429) {
+          return { songs: [], quotaExhausted: true, reason: 'quota_exceeded' };
+        }
+        if (dRes?.ok) {
+          const dJson = await dRes.json();
+          for (const v of dJson?.items || []) {
+            if (v?.id) detailsById.set(v.id, v);
+          }
+        }
+      } catch {
+        // If videos.list fails transiently, fall back to search snippets when available
+      }
+
+      const queryWantsDerivative = DERIVATIVE_YT_RE.test(searchTerms);
+      const targetDur = Number(duration || 0);
+      const ranked = [];
+
+      for (const item of candidateItems) {
+        const videoId = item?.id?.videoId;
+        if (!videoId || !YT_ID_RE.test(videoId)) continue;
+        const detail = detailsById.get(videoId);
+        const snippet = detail?.snippet || item?.snippet;
+        if (!snippet?.title) continue;
+
+        if (detail?.status) {
+          if (detail.status.embeddable === false) continue;
+          if (detail.status.privacyStatus && detail.status.privacyStatus !== 'public') continue;
+        }
+
+        const durationSec = detail?.contentDetails?.duration ? parseIsoDuration(detail.contentDetails.duration) : 0;
+        if (durationSec > 0 && !directVideoId && (durationSec < 45 || durationSec > 900)) {
+          continue; // skip shorts/teasers and full-album jukeboxes
+        }
+
+        const title = decodeHtml(snippet.title);
+        const channel = decodeHtml(snippet.channelTitle || '');
+        if (!directVideoId && !queryWantsDerivative && DERIVATIVE_YT_RE.test(title)) {
+          continue;
+        }
+
+        const isOfficialChannel = OFFICIAL_CHANNEL_RE.test(channel);
+        let rank = isOfficialChannel ? 2 : 0;
+        if (targetDur > 0 && durationSec > 0) {
+          const diff = Math.abs(targetDur - durationSec);
+          if (diff <= 10) rank += 2;
+          else if (diff > 45) rank -= 2;
+        }
+        const confidence = directVideoId || rank >= 3 ? 'high' : rank >= 1 ? 'medium' : 'low';
+
+        ranked.push({
+          rank,
+          song: buildFallbackSong(videoId, snippet, {
+            durationSec,
+            durationEstimated: durationSec === 0,
+            lang,
+            confidence,
+            isOfficialChannel,
+          }),
+        });
+      }
+
+      ranked.sort((a, b) => b.rank - a.rank);
+      const result = {
+        songs: ranked.slice(0, limit).map((r) => r.song),
+        quotaExhausted: false,
+        reason: ranked.length > 0 ? 'ok' : 'no_embeddable_matches',
+      };
+      if (cache?.set && result.songs.length > 0) {
+        cache.set(cacheKey, result, 3600);
+      }
+      return result;
+    } catch {
+      return { songs: [], quotaExhausted: false, reason: 'network_error' };
+    } finally {
+      inflightFallback.delete(cacheKey);
+    }
+  })();
+
+  inflightFallback.set(cacheKey, run);
+  return run;
+}
 
 /**
  * Fallback YouTube Data API search for songs/Tamil dubs not present in JioSaavn's audio catalog.
  * Returns [] safely when YOUTUBE_API_KEY is not configured or on upstream error.
  */
-export async function searchYouTubeFallback(query, { apiKey = config.youtubeApiKey, lang = 'all', limit = 6, fetchFn = fetch } = {}) {
-  const q = String(query || '').trim();
-  if (!apiKey || !q) return [];
-  const qLower = q.toLowerCase();
-  const hint = lang === 'tamil' || lang === 'all'
-    ? (qLower.includes('tamil') ? `${q} song` : `${q} tamil song`)
-    : (qLower.includes(lang) ? `${q} song` : `${q} ${lang} song`);
-  const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10&maxResults=${Math.min(10, Math.max(1, limit))}&q=${encodeURIComponent(hint)}&key=${encodeURIComponent(apiKey)}`;
-  try {
-    const controller = new AbortController();
-    const tid = setTimeout(() => controller.abort(), 5000);
-    const res = await fetchFn(url, { signal: controller.signal });
-    clearTimeout(tid);
-    if (!res?.ok) return [];
-    const json = await res.json();
-    const out = [];
-    for (const item of json?.items || []) {
-      const videoId = item?.id?.videoId;
-      const snippet = item?.snippet;
-      if (!videoId || !YT_ID_RE.test(videoId) || !snippet?.title) continue;
-      const title = decodeHtml(snippet.title);
-      const artist = decodeHtml(snippet.channelTitle || 'YouTube Music');
-      const embedUrl = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&enablejsapi=1`;
-      out.push({
-        id: `yt_${videoId}`,
-        title,
-        artist,
-        singers: artist,
-        album: 'YouTube',
-        duration: 210,
-        durationEstimated: true,
-        image: snippet.thumbnails?.high?.url || snippet.thumbnails?.medium?.url || snippet.thumbnails?.default?.url || '',
-        youtubeId: videoId,
-        videoId,
-        embedUrl,
-        streamUrl: embedUrl,
-        isPlayable: true,
-        provider: 'youtube',
-        source: 'youtube',
-        language: detectLanguage({ title, album: 'YouTube', language: lang !== 'all' ? lang : '' }),
-      });
-    }
-    return out;
-  } catch {
-    return [];
-  }
+export async function searchYouTubeFallback(query, opts = {}) {
+  const res = await searchYouTubeFallbackDetailed(query, opts);
+  return res.songs;
 }
 
 export const YOUTUBE_TAMIL_COLLECTION = [
