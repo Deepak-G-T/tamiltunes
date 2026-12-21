@@ -1,5 +1,13 @@
 # TamilTunes Release Notes
 
+## 1.0.68
+- Improved song metadata and credits with accurate singer, music director, and lyricist separation
+- Fixed movie and album identification for film soundtracks and standalone singles
+- Improved long song title display across the Now Playing screen and mini-player
+- Added verified official-label credit enrichment and source attribution in Song Info
+- Kept player and Song Info metadata consistent across the mini-player, full-screen player, and lock-screen controls
+- Bug fixes and reliability improvements
+
 ## 1.0.67
 - Added unified song credits and a Song Info sheet with clickable singer and music director search
 - Added Data Saver on mobile data and Low / Normal / High stream quality preferences in Settings
