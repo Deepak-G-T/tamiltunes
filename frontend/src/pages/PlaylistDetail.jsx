@@ -44,10 +44,13 @@ const PlaylistDetail = () => {
   const [error, setError] = useState(null);
   const [sortOrder, setSortOrder] = useState('az'); // 'az' | 'added'
 
-  // Edit states
+  // Edit & Delete states
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const fetchPlaylist = () => {
     setLoading(true);
@@ -81,6 +84,7 @@ const PlaylistDetail = () => {
   const handleUpdate = async (e) => {
     e.preventDefault();
     if (!editName.trim()) return;
+    setActionError('');
 
     try {
       const { data } = await api.put(`/playlists/${id}`, {
@@ -96,25 +100,30 @@ const PlaylistDetail = () => {
         setIsEditing(false);
       }
     } catch (err) {
-      alert('Failed to update playlist');
+      setActionError(err.response?.data?.message || 'Failed to update playlist.');
     }
   };
 
   const handleDelete = async () => {
-    if (!window.confirm(`Are you sure you want to delete playlist "${playlist.name}"?`)) return;
-
+    if (deleting) return;
+    setDeleting(true);
+    setActionError('');
     try {
       const { data } = await api.delete(`/playlists/${id}`);
       if (data.success) {
         navigate('/favorites');
       }
     } catch (err) {
-      alert('Failed to delete playlist');
+      setActionError(err.response?.data?.message || 'Failed to delete playlist.');
+      setConfirmDeleteOpen(false);
+    } finally {
+      setDeleting(false);
     }
   };
 
   const handleRemoveSong = async (songId, e) => {
     e?.stopPropagation?.();
+    setActionError('');
     try {
       const { data } = await api.delete(`/playlists/${id}/songs/${songId}`);
       if (data.success) {
@@ -124,7 +133,7 @@ const PlaylistDetail = () => {
         }));
       }
     } catch (err) {
-      alert('Failed to remove song');
+      setActionError(err.response?.data?.message || 'Failed to remove song.');
     }
   };
 
@@ -159,16 +168,29 @@ const PlaylistDetail = () => {
     <div className="space-y-8 animate-in fade-in duration-300">
       <button
         onClick={() => navigate(-1)}
-        className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-400 hover:text-white transition-colors"
+        className="min-h-11 inline-flex items-center gap-2 text-xs font-semibold text-zinc-400 hover:text-white transition-colors"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Back</span>
       </button>
 
+      {actionError && (
+        <div role="alert" className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-200 flex items-center justify-between gap-2">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError('')} aria-label="Dismiss error" className="p-1 text-rose-300 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Playlist Header */}
       <div style={{ '--cover-rgb': coverRgb }} className="flex flex-col md:flex-row items-center md:items-end gap-6 cover-wash-strong -mx-4 md:-mx-6 -mt-4 px-4 md:px-6 pt-10 pb-6">
-        <div className="w-44 h-44 sm:w-52 sm:h-52 rounded-md overflow-hidden shadow-[0_16px_48px_rgba(0,0,0,0.6)] flex-shrink-0 bg-gradient-to-tr from-brand-800 to-brand-900 flex items-center justify-center">
-          <ListMusic className="w-20 h-20 text-brand-300/80" />
+        <div className="w-44 h-44 sm:w-52 sm:h-52 rounded-md overflow-hidden shadow-[0_16px_48px_rgba(0,0,0,0.6)] flex-shrink-0 bg-gradient-to-tr from-zinc-900 to-rose-950 flex items-center justify-center">
+          {songsList[0]?.image || playlist.image ? (
+            <CoverImage src={songsList[0]?.image || playlist.image} alt={playlist.name} className="w-full h-full object-cover" />
+          ) : (
+            <ListMusic className="w-20 h-20 text-brand-400/80" />
+          )}
         </div>
 
         <div className="flex-1 text-center md:text-left space-y-2">
@@ -203,7 +225,7 @@ const PlaylistDetail = () => {
               onClick={() => setSortOrder((prev) => (prev === 'az' ? 'added' : 'az'))}
               aria-label={`Sort songs: ${sortOrder === 'az' ? 'A to Z' : 'Recently added'}`}
               data-testid="playlist-sort-toggle"
-              className="px-3.5 py-2.5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-11 px-3.5 py-2.5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
             >
               <ArrowUpDown className="w-3.5 h-3.5" />
               <span>{sortOrder === 'az' ? 'A–Z' : 'Added order'}</span>
@@ -211,16 +233,18 @@ const PlaylistDetail = () => {
 
             <button
               onClick={() => setIsEditing(!isEditing)}
-              className="p-2.5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors"
+              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors"
               title="Edit playlist name & description"
+              aria-label="Edit playlist"
             >
               <Edit2 className="w-4 h-4" />
             </button>
 
             <button
-              onClick={handleDelete}
-              className="p-2.5 rounded-full bg-zinc-800 hover:bg-rose-950 text-zinc-300 hover:text-rose-400 transition-colors"
+              onClick={() => setConfirmDeleteOpen(true)}
+              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full bg-zinc-800 hover:bg-rose-950 text-zinc-300 hover:text-rose-400 transition-colors"
               title="Delete playlist"
+              aria-label="Delete playlist"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -277,8 +301,17 @@ const PlaylistDetail = () => {
         </div>
 
         {songsList.length === 0 ? (
-          <div className="py-12 text-center text-zinc-500 text-xs">
-            This playlist has no songs yet. Search for Tamil songs and add them here!
+          <div className="py-12 text-center space-y-3">
+            <p className="text-zinc-400 text-xs">
+              This playlist has no songs yet. Search for Tamil songs and add them here!
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/search')}
+              className="min-h-11 px-5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors"
+            >
+              Browse & Search Songs
+            </button>
           </div>
         ) : (
           songsList.map((song, idx) => {
@@ -335,6 +368,44 @@ const PlaylistDetail = () => {
           })
         )}
       </div>
+
+      {/* Delete confirmation dialog */}
+      {confirmDeleteOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-playlist-title"
+          onKeyDown={(e) => { if (e.key === 'Escape' && !deleting) setConfirmDeleteOpen(false); }}
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-surface-2 border border-white/10 p-5 space-y-4 shadow-2xl">
+            <div className="space-y-1.5">
+              <h2 id="delete-playlist-title" className="text-base font-bold text-white">Delete playlist?</h2>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                "{playlist.name}" will be permanently deleted. Your favourite songs and listening history will not be affected.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="min-h-11 px-4 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleDelete}
+                className="min-h-11 px-5 rounded-full bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-bold text-white transition-colors"
+              >
+                {deleting ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -39,7 +39,7 @@ export function partitionOtherVersions(otherVersions = [], limit = OTHER_VERSION
   return { visible, hidden, all: sorted };
 }
 
-const MUSIC_COVER_FALLBACK = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23143d24'/%3E%3Cstop offset='50%25' stop-color='%230f2a1a'/%3E%3Cstop offset='100%25' stop-color='%23071a10'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='300' height='300' rx='16' fill='url(%23bg)'/%3E%3Ccircle cx='150' cy='150' r='60' fill='%231db954' opacity='0.2'/%3E%3Cpath d='M135 180V120l50-14v54m-50 0a16 16 0 11-32 0 16 16 0 0132 0zm50-14a16 16 0 11-32 0 16 16 0 0132 0z' stroke='%236ee9a0' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
+const MUSIC_COVER_FALLBACK = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23271219'/%3E%3Cstop offset='50%25' stop-color='%2318181b'/%3E%3Cstop offset='100%25' stop-color='%2309090b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='300' height='300' rx='16' fill='url(%23bg)'/%3E%3Ccircle cx='150' cy='150' r='60' fill='%23e11d48' opacity='0.22'/%3E%3Cpath d='M135 180V120l50-14v54m-50 0a16 16 0 11-32 0 16 16 0 0132 0zm50-14a16 16 0 11-32 0 16 16 0 0132 0z' stroke='%23fb7185' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
 
 const formatLangLabel = (lang) => {
   const l = String(lang || '').toLowerCase().trim();
@@ -95,27 +95,15 @@ const SongCard = ({ song, playlist, radio = false, showLanguage = false, onAddTo
             e.currentTarget.onerror = null;
             e.currentTarget.src = MUSIC_COVER_FALLBACK;
           }}
-          className="w-full h-full object-cover"
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
         />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/55 to-transparent opacity-80 md:opacity-0 md:group-hover:opacity-100 transition-opacity" />
 
-        {/* Favourite / add-to-playlist: always visible on touch, on hover on desktop */}
+        {/* More / add-to-playlist: always visible on touch, on hover on desktop */}
         <div
           className="absolute top-1.5 right-1.5 flex items-center gap-1 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
           onClick={(e) => e.stopPropagation()}
         >
-          {onToggleFavorite && (
-            <button
-              type="button"
-              onClick={() => onToggleFavorite(song)}
-              title="Add to favourites"
-              aria-label="Add to favourites"
-              className="w-11 h-11 rounded-full bg-black/55 hover:bg-black/80 flex items-center justify-center transition-colors"
-            >
-              <Heart
-                className={`w-4 h-4 ${isFavorite ? 'fill-brand-500 text-brand-500' : 'text-white'}`}
-              />
-            </button>
-          )}
           <button
             type="button"
             onClick={() => actions.open(song, { onAddToPlaylist })}
@@ -162,23 +150,58 @@ const SongCard = ({ song, playlist, radio = false, showLanguage = false, onAddTo
 
       {/* Info */}
       <div className="min-w-0">
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-1 min-w-0">
           {isCurrent && isPlaying && <Equalizer />}
           {song.videoId && <Video className="w-3.5 h-3.5 flex-shrink-0 text-zinc-300" role="img" aria-label="Has a video" data-testid="song-video-icon" />}
-          <h3 className={`text-sm font-bold truncate ${isCurrent ? 'text-brand-400' : 'text-white'}`}>
+          <h3 className={`flex-1 min-w-0 text-sm font-bold truncate ${isCurrent ? 'text-brand-400' : 'text-white'}`}>
             {meta.title}
           </h3>
+          {onToggleFavorite && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleFavorite(song);
+              }}
+              title={isFavorite ? 'Remove from favourites' : 'Add to favourites'}
+              aria-label={isFavorite ? `Remove ${song.title} from favourites` : `Add ${song.title} to favourites`}
+              aria-pressed={Boolean(isFavorite)}
+              className="w-11 h-11 -mr-2 -my-1.5 flex-shrink-0 rounded-full hover:bg-white/10 flex items-center justify-center transition-colors"
+            >
+              <Heart
+                className={`w-4 h-4 ${isFavorite ? 'fill-brand-500 text-brand-500' : 'text-zinc-300'}`}
+              />
+            </button>
+          )}
         </div>
         <p className="text-[13px] text-zinc-400 line-clamp-2 mt-1 leading-snug">
           {meta.singers || meta.artist || song.subtitle}
         </p>
-        {showLanguage && song.language && (
-          <span
-            data-testid="song-language-badge"
-            className="inline-block mt-1.5 px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold text-zinc-300 tracking-wide"
-          >
-            {formatLangLabel(song.language)}
-          </span>
+        {(meta.movie || meta.album) && (meta.movie || meta.album) !== meta.title && (
+          <p className="text-[11px] text-zinc-500 truncate mt-0.5">
+            {meta.movie || meta.album}
+          </p>
+        )}
+        {(song.videoId || (showLanguage && song.language)) && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {song.videoId && (
+              <span
+                data-testid="song-video-badge"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-[10px] font-semibold text-rose-300 tracking-wide"
+              >
+                <Video className="w-2.5 h-2.5 text-rose-400" aria-hidden="true" />
+                <span>Video</span>
+              </span>
+            )}
+            {showLanguage && song.language && (
+              <span
+                data-testid="song-language-badge"
+                className="inline-block px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold text-zinc-300 tracking-wide"
+              >
+                {formatLangLabel(song.language)}
+              </span>
+            )}
+          </div>
         )}
         {!playable && (
           <p className="text-[11px] text-zinc-500 mt-1">Not available</p>

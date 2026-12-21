@@ -303,11 +303,19 @@ const Search = () => {
         </div>
       )}
 
-      {/* Loading state */}
+      {/* Loading state: responsive skeleton grid to prevent layout shift */}
       {loading && (
-        <div className="py-16 flex flex-col items-center justify-center text-zinc-400 gap-3">
-          <Loader2 className="w-8 h-8 text-brand-500 animate-spin" />
-          <p className="text-xs">Searching catalog...</p>
+        <div className="space-y-4" role="status" aria-label="Searching catalog">
+          <p className="text-xs text-zinc-400">Searching catalog...</p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+            {Array.from({ length: 10 }).map((_, idx) => (
+              <div key={idx} className="p-3 md:p-4 rounded-card bg-surface-2 animate-pulse space-y-3">
+                <div className="aspect-square w-full rounded-md bg-surface-3" />
+                <div className="h-3.5 w-3/4 rounded bg-surface-3" />
+                <div className="h-3 w-1/2 rounded bg-surface-3/70" />
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -408,11 +416,20 @@ const Search = () => {
 
       {/* Empty State when searched but nothing returned */}
       {!loading && debouncedTerm && !hasResults && !error && (
-        <div className="py-16 text-center text-zinc-400 space-y-2">
+        <div className="py-16 text-center text-zinc-400 space-y-3">
           <p className="text-base font-semibold text-white">No results found for "{debouncedTerm}"</p>
-          <p className="text-xs">
+          <p className="text-xs max-w-md mx-auto">
             Try searching for a different song name, movie, singer, or Tamil composer like "Anirudh", "AR Rahman", or "Ilaiyaraaja".
           </p>
+          {(activeFilter !== 'all' || activeLang !== 'all') && (
+            <button
+              type="button"
+              onClick={() => { setActiveFilter('all'); setActiveLang('all'); }}
+              className="mt-1 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors"
+            >
+              Reset filters
+            </button>
+          )}
         </div>
       )}
 

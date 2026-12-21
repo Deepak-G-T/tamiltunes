@@ -71,4 +71,50 @@ describe('SongCard search states', () => {
     expect(compOnly.visible.map((v) => v.id)).toEqual(['c1', 'c2', 'c3', 'c4', 'c5']);
     expect(compOnly.hidden.map((v) => v.id)).toEqual(['c6', 'c7']);
   });
+
+  it('renders Video badge in the metadata area instead of overlaying artwork action buttons', () => {
+    const html = renderToString(
+      <SongCard
+        showLanguage
+        onAddToPlaylist={vi.fn()}
+        onToggleFavorite={vi.fn()}
+        song={{
+          id: 's-vid-1',
+          title: 'Leo Das Entry',
+          artist: 'Anirudh Ravichander',
+          language: 'tamil',
+          streamUrl: 'https://s/1.mp4',
+          videoId: 'ZdMZ40GSVmc',
+          isPlayable: true,
+        }}
+      />
+    );
+    expect(html).toContain('data-testid="song-video-icon"');
+    expect(html).toContain('data-testid="song-video-badge"');
+    expect(html).not.toContain('top-2 left-2');
+  });
+
+  it('places Favourite button in the title row rather than crowding top-right artwork buttons', () => {
+    const html = renderToString(
+      <SongCard
+        onAddToPlaylist={vi.fn()}
+        onToggleFavorite={vi.fn()}
+        isFavorite={false}
+        song={{
+          id: 's-home-1',
+          title: 'Neethanae',
+          artist: 'A.R. Rahman',
+          streamUrl: 'https://s/1.mp4',
+          isPlayable: true,
+        }}
+      />
+    );
+    const artworkEnd = html.indexOf('<!-- Info -->');
+    expect(html).toContain('aria-label="Add Neethanae to favourites"');
+    // The Favourite button should render in the info section (outside top-right artwork overlay)
+    const favIdx = html.indexOf('aria-label="Add Neethanae to favourites"');
+    const moreIdx = html.indexOf('aria-label="More actions for Neethanae"');
+    expect(favIdx).toBeGreaterThan(moreIdx);
+    if (artworkEnd !== -1) expect(favIdx).toBeGreaterThan(artworkEnd);
+  });
 });

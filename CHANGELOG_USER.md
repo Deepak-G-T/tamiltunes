@@ -1,5 +1,13 @@
 # TamilTunes Release Notes
 
+## 1.0.70
+- Redesigned song cards with charcoal/red fallback artwork, smooth hover zoom, and non-overlapping inline Video badges
+- Fixed Favourite button clipping on narrow mobile Home shelves while keeping full 44px touch targets
+- Upgraded Search with a responsive 10-card loading skeleton grid and a one-tap Reset filters button
+- Added inline New Playlist creation from Library and Browse & Search Songs CTA for empty playlists
+- Added playlist header artwork, in-app Delete playlist confirmation modal, and inline error alerts
+- Improved Home refresh, category pills, and playlist controls with 44px touch targets and screen-reader labels
+
 ## 1.0.69
 - Upgraded Android media notification with TamilTune red branding, album/movie subtext, and rich MediaSession metadata
 - Reused a single MediaSession and notification across track changes to prevent duplicate notifications and flicker

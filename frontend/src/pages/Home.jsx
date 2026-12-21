@@ -220,7 +220,7 @@ const Home = () => {
         </div>
         <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
           <button type="button" onClick={feed.refresh} disabled={feed.status === 'loading' || feed.refreshing} aria-label="Refresh for a fresh mix"
-            className="flex-shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white disabled:opacity-40 press">
+            className="flex-shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white disabled:opacity-40 press">
             <RefreshCw className={`w-4 h-4 ${feed.refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>
           {CATEGORIES.map((cat) => (
@@ -228,7 +228,7 @@ const Home = () => {
               key={cat.id}
               onClick={() => setActiveTab(cat.id)}
               aria-pressed={activeTab === cat.id}
-              className={`px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
+              className={`min-h-11 px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
                 activeTab === cat.id
                   ? 'bg-white text-black'
                   : 'bg-white/10 text-white hover:bg-white/20'
@@ -251,7 +251,16 @@ const Home = () => {
       {feed.status === 'error' && <ErrorState compact message="Could not load the home page shelves." onRetry={feed.retry} />}
       {!feedLoading && feed.sections.map(renderSection)}
       {feed.status === 'ready' && feed.sections.length === 0 && (
-        <p className="py-10 text-center text-sm text-zinc-400">Nothing new to show right now. Try searching for a song or artist.</p>
+        <div className="py-10 text-center space-y-3">
+          <p className="text-sm text-zinc-400">Nothing new to show right now. Try searching for a song or artist.</p>
+          <button
+            type="button"
+            onClick={() => navigate('/search')}
+            className="px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors"
+          >
+            Search Tamil music
+          </button>
+        </div>
       )}
     </div>
   );
