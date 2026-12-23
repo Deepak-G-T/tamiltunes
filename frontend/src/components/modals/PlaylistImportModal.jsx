@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   X,
   Upload,
@@ -12,6 +12,9 @@ import {
   Globe,
   Lock,
   Check,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
 } from 'lucide-react';
 import { provider } from '../../lib/playlistProvider';
 import DirectImport from './DirectImport';
@@ -24,6 +27,62 @@ import {
 } from '../../lib/playlistParser';
 
 const BATCH_SIZE = 20;
+
+export function getSourceLinkMeta(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
+  try {
+    const u = new URL(rawUrl.trim());
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    const host = u.hostname.toLowerCase();
+    if (host === 'music.youtube.com') return { label: 'Open in YouTube Music', href: u.toString() };
+    if (host === 'www.youtube.com' || host === 'youtube.com' || host === 'youtu.be') {
+      return { label: 'Open in YouTube', href: u.toString() };
+    }
+    if (host === 'open.spotify.com') return { label: 'Open in Spotify', href: u.toString() };
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function formatDuration(seconds) {
+  const s = Math.round(Number(seconds) || 0);
+  if (s <= 0) return null;
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
+export function isConfidentSuggestion(row) {
+  if (
+    !row ||
+    row.status !== 'uncertain' ||
+    row.ambiguous !== false ||
+    row.selected ||
+    row.skipped ||
+    row.userSelected ||
+    !Array.isArray(row.candidates) ||
+    row.candidates.length !== 1
+  ) {
+    return false;
+  }
+  const cand = row.candidates[0];
+  if (!cand) return false;
+  return cand.confidence === 'high' || (typeof cand.score === 'number' && cand.score >= 0.85);
+}
+
+export function dedupeCandidatesForDisplay(candidates = []) {
+  const seen = new Set();
+  const out = [];
+  for (const cand of candidates) {
+    if (!cand) continue;
+    const key = cand.canonicalId || cand.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cand);
+  }
+  return out;
+}
 
 export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
   const [step, setStep] = useState('input'); // 'input' | 'matching' | 'review' | 'success'
@@ -54,9 +113,20 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
   const [ytFallbackLoading, setYtFallbackLoading] = useState(false);
   const [ytFallbackNote, setYtFallbackNote] = useState('');
 
-  // Confirmation dialogs
+  // Confirmation dialogs & responsive UI state
   const [showAcceptAllModal, setShowAcceptAllModal] = useState(false);
   const [showConfirmCommitModal, setShowConfirmCommitModal] = useState(false);
+  const [showSettingsMobile, setShowSettingsMobile] = useState(false);
+  const [expandedDetails, setExpandedDetails] = useState({});
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
 
   // Commit state
   const [isCommitting, setIsCommitting] = useState(false);
@@ -181,15 +251,19 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
     if (abortRef.current) return;
 
-    // Preserve original imported playlist order
+    // Preserve original imported playlist order and all backend matching metadata
     const reviewRows = allResults.map((r, idx) => ({
       index: idx,
       query: r.query,
       status: r.status, // 'matched' | 'uncertain' | 'not_found' | 'error'
       confidence: r.confidence || r.selected?.confidence || null,
+      score: typeof r.score === 'number' ? r.score : (r.selected?.score ?? null),
+      ambiguous: typeof r.ambiguous === 'boolean' ? r.ambiguous : null,
+      reviewReason: r.reviewReason || null,
       error: r.error,
       selected: r.selected, // null or candidate object
       candidates: r.candidates || [],
+      userSelected: false,
       skipped: r.status === 'not_found' || r.status === 'error',
     }));
 
@@ -201,42 +275,79 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
   // Review calculations
   const stats = useMemo(() => {
     let matched = 0;
+    let manual = 0;
     let uncertain = 0;
     let notFound = 0;
-    let included = 0;
+    let confidentSuggestions = 0;
+    let rawIncluded = 0;
+    const seenCanon = new Set();
 
     for (const item of reviewedItems) {
       if (item.status === 'matched') matched++;
-      else if (item.status === 'uncertain') uncertain++;
-      else notFound++;
+      else if (item.status === 'uncertain' && !item.selected) uncertain++;
+      else if (item.status === 'not_found' || item.status === 'error') {
+        if (!item.selected) notFound++;
+      }
 
-      if (!item.skipped && item.selected) included++;
+      if (item.status !== 'matched' && item.selected && !item.skipped) manual++;
+      if (isConfidentSuggestion(item)) confidentSuggestions++;
+
+      if (!item.skipped && item.selected) {
+        rawIncluded++;
+        seenCanon.add(item.selected.canonicalId || item.selected.id);
+      }
     }
 
-    return { matched, uncertain, notFound, included };
+    return {
+      total: reviewedItems.length,
+      matched,
+      manual,
+      uncertain,
+      notFound,
+      confidentSuggestions,
+      duplicates: Math.max(0, rawIncluded - seenCanon.size),
+      included: seenCanon.size,
+    };
   }, [reviewedItems]);
 
-  // Accept all suggestions
-  const handleAcceptAllSuggestions = () => {
-    setReviewedItems((prev) =>
-      prev.map((row) => {
-        if (row.status === 'uncertain' && row.candidates.length > 0) {
-          return {
-            ...row,
-            selected: row.candidates[0],
-            skipped: false,
-          };
+  // Accept only confident non-ambiguous suggestions without overriding user selections, skips, or duplicates
+  const handleAcceptConfidentSuggestions = () => {
+    setReviewedItems((prev) => {
+      const seenCanon = new Set();
+      for (const r of prev) {
+        if (!r.skipped && r.selected) {
+          seenCanon.add(r.selected.canonicalId || r.selected.id);
         }
-        return row;
-      })
-    );
+      }
+      return prev.map((row) => {
+        if (!isConfidentSuggestion(row)) return row;
+        const cand = row.candidates[0];
+        const canon = cand.canonicalId || cand.id;
+        if (seenCanon.has(canon)) return row;
+        seenCanon.add(canon);
+        return {
+          ...row,
+          selected: cand,
+          skipped: false,
+        };
+      });
+    });
     setShowAcceptAllModal(false);
   };
 
   // Change selected candidate for a row
   const handleSelectCandidate = (rowIdx, cand) => {
     setReviewedItems((prev) =>
-      prev.map((row, i) => (i === rowIdx ? { ...row, selected: cand, skipped: false } : row))
+      prev.map((row, i) =>
+        i === rowIdx
+          ? {
+              ...row,
+              selected: row.selected?.id === cand.id ? null : cand,
+              skipped: false,
+              userSelected: true,
+            }
+          : row
+      )
     );
   };
 
@@ -393,24 +504,25 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
       role="dialog"
       aria-modal="true"
       aria-label="Import playlist"
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[70] bg-black/85 backdrop-blur-sm flex items-stretch sm:items-center justify-center sm:p-4"
     >
-      <div className="bg-[#09090B] border border-zinc-800 text-white rounded-2xl w-full max-w-xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-[#09090B] sm:border sm:border-zinc-800 text-white rounded-none sm:rounded-2xl w-full sm:max-w-2xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800/80 bg-[#121215]">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-brand-500/20 text-brand-400 flex items-center justify-center font-bold">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-zinc-800/80 bg-[#121215] flex-shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-brand-500/20 text-brand-400 flex items-center justify-center font-bold flex-shrink-0">
               <ListMusic className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-white leading-tight">Import Playlist</h2>
-              <p className="text-xs text-zinc-400">From Spotify, YouTube Music, text or a file</p>
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-white leading-tight truncate">Import Playlist</h2>
+              <p className="text-xs text-zinc-400 truncate">From Spotify, YouTube Music, text or a file</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={handleClose}
             aria-label="Close"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+            className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors flex-shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -554,258 +666,333 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
           {/* STEP 3: REVIEW SCREEN */}
           {step === 'review' && (
-            <div className="space-y-4">
-              {/* Settings bar */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs">
-                <div className="sm:col-span-2">
-                  <label className="text-[11px] text-zinc-400 font-medium block mb-1">Playlist Name</label>
-                  <input
-                    type="text"
-                    value={playlistName}
-                    maxLength={100}
-                    onChange={(e) => setPlaylistName(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-white text-xs focus:outline-none focus:border-brand-500 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] text-zinc-400 font-medium block mb-1">Visibility</label>
-                  <button
-                    type="button"
-                    onClick={() => setIsPublic(!isPublic)}
-                    className={`w-full py-1.5 px-3 rounded-lg border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
-                      isPublic
-                        ? 'bg-brand-500/10 border-brand-500/40 text-brand-400'
-                        : 'bg-zinc-950 border-zinc-700 text-zinc-300'
-                    }`}
-                  >
-                    {isPublic ? <Globe className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-                    <span>{isPublic ? 'Public' : 'Private'}</span>
-                  </button>
+            <div className="space-y-3">
+              {/* Collapsible Settings bar on mobile, expanded on desktop */}
+              <div className="rounded-xl bg-zinc-900 border border-zinc-800 text-xs overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowSettingsMobile((s) => !s)}
+                  className="sm:hidden w-full min-h-[44px] px-3 py-2 flex items-center justify-between text-left font-semibold text-zinc-200"
+                >
+                  <span className="truncate">Playlist: {playlistName || 'Imported Playlist'} · {isPublic ? 'Public' : 'Private'}</span>
+                  {showSettingsMobile ? <ChevronUp className="w-4 h-4 flex-shrink-0" /> : <ChevronDown className="w-4 h-4 flex-shrink-0" />}
+                </button>
+                <div className={`${showSettingsMobile ? 'grid' : 'hidden sm:grid'} grid-cols-1 sm:grid-cols-3 gap-3 p-3 border-t sm:border-t-0 border-zinc-800`}>
+                  <div className="sm:col-span-2">
+                    <label className="text-[11px] text-zinc-400 font-medium block mb-1">Playlist Name</label>
+                    <input
+                      type="text"
+                      value={playlistName}
+                      maxLength={100}
+                      onChange={(e) => setPlaylistName(e.target.value)}
+                      className="w-full min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-white text-xs focus:outline-none focus:border-brand-500 font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-zinc-400 font-medium block mb-1">Visibility</label>
+                    <button
+                      type="button"
+                      onClick={() => setIsPublic(!isPublic)}
+                      className={`w-full min-h-[44px] sm:min-h-0 py-1.5 px-3 rounded-lg border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
+                        isPublic
+                          ? 'bg-brand-500/10 border-brand-500/40 text-brand-400'
+                          : 'bg-zinc-950 border-zinc-700 text-zinc-300'
+                      }`}
+                    >
+                      {isPublic ? <Globe className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                      <span>{isPublic ? 'Public' : 'Private'}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              {/* Summary Stats & Filter Tabs */}
-              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-zinc-900/60 border border-zinc-800 text-xs">
-                <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Filter import review songs">
-                  <button
-                    type="button"
-                    onClick={() => setReviewFilter('all')}
-                    aria-pressed={reviewFilter === 'all'}
-                    className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-colors ${
-                      reviewFilter === 'all' ? 'bg-white text-black' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-                    }`}
-                  >
-                    All ({reviewedItems.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReviewFilter('matched')}
-                    aria-pressed={reviewFilter === 'matched'}
-                    className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-colors ${
-                      reviewFilter === 'matched'
-                        ? 'bg-emerald-500 text-black'
-                        : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
-                    }`}
-                  >
-                    {stats.matched} matched
-                  </button>
-                  {stats.uncertain > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setReviewFilter('uncertain')}
-                      aria-pressed={reviewFilter === 'uncertain'}
-                      className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-colors ${
-                        reviewFilter === 'uncertain'
-                          ? 'bg-amber-400 text-black'
-                          : 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
-                      }`}
-                    >
-                      {stats.uncertain} need review
-                    </button>
-                  )}
-                  {stats.notFound > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setReviewFilter('not_found')}
-                      aria-pressed={reviewFilter === 'not_found'}
-                      className={`px-2.5 py-1 rounded-md font-semibold text-[11px] transition-colors ${
-                        reviewFilter === 'not_found'
-                          ? 'bg-zinc-200 text-black'
-                          : 'bg-zinc-700/60 text-zinc-300 hover:bg-zinc-700'
-                      }`}
-                    >
-                      {stats.notFound} not found
-                    </button>
-                  )}
+              {/* Sticky Summary Stats & Filter Tabs */}
+              <div className="sticky top-0 z-10 space-y-2 p-2.5 rounded-xl bg-[#09090B]/95 backdrop-blur border border-zinc-800 text-xs">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-400">
+                  <span>Total: <strong className="text-white">{stats.total}</strong></span>
+                  <span>Auto-matched: <strong className="text-emerald-400">{stats.matched}</strong></span>
+                  {stats.manual > 0 && <span>Manual: <strong className="text-brand-300">{stats.manual}</strong></span>}
+                  <span>Need review: <strong className="text-amber-300">{stats.uncertain}</strong></span>
+                  <span>Not found: <strong className="text-zinc-300">{stats.notFound}</strong></span>
+                  {stats.duplicates > 0 && <span>Duplicates: <strong className="text-zinc-300">{stats.duplicates}</strong></span>}
+                  <span>Ready: <strong className="text-brand-400">{stats.included}</strong></span>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {stats.uncertain > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Filter import review songs">
                     <button
                       type="button"
-                      onClick={() => setShowAcceptAllModal(true)}
-                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-bold transition-colors"
+                      onClick={() => setReviewFilter('all')}
+                      aria-pressed={reviewFilter === 'all'}
+                      className={`min-h-[36px] px-2.5 py-1 rounded-md font-bold text-[11px] transition-colors ${
+                        reviewFilter === 'all' ? 'bg-white text-black' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                      }`}
                     >
-                      Accept all suggestions
+                      All ({stats.total})
                     </button>
-                  )}
-                  {stats.notFound > 0 && (
                     <button
                       type="button"
-                      onClick={handleDownloadNotFound}
-                      title="Download unmerged songs list"
-                      className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                      onClick={() => setReviewFilter('matched')}
+                      aria-pressed={reviewFilter === 'matched'}
+                      className={`min-h-[36px] px-2.5 py-1 rounded-md font-bold text-[11px] transition-colors ${
+                        reviewFilter === 'matched'
+                          ? 'bg-emerald-500 text-black'
+                          : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                      }`}
                     >
-                      <Download className="w-3 h-3" />
-                      <span>Not found</span>
+                      {stats.matched} matched
                     </button>
-                  )}
+                    {stats.uncertain > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setReviewFilter('uncertain')}
+                        aria-pressed={reviewFilter === 'uncertain'}
+                        className={`min-h-[36px] px-2.5 py-1 rounded-md font-bold text-[11px] transition-colors ${
+                          reviewFilter === 'uncertain'
+                            ? 'bg-amber-400 text-black'
+                            : 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                        }`}
+                      >
+                        {stats.uncertain} need review
+                      </button>
+                    )}
+                    {stats.notFound > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setReviewFilter('not_found')}
+                        aria-pressed={reviewFilter === 'not_found'}
+                        className={`min-h-[36px] px-2.5 py-1 rounded-md font-semibold text-[11px] transition-colors ${
+                          reviewFilter === 'not_found'
+                            ? 'bg-zinc-200 text-black'
+                            : 'bg-zinc-700/60 text-zinc-300 hover:bg-zinc-700'
+                        }`}
+                      >
+                        {stats.notFound} not found
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {stats.confidentSuggestions > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAcceptAllModal(true)}
+                        className="min-h-[36px] px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-bold transition-colors"
+                      >
+                        Accept confident suggestions ({stats.confidentSuggestions})
+                      </button>
+                    )}
+                    {stats.notFound > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleDownloadNotFound}
+                        title="Download unmerged songs list"
+                        className="min-h-[36px] px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>Not found</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* Rows List */}
-              <div className="space-y-2 max-h-[46dvh] overflow-y-auto pr-1">
+              {/* Single main scrollable Rows List */}
+              <div className="space-y-2.5 pb-2">
                 {reviewedItems
                   .filter((item) => {
                     if (reviewFilter === 'all') return true;
                     if (reviewFilter === 'not_found') return item.status === 'not_found' || item.status === 'error';
                     return item.status === reviewFilter;
                   })
-                  .map((item) => (
-                  <div
-                    key={item.index}
-                    className={`p-3 rounded-xl border transition-colors ${
-                      item.skipped
-                        ? 'bg-zinc-950/60 border-zinc-900 opacity-60'
-                        : item.status === 'matched'
-                        ? 'bg-[#121215] border-zinc-800/80 hover:border-zinc-700'
-                        : item.status === 'uncertain'
-                        ? 'bg-[#181816] border-amber-900/40 hover:border-amber-700/50'
-                        : 'bg-[#141214] border-zinc-800'
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      {/* Checkbox / include toggle */}
-                      <input
-                        type="checkbox"
-                        checked={!item.skipped && Boolean(item.selected)}
-                        onChange={() => handleToggleSkip(item.index)}
-                        disabled={!item.selected}
-                        className="mt-1 rounded accent-brand-500 w-4 h-4 cursor-pointer"
-                        title={item.skipped ? 'Include in playlist' : 'Exclude from playlist'}
-                      />
+                  .map((item) => {
+                    const sourceLink = getSourceLinkMeta(item.query?.sourceUrl);
+                    const displayCandidates = dedupeCandidatesForDisplay(item.candidates);
+                    const selectedDur = formatDuration(item.selected?.duration);
+                    const showDetails = Boolean(expandedDetails[item.index]);
 
-                      {/* Song Details */}
-                      <div className="flex-1 min-w-0">
-                        {item.selected ? (
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 bg-zinc-800">
-                              <CoverImage
-                                src={item.selected.image}
-                                alt={item.selected.title}
-                                className="w-full h-full object-cover"
-                              />
+                    return (
+                      <div
+                        key={item.index}
+                        className={`p-3 rounded-xl border transition-colors ${
+                          item.skipped
+                            ? 'bg-zinc-950/60 border-zinc-900 opacity-60'
+                            : item.status === 'matched'
+                            ? 'bg-[#121215] border-zinc-800/80 hover:border-zinc-700'
+                            : item.status === 'uncertain'
+                            ? 'bg-[#181816] border-amber-900/40 hover:border-amber-700/50'
+                            : 'bg-[#141214] border-zinc-800'
+                        }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          {/* Checkbox / include toggle */}
+                          <input
+                            type="checkbox"
+                            checked={!item.skipped && Boolean(item.selected)}
+                            onChange={() => handleToggleSkip(item.index)}
+                            disabled={!item.selected}
+                            aria-label={`Include ${item.selected?.title || item.query.title}`}
+                            className="mt-1 rounded accent-brand-500 w-5 h-5 cursor-pointer flex-shrink-0"
+                            title={item.skipped ? 'Include in playlist' : 'Exclude from playlist'}
+                          />
+
+                          {/* Song Details */}
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              {item.selected ? (
+                                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                  <div className="w-11 h-11 rounded-lg overflow-hidden flex-shrink-0 bg-zinc-800">
+                                    <CoverImage
+                                      src={item.selected.image}
+                                      alt={item.selected.title}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-xs sm:text-sm font-semibold text-white break-words">
+                                      {item.selected.title}
+                                    </p>
+                                    <p className="text-[11px] text-zinc-400 break-words">
+                                      {item.selected.artist || 'Artist unavailable'}
+                                      {item.selected.album ? ` · ${item.selected.album}` : ''}
+                                      {selectedDur ? ` · ${selectedDur}` : ''}
+                                      {item.selected.provider === 'youtube' ? ' · YouTube' : ''}
+                                    </p>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-xs sm:text-sm font-semibold text-zinc-200 break-words">
+                                    {item.query.title}
+                                  </p>
+                                  <p className="text-[11px] text-zinc-400 break-words">
+                                    {item.query.artist || 'Artist unavailable'}
+                                    {item.query.album ? ` · ${item.query.album}` : ''}
+                                  </p>
+                                </div>
+                              )}
+
+                              <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                                {item.status === 'matched' && (
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400">
+                                    High match
+                                  </span>
+                                )}
+                                {item.status === 'uncertain' && (
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400">
+                                    Review match
+                                  </span>
+                                )}
+                                {item.status === 'not_found' && (
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-zinc-800 text-zinc-400">
+                                    Not found
+                                  </span>
+                                )}
+                                {item.status === 'error' && (
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/20 text-rose-300">
+                                    {item.error || 'Retry'}
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="text-xs sm:text-sm font-semibold text-white truncate">
-                                {item.selected.title}
-                              </p>
-                              <p className="text-[11px] text-zinc-400 truncate">
-                                {item.selected.artist} {item.selected.album ? `· ${item.selected.album}` : ''}
-                                {item.selected.provider === 'youtube' ? ' · YouTube' : ''}
-                              </p>
-                            </div>
-                          </div>
-                        ) : (
-                          <div>
-                            <p className="text-xs sm:text-sm font-semibold text-zinc-300 truncate">
-                              {item.query.title}
-                            </p>
-                            <p className="text-[11px] text-zinc-500 truncate">
-                              {item.query.artist || 'No artist specified'}
-                            </p>
-                          </div>
-                        )}
 
-                        {/* Query mismatch label if title differs */}
-                        {item.selected && item.query.title.toLowerCase() !== item.selected.title.toLowerCase() && (
-                          <p className="text-[10px] text-zinc-500 mt-1 truncate">
-                            Matched for query: <span className="text-zinc-400">"{item.query.raw || item.query.title}"</span>
-                          </p>
-                        )}
+                            {item.reviewReason && item.status === 'uncertain' && (
+                              <p className="text-[11px] text-amber-300/90 break-words">
+                                {item.reviewReason}
+                              </p>
+                            )}
 
-                        {/* Candidates picker for uncertain rows (including 1-candidate unselected suggestions) */}
-                        {item.candidates && (item.candidates.length > 1 || (item.candidates.length === 1 && !item.selected)) && (
-                          <div className="mt-2 pt-2 border-t border-zinc-800/60 flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[10px] text-zinc-500 uppercase font-semibold">Options:</span>
-                            {item.candidates.map((cand) => (
+                            {/* Expandable original YouTube / source details */}
+                            <div className="flex flex-wrap items-center gap-3 pt-0.5">
                               <button
-                                key={cand.id}
                                 type="button"
-                                onClick={() => handleSelectCandidate(item.index, cand)}
-                                className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors truncate max-w-[140px] ${
-                                  item.selected?.id === cand.id
-                                    ? 'bg-brand-500/20 text-brand-300 border border-brand-500/40'
-                                    : 'bg-zinc-800/80 text-zinc-400 hover:text-white'
-                                }`}
+                                onClick={() => setExpandedDetails((prev) => ({ ...prev, [item.index]: !prev[item.index] }))}
+                                className="min-h-[36px] text-[11px] text-zinc-400 hover:text-zinc-200 font-medium inline-flex items-center gap-1"
                               >
-                                {cand.title} ({cand.artist.split(',')[0]})
+                                {showDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                <span>{showDetails ? 'Hide source title' : 'Source details'}</span>
                               </button>
-                            ))}
+
+                              {sourceLink && (
+                                <a
+                                  href={sourceLink.href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-[36px] text-[11px] text-emerald-400 hover:underline inline-flex items-center gap-1"
+                                >
+                                  <span>{sourceLink.label}</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => openManualSearch(item.index)}
+                                className="min-h-[36px] ml-auto px-2.5 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-[11px] text-zinc-200 hover:text-white font-semibold inline-flex items-center gap-1.5 transition-colors"
+                              >
+                                <Search className="w-3.5 h-3.5" />
+                                <span>Search</span>
+                              </button>
+                            </div>
+
+                            {showDetails && (
+                              <div className="p-2 rounded-lg bg-zinc-950/90 border border-zinc-800 text-[11px] text-zinc-400 break-words">
+                                Original title: <span className="text-zinc-200">{item.query.rawTitle || item.query.raw || item.query.title}</span>
+                              </div>
+                            )}
+
+                            {/* Full-width candidate cards for review (works even for 1 candidate) */}
+                            {displayCandidates.length > 0 && (item.status === 'uncertain' || displayCandidates.length > 1) && (
+                              <div className="mt-2 pt-2 border-t border-zinc-800/70 space-y-1.5">
+                                <p className="text-[10px] text-zinc-400 uppercase font-semibold tracking-wide">
+                                  Select recording ({displayCandidates.length})
+                                </p>
+                                <div className="space-y-1.5">
+                                  {displayCandidates.map((cand) => {
+                                    const isChosen = item.selected?.id === cand.id;
+                                    const candDur = formatDuration(cand.duration);
+                                    return (
+                                      <button
+                                        key={cand.id}
+                                        type="button"
+                                        onClick={() => handleSelectCandidate(item.index, cand)}
+                                        className={`w-full min-h-[48px] p-2 rounded-xl border text-left flex items-center gap-2.5 transition-colors ${
+                                          isChosen
+                                            ? 'bg-brand-500/15 border-brand-500/60 text-white'
+                                            : 'bg-zinc-900/80 border-zinc-800 hover:border-zinc-600 text-zinc-200'
+                                        }`}
+                                      >
+                                        <div className="w-9 h-9 rounded-lg overflow-hidden flex-shrink-0 bg-zinc-800">
+                                          <CoverImage
+                                            src={cand.image}
+                                            alt={cand.title}
+                                            className="w-full h-full object-cover"
+                                          />
+                                        </div>
+                                        <div className="min-w-0 flex-1">
+                                          <p className="text-xs font-semibold break-words">{cand.title}</p>
+                                          <p className="text-[11px] text-zinc-400 break-words">
+                                            {cand.artist || 'Artist unavailable'}
+                                            {cand.album ? ` · ${cand.album}` : ''}
+                                            {candDur ? ` · ${candDur}` : ''}
+                                          </p>
+                                        </div>
+                                        <div className={`w-5 h-5 rounded-full border flex items-center justify-center flex-shrink-0 ${
+                                          isChosen ? 'bg-brand-500 border-brand-500 text-black' : 'border-zinc-600'
+                                        }`}>
+                                          {isChosen && <Check className="w-3.5 h-3.5" />}
+                                        </div>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
                           </div>
-                        )}
+                        </div>
                       </div>
-
-                      {/* Right Column: Status Badge & Manual Search Button */}
-                      <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-                        {item.status === 'matched' && (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400">
-                            High match
-                          </span>
-                        )}
-                        {item.status === 'uncertain' && (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400">
-                            Review match
-                          </span>
-                        )}
-                        {item.status === 'not_found' && (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-zinc-800 text-zinc-400">
-                            Not found
-                          </span>
-                        )}
-                        {item.status === 'error' && (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/20 text-rose-300">
-                            {item.error || 'Retry'}
-                          </span>
-                        )}
-
-                        {item.query?.sourceUrl && (
-                          <a
-                            href={item.query.sourceUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[10px] text-emerald-400 hover:underline inline-block mt-0.5"
-                          >
-                            {/(?:music\.)?youtube\.com|youtu\.be/i.test(item.query.sourceUrl)
-                              ? 'Open in YouTube Music'
-                              : /spotify\.com/i.test(item.query.sourceUrl)
-                                ? 'Open in Spotify'
-                                : 'Open source link'}
-                          </a>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => openManualSearch(item.index)}
-                          className="text-[11px] text-zinc-400 hover:text-brand-400 font-semibold inline-flex items-center gap-1 transition-colors"
-                        >
-                          <Search className="w-3 h-3" />
-                          <span>Search</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                    );
+                  })}
               </div>
             </div>
           )}
@@ -856,11 +1043,11 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
         )}
 
         {step === 'review' && (
-          <div className="px-5 py-3.5 border-t border-zinc-800/80 bg-[#121215] flex items-center justify-between">
+          <div className="px-4 sm:px-5 py-3 border-t border-zinc-800/80 bg-[#121215] flex items-center justify-between gap-2 flex-shrink-0">
             <button
               type="button"
               onClick={() => setStep('input')}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+              className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
             >
               Back to Input
             </button>
@@ -868,18 +1055,18 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
               type="button"
               onClick={() => setShowConfirmCommitModal(true)}
               disabled={stats.included === 0 || isCommitting}
-              className="px-5 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-black font-bold text-xs transition-colors inline-flex items-center gap-1.5"
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-black font-bold text-xs transition-colors inline-flex items-center gap-1.5"
             >
               {isCommitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ListMusic className="w-3.5 h-3.5" />}
-              <span>Create playlist ({stats.included} songs)</span>
+              <span>Create playlist ({stats.included} {stats.included === 1 ? 'song' : 'songs'})</span>
             </button>
           </div>
         )}
 
         {/* Manual Search Modal */}
         {manualSearchIdx !== null && (
-          <div className="fixed inset-0 z-60 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-[#121215] border border-zinc-800 rounded-2xl w-full max-w-md p-4 space-y-3 shadow-2xl">
+          <div className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+            <div className="bg-[#121215] border border-zinc-800 rounded-t-2xl sm:rounded-2xl w-full max-w-md max-h-[85dvh] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] flex flex-col space-y-3 shadow-2xl">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold text-white uppercase tracking-wider">Search Catalogue</h4>
                 <button
@@ -955,36 +1142,36 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
           </div>
         )}
 
-        {/* Accept All Suggestions Confirmation Modal */}
+        {/* Accept Confident Suggestions Confirmation Modal */}
         {showAcceptAllModal && (
-          <div className="fixed inset-0 z-60 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="bg-[#121215] border border-zinc-800 rounded-2xl w-full max-w-sm p-5 space-y-4 shadow-2xl">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold">
                   <AlertTriangle className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-white">Accept All Suggestions?</h4>
-                  <p className="text-xs text-zinc-400">Add {stats.uncertain} songs we're not sure about?</p>
+                  <h4 className="text-sm font-bold text-white">Accept Confident Suggestions?</h4>
+                  <p className="text-xs text-zinc-400">Select {stats.confidentSuggestions} non-ambiguous tracks?</p>
                 </div>
               </div>
               <p className="text-xs text-zinc-300 leading-relaxed">
-                These tracks matched with moderate confidence. Accepting will select the top suggested candidate for all {stats.uncertain} uncertain tracks.
+                This selects the suggested recording for {stats.confidentSuggestions} single-candidate track{stats.confidentSuggestions === 1 ? '' : 's'}. Ambiguous multi-candidate tracks, skipped rows, and your manual selections remain untouched.
               </p>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowAcceptAllModal(false)}
-                  className="px-3.5 py-1.5 rounded-xl bg-zinc-800 text-zinc-300 hover:text-white text-xs font-semibold"
+                  className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-zinc-800 text-zinc-300 hover:text-white text-xs font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  onClick={handleAcceptAllSuggestions}
-                  className="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold"
+                  onClick={handleAcceptConfidentSuggestions}
+                  className="min-h-[44px] px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold"
                 >
-                  Accept Suggestions
+                  Accept Confident
                 </button>
               </div>
             </div>
@@ -993,7 +1180,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
         {/* Confirm Commit Modal */}
         {showConfirmCommitModal && (
-          <div className="fixed inset-0 z-60 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="bg-[#121215] border border-zinc-800 rounded-2xl w-full max-w-sm p-5 space-y-4 shadow-2xl">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-brand-500/20 text-brand-400 flex items-center justify-center font-bold">

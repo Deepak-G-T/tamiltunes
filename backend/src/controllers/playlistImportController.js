@@ -23,6 +23,7 @@ export const matchBatchSchema = z.object({
     album: z.string().optional().default(''),
     composer: z.string().optional().default(''),
     channel: z.string().optional().default(''),
+    language: z.string().optional().default(''),
     duration: z.number().nonnegative().optional(),
     isrc: z.string().optional().default(''),
     sourceUrl: z.string().optional().nullable(),

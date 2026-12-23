@@ -1,8 +1,15 @@
-import { levenshteinRatio, compareVersions } from '../related/identity.js';
+import { levenshteinRatio, compareVersions, isDerivativeRelease } from '../related/identity.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { db } from '../../prisma/client.js';
 import { CURATED_TAMIL_SONGS } from '../music/localAudioProvider.js';
-import { isSameImportRecording } from './youtubeMatching.js';
+import { musicService } from '../music/providerManager.js';
+import { resolveSongs } from '../queueState/resolve.js';
+import { getSignalsStore } from '../related/signalsStore.js';
+import {
+  areMoviesCompatible,
+  hasExplicitLanguageConflict,
+  isSameImportRecording,
+} from './youtubeMatching.js';
 import {
   cache,
   ImportError,
@@ -32,7 +39,9 @@ function filmOf(track) {
 function compatibleFilms(a, b) {
   const left = filmOf(a);
   const right = filmOf(b);
-  return !left || !right || left === right;
+  if (!left || !right) return true;
+  if (left === right) return true;
+  return areMoviesCompatible(left, right);
 }
 const artistOf = (t) => normalize(t.artist).replace(/ - topic$/, '');
 const canonical = (s) => s.canonicalId || s.canonicalGroupId || s.id;
@@ -42,7 +51,9 @@ function score(track, song, fuzzy) {
     song.isPlayable === false ||
     song.isHidden ||
     song.deletedAt ||
-    !compatibleFilms(track, song)
+    !compatibleFilms(track, song) ||
+    hasExplicitLanguageConflict(track, song) ||
+    isDerivativeRelease(track) !== isDerivativeRelease(song)
   )
     return 0;
   const a = artistOf(track),
@@ -186,7 +197,7 @@ async function destination(client, id, userId, required) {
 }
 const sourceKey = (track) => track.provider + ':' + track.sourceId;
 
-function classify(data, dest) {
+function classify(data, dest, skippedIndices = new Set()) {
   const existing = new Map(dest.tracks.map((t) => [sourceKey(t), t]));
   const songsByCanon = new Map();
   for (const song of dest.songs) {
@@ -217,6 +228,7 @@ function classify(data, dest) {
     if (t.unavailable) status = 'Unavailable';
     else if (!upgrade && (previous || linkedId)) status = 'Already added';
     else if (seen.has(key) || (!upgrade && plannedId)) status = 'Duplicate';
+    else if (skippedIndices.has(i)) status = 'Skipped';
     else {
       status = match ? 'Matched' : 'Unmatched';
       seen.add(key);
@@ -230,12 +242,13 @@ function classify(data, dest) {
       ...t,
       provider: data.provider,
       playlistUrl: data.playlistUrl,
-      matchReason: match
-        ? titleOf(t) === titleOf(match)
-          ? 'Exact title'
-          : 'Close spelling'
-        : undefined,
-      songId: linkedId || plannedId || match?.id,
+      matchReason:
+        status === 'Matched' && match
+          ? titleOf(t) === titleOf(match)
+            ? 'Exact title'
+            : 'Close spelling'
+          : undefined,
+      songId: status === 'Skipped' ? undefined : (linkedId || plannedId || match?.id),
       status,
     };
   });
@@ -277,13 +290,15 @@ function statistics(rows) {
   const count = (status) => rows.filter((row) => row.status === status).length;
   const duplicates = count('Already added') + count('Duplicate');
   const unavailable = count('Unavailable');
+  const manuallySkipped = count('Skipped');
   return {
     total: rows.length,
     matched: count('Matched'),
     unmatched: count('Unmatched'),
     duplicates,
     unavailable,
-    skipped: duplicates + unavailable,
+    ...(manuallySkipped > 0 ? { manuallySkipped } : {}),
+    skipped: duplicates + unavailable + manuallySkipped,
   };
 }
 function makePreview(userId, defaultId, playlistId, data, dest) {
@@ -308,11 +323,12 @@ function makePreview(userId, defaultId, playlistId, data, dest) {
     // Parsed-song format for clients that batch through /import/match.
     songs: tracks
       .filter((t) => !t.unavailable)
-      .map(({ title, rawTitle, artist, album, channel, duration, url }) => ({
+      .map(({ title, rawTitle, artist, album, channel, language, duration, url }) => ({
         title: rawTitle || title,
         artist,
         album: album || '',
         channel: channel || '',
+        language: language || '',
         duration,
         sourceUrl: url,
       })),
@@ -326,11 +342,34 @@ function makePreview(userId, defaultId, playlistId, data, dest) {
   };
 }
 
+const overrideResolveIo = {
+  byIds: (ids) => getSignalsStore().songsByIds(ids),
+  fetchOne: (id) => musicService.getSong(id),
+  save: async (s) => {
+    const existing = await db.song.findUnique({ where: { id: s.id } }).catch(() => null);
+    if (!existing) {
+      await db.song.create({
+        data: {
+          id: s.id,
+          title: s.title,
+          artist: s.artist || s.singers || 'Tamil Artist',
+          album: s.album ?? null,
+          image: s.image ?? null,
+          duration: s.duration || 210,
+          streamUrl: s.streamUrl ?? null,
+          isPlayable: true,
+        },
+      });
+    }
+  },
+};
+
 async function save(
   client,
   userId,
   { id, data, required, publicAtPreview },
-  name
+  name,
+  overrides
 ) {
   const dest = await destination(client, id, userId, required);
   if (!publicAtPreview && dest.playlist?.isPublic)
@@ -347,7 +386,32 @@ async function save(
       );
     return current[i];
   });
-  const rows = classify({ ...data, matches }, dest);
+  const skippedIndices = new Set();
+  if (Array.isArray(overrides) && overrides.length > 0) {
+    const overrideIds = [...new Set(overrides.map((o) => o.songId).filter(Boolean))];
+    const resolvedMap = overrideIds.length
+      ? await resolveSongs(overrideIds, { ...overrideResolveIo, maxLookups: overrideIds.length })
+      : {};
+    const stored = overrideIds.length
+      ? await client.song.findMany({ where: { id: { in: overrideIds } } })
+      : [];
+    const storedMap = new Map(stored.map((s) => [s.id, s]));
+    for (const o of overrides) {
+      if (o.index < 0 || o.index >= data.tracks.length) continue;
+      if (data.tracks[o.index]?.unavailable) continue;
+      if (o.songId === null) {
+        skippedIndices.add(o.index);
+        matches[o.index] = null;
+        continue;
+      }
+      const candidate = storedMap.get(o.songId) || resolvedMap[o.songId];
+      if (!candidate || candidate.isHidden || candidate.deletedAt || candidate.isPlayable === false) {
+        throw new ImportError(422, 'One or more selected recordings are unavailable.');
+      }
+      matches[o.index] = candidate;
+    }
+  }
+  const rows = classify({ ...data, matches }, dest, skippedIndices);
   const additions = rows.filter((t) =>
     ['Matched', 'Unmatched'].includes(t.status)
   );
@@ -420,7 +484,7 @@ async function save(
   );
   return { ...result, playlist: { id, name: playlist.name } };
 }
-export async function confirm(userId, { previewId, name }) {
+export async function confirm(userId, { previewId, name, overrides }) {
   const entry = ownedPreview(userId, previewId);
-  return serializeImport(userId, (tx) => save(tx, userId, entry, name));
+  return serializeImport(userId, (tx) => save(tx, userId, entry, name, overrides));
 }

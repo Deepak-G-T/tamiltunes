@@ -557,6 +557,71 @@ try {
   assert.equal(canonCommit.added, 2);
   assert.equal(canonCommit.duplicateSkipped, 0);
 
+  // Manual override validation & F-11/F-12/F-13 isolated fixtures (separate playlist URL & sourceIds from track2)
+  const overrideTarget = { id: 'override_target', title: 'Override Target', artist: 'Artist', album: 'Album O', duration: 215, isPlayable: true };
+  const hiddenSong = { id: 'hidden_override', title: 'Hidden Track', artist: 'X', album: 'M', isHidden: true, isPlayable: true };
+  const teluguConflict = { id: 'f11_telugu_conflict', title: 'Unique Test Melody', artist: 'Artist', album: 'Mersal', language: 'Telugu', duration: 230, isPlayable: true };
+  await db.song.upsert({ where: { id: overrideTarget.id }, create: overrideTarget, update: {} });
+  await db.song.upsert({ where: { id: hiddenSong.id }, create: hiddenSong, update: { isHidden: true } });
+  await db.song.upsert({ where: { id: teluguConflict.id }, create: teluguConflict, update: { language: 'Telugu' } });
+
+  // F-11: initial direct catalog matching must reject conflicting Telugu language on Tamil source
+  assert.equal(
+    exactMatch(
+      { title: 'Unique Test Melody', album: 'Mersal', artist: 'Artist', language: 'tamil' },
+      [teluguConflict]
+    ),
+    undefined,
+    'F-11: Tamil source must not auto-match Telugu catalog song even with identical title, album, and artist'
+  );
+
+  const f11SavedFetch = global.fetch;
+  global.fetch = async (raw) => {
+    const u = new URL(raw);
+    if (u.pathname.endsWith('/items')) {
+      return json({
+        items: [
+          { track: { id: 'override_src_1', type: 'track', name: 'One Song', artists: [{ name: 'Artist' }], album: { name: 'Album', images: [] }, duration_ms: 180000 } },
+          { track: { id: 'override_src_2', type: 'track', name: 'Unmatched Override Source', artists: [{ name: 'Artist' }], album: { name: 'Album', images: [] }, duration_ms: 215000 } },
+          { track: { id: 'override_src_skip', type: 'track', name: 'Skipped Source Track', artists: [{ name: 'Artist' }], album: { name: 'Album', images: [] }, duration_ms: 200000 } },
+        ],
+      });
+    }
+    if (u.pathname.includes('/playlists/')) return json({ name: 'Isolated Override PL', public: true, images: [] });
+    return json({ access_token: 'tok', expires_in: 3600 });
+  };
+  try {
+    const ovPreview = await call(prefix + 'url', android, {
+      url: 'https://open.spotify.com/playlist/fedcba9876543210987654',
+    });
+    await call(prefix + 'confirm', android, {
+      previewId: ovPreview.previewId,
+      name: 'Invalid Override Test',
+      overrides: [{ index: 0, songId: hiddenSong.id }],
+    }, 422);
+    // F-12: 3 input tracks -> 2 matched (1 original + 1 override), 1 manually skipped -> total=3, matched=2, unmatched=0, manuallySkipped=1, skipped=1, added=2
+    const ovOk = await call(prefix + 'confirm', android, {
+      previewId: ovPreview.previewId,
+      name: 'Valid Override Playlist',
+      overrides: [
+        { index: 1, songId: overrideTarget.id },
+        { index: 2, songId: null },
+      ],
+    });
+    assert.equal(ovOk.total, 3);
+    assert.equal(ovOk.matched, 2);
+    assert.equal(ovOk.unmatched, 0);
+    assert.equal(ovOk.manuallySkipped, 1);
+    assert.equal(ovOk.skipped, 1);
+    assert.equal(ovOk.added, 2);
+    const savedOv = (await call('playlists/' + ovOk.playlist.id, android)).playlist;
+    assert.equal(savedOv.songs.length, 2);
+    assert.equal(savedOv.sourceTracks.length, 2, 'Manually skipped row must not be saved in metadata');
+    assert.equal(savedOv.songs[1].song.id, overrideTarget.id);
+  } finally {
+    global.fetch = f11SavedFetch;
+  }
+
   const limited = await register('Limited');
   for (let i = 0; i < 30; i++)
     await call(prefix + 'url', limited, { url: 'invalid' }, 400);

@@ -57,6 +57,15 @@ export function registerDirectImports(router) {
     {
       previewId: z.string().uuid(),
       name: z.string().trim().min(1).max(100).optional(),
+      overrides: z
+        .array(
+          z.object({
+            index: z.number().int().nonnegative(),
+            songId: z.string().min(1).max(128).nullable(),
+          })
+        )
+        .max(500)
+        .optional(),
     },
     confirm
   );
