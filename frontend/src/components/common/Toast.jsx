@@ -9,7 +9,7 @@ const Toast = ({ toast, onDismiss }) => {
       aria-live="polite"
       data-testid="toast"
       style={{ zIndex: 100001 }}
-      className="fixed top-4 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-sm flex items-center gap-2 rounded-xl bg-zinc-900/95 border border-amber-500/40 text-amber-200 text-sm px-4 py-2 shadow-2xl"
+      className="fixed top-[calc(1rem+var(--safe-top))] left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-sm flex items-center gap-2 rounded-xl bg-zinc-900/95 border border-amber-500/40 text-amber-200 text-sm px-4 py-2 shadow-2xl"
     >
       <span className="flex-1">{toast.message}</span>
       {toast.action && (

@@ -51,7 +51,7 @@ const MiniPlayer = () => {
   };
 
   return (
-    <div className="md:hidden fixed bottom-[var(--nav-h)] left-0 right-0 z-40 px-2 pb-1 pointer-events-auto slide-up">
+    <div className="md:hidden relative shrink-0 z-40 px-2 pb-1 pointer-events-auto slide-up">
       <div
         data-testid="mini-player-card"
         style={{

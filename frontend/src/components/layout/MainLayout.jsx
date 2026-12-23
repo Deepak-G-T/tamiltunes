@@ -39,7 +39,7 @@ const MainLayout = () => {
   }, []);
 
   return (
-    <div className="flex flex-col h-full w-full bg-black text-white overflow-hidden">
+    <div className="flex flex-col h-full w-full md:pb-[var(--safe-bottom)] bg-black text-white overflow-hidden">
       <div className="flex flex-1 min-h-0 md:p-2 md:gap-2">
       {/* Desktop Sidebar */}
       <div className="hidden md:flex flex-shrink-0 h-full w-[280px] lg:w-[320px]">
@@ -98,7 +98,7 @@ const MainLayout = () => {
         )}
 
         {/* Dynamic page content container */}
-        <main className="relative flex-1 overflow-y-auto px-4 md:px-6 py-4 pb-36 md:pb-6">
+        <main className="relative flex-1 min-h-0 overflow-y-auto px-4 md:px-6 py-4 md:pb-6">
           <div key={location.pathname} className="page-in">
             <ErrorBoundary scope="page">
               <Outlet context={{
