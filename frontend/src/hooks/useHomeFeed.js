@@ -3,16 +3,9 @@ import api from '../services/api';
 import { newVisit, readShown, writeShown } from '../lib/homeVisit';
 import { getPreferredLanguages } from '../lib/taste';
 
-const TAB_PARAM = { '90s': 'nineties', '2000s': 'twoThousands' }; // category chip -> server tab name
+const TAB_PARAM = { '90s': 'nineties', '2000s': 'twoThousands' };
+const RESUME_STALE_MS = 5 * 60 * 1000;
 
-/**
- * The home page's shelves from ONE request (GET /api/home): every section is assembled together on the server, so a song
- * is never shown twice. `excludeIds` are the Speed Dial songs on screen; they are sent once per tab (a snapshot), so the page
- * does not reshuffle while you play songs and Speed Dial changes underneath.
- * Every app open is a new `visit` and so a new mix (Daily Mix, shelf order); `refresh()` starts another one (pull to refresh). Songs shown
- * last time are sent as `avoid` so the new mix starts with songs you did not just see. Switching tabs keeps the same visit.
- * @param {{ tab: string, ready: boolean, excludeIds: string[], artists?: string[] }} args  `ready`: Speed Dial has finished loading; `artists`: a guest's favourite artists
- */
 const feedCacheKey = (userId) => `tamiltunes_home_feed_v1_${userId || 'guest'}_all`;
 
 function readCachedFeed(tab, userId) {
@@ -32,15 +25,16 @@ export function useHomeFeed({ tab, ready, excludeIds, artists = [], userId = 'gu
   const [state, setState] = useState(() => {
     const cached = readCachedFeed(tab, userId);
     return cached
-      ? { status: 'ready', hero: cached.hero || null, sections: cached.sections }
-      : { status: 'loading', hero: null, sections: [] };
+      ? { status: 'ready', hero: cached.hero || null, sections: cached.sections, generatedAt: cached.generatedAt || null, stale: true }
+      : { status: 'loading', hero: null, sections: [], generatedAt: null, stale: false };
   });
+  const [sectionErrors, setSectionErrors] = useState({});
   const excludeRef = useRef(excludeIds);
   const artistsRef = useRef(artists);
   const gen = useRef(0);
   const visit = useRef(newVisit());
   const lastUserRef = useRef(userId);
-  const avoid = useRef(readShown(typeof window === 'undefined' ? null : window.localStorage)); // what the last visit showed
+  const avoid = useRef(readShown(typeof window === 'undefined' ? null : window.localStorage));
   const [retryTick, setRetryTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const latest = useRef(state);
@@ -70,32 +64,73 @@ export function useHomeFeed({ tab, ready, excludeIds, artists = [], userId = 'gu
         return { ...s, status: 'refreshing' };
       }
       return cached
-        ? { status: 'ready', hero: cached.hero || null, sections: cached.sections }
-        : { status: 'loading', hero: null, sections: [] };
+        ? { status: 'ready', hero: cached.hero || null, sections: cached.sections, generatedAt: cached.generatedAt || null, stale: true }
+        : { status: 'loading', hero: null, sections: [], generatedAt: null, stale: false };
     });
     lastUserRef.current = userId;
     api.get('/home', { params })
       .then(({ data }) => {
         if (mine !== gen.current) return;
-        setState({ status: 'ready', hero: data.hero || null, sections: data.sections || [] });
+        const generatedAt = data.generatedAt || new Date().toISOString();
+        setState({
+          status: 'ready',
+          hero: data.hero || null,
+          sections: data.sections || [],
+          generatedAt,
+          stale: Boolean(data.stale),
+        });
+        setSectionErrors({});
         setRefreshing(false);
         if (tab === 'all') {
           writeShown(window.localStorage, [data.hero?.id, ...(data.sections || []).flatMap((sec) => (sec.kind === 'songs' ? sec.items.map((x) => x.id) : []))]);
           try {
-            window.localStorage?.setItem(feedCacheKey(userId), JSON.stringify({ hero: data.hero || null, sections: data.sections || [] }));
+            window.localStorage?.setItem(feedCacheKey(userId), JSON.stringify({ hero: data.hero || null, sections: data.sections || [], generatedAt }));
           } catch { /* ignore quota */ }
         }
       })
       .catch(() => {
         if (mine !== gen.current) return;
-        setState((s) => (s.sections.length > 0 ? { ...s, status: 'ready' } : { ...s, status: 'error' }));
+        setState((s) => (s.sections.length > 0 ? { ...s, status: 'ready', stale: true } : { ...s, status: 'error' }));
         setRefreshing(false);
       });
     return () => { gen.current += 1; };
   }, [tab, ready, retryTick, userId]);
 
+  // Refresh stale content safely when app resumes without interrupting playback
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const onVis = () => {
+      if (document.visibilityState !== 'visible') return;
+      const ts = latest.current.generatedAt ? Date.parse(latest.current.generatedAt) : 0;
+      if (ts && Date.now() - ts > RESUME_STALE_MS) {
+        setRetryTick((n) => n + 1);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+
   const retry = useCallback(() => setRetryTick((n) => n + 1), []);
-  /** A new mix now: what is on screen is remembered (so it sinks), a new visit token is used, the shelves stay until the new ones arrive. */
+
+  const retrySection = useCallback(async (sectionId) => {
+    try {
+      const { data } = await api.get(`/home/section/${encodeURIComponent(sectionId)}`);
+      if (data?.success && data.section) {
+        setState((s) => ({
+          ...s,
+          sections: s.sections.map((sec) => (sec.id === sectionId ? data.section : sec)),
+        }));
+        setSectionErrors((prev) => {
+          const next = { ...prev };
+          delete next[sectionId];
+          return next;
+        });
+      }
+    } catch {
+      setSectionErrors((prev) => ({ ...prev, [sectionId]: 'Could not refresh this section.' }));
+    }
+  }, []);
+
   const refresh = useCallback(() => {
     const s = latest.current;
     const ids = [s.hero?.id, ...s.sections.flatMap((sec) => (sec.kind === 'songs' ? sec.items.map((x) => x.id) : []))].filter(Boolean);
@@ -104,5 +139,6 @@ export function useHomeFeed({ tab, ready, excludeIds, artists = [], userId = 'gu
     setRefreshing(true);
     setRetryTick((n) => n + 1);
   }, []);
-  return { ...state, retry, refresh, refreshing };
+
+  return { ...state, sectionErrors, retry, retrySection, refresh, refreshing };
 }

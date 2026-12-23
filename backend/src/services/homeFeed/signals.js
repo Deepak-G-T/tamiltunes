@@ -4,7 +4,9 @@
  *   topArtists(userId, limit, now) artist names from this person's most played songs (last 90 days)
  *   globalTrending(limit, now)     [{ song, plays }] most played songs across everyone (last 14 days)
  *   recentSongs(userId, limit)     the person's latest distinct songs, newest first
- * "Counted play" = completed, or at least 30 s listened (the same rule as Speed Dial).
+ *   trendingSnapshot(now)          { events, favoritesCount, playlistAddsCount } for real trending calculation
+ *   userProfileSignals(userId, now){ history, favorites, playEvents, playlists } for personalized ranking
+ *   publicPlaylists(limit)         curated/public playlists for "Recommended Playlists"
  */
 import { db, usingPostgres, getPrismaClient } from '../../prisma/client.js';
 import { memoryEvents } from '../related/signalsStore.js';
@@ -20,6 +22,7 @@ export const toFeedSong = (s) => s && ({
   title: s.title,
   artist: s.artist,
   singers: Array.isArray(s.singers) && s.singers.length ? s.singers.join(', ') : s.artist,
+  composer: s.composer ?? s.music ?? undefined,
   album: s.album ?? s.movie ?? null,
   year: s.year != null ? String(s.year) : undefined,
   duration: s.duration || 0,
@@ -28,7 +31,7 @@ export const toFeedSong = (s) => s && ({
   source: 'audio',
 });
 
-const LIKE_POINTS = 3; // a liked song counts like three plays for taste
+const LIKE_POINTS = 3;
 const artistNames = (songs, counts, limit, liked = new Set()) => {
   const score = new Map();
   for (const s of songs) {
@@ -66,6 +69,53 @@ export function createMemorySignals() {
       }
       return out;
     },
+    async trendingSnapshot(now = Date.now()) {
+      const cutoff = now - WINDOWS.trendingDays * DAY;
+      const events = memoryEvents.filter((e) => new Date(e.playedAt).getTime() >= cutoff);
+      const favoritesCount = new Map();
+      for (const f of db.favorites.values()) {
+        favoritesCount.set(f.songId, (favoritesCount.get(f.songId) || 0) + 1);
+      }
+      const playlistAddsCount = new Map();
+      for (const ps of db.playlistSongs?.values?.() || []) {
+        playlistAddsCount.set(ps.songId, (playlistAddsCount.get(ps.songId) || 0) + 1);
+      }
+      return { events, favoritesCount, playlistAddsCount };
+    },
+    async userProfileSignals(userId, now = Date.now()) {
+      if (!userId) return { history: [], favorites: [], playEvents: [], playlists: [] };
+      const history = [...db._historyItems]
+        .filter((x) => x.userId === userId)
+        .sort((a, b) => new Date(b.playedAt) - new Date(a.playedAt))
+        .slice(0, 120)
+        .map((h) => ({ ...h, song: toFeedSong(db.songs.get(h.songId)) }))
+        .filter((h) => h.song);
+      const favorites = [...db.favorites.values()]
+        .filter((f) => f.userId === userId)
+        .map((f) => ({ ...f, song: toFeedSong(db.songs.get(f.songId)) }))
+        .filter((f) => f.song);
+      const sinceMs = now - WINDOWS.tasteDays * DAY;
+      const playEvents = memoryEvents
+        .filter((e) => e.userId === userId && new Date(e.playedAt).getTime() >= sinceMs)
+        .slice(-300)
+        .map((e) => ({ ...e, song: toFeedSong(db.songs.get(e.songId)) }));
+      const playlists = [...db.playlists.values()]
+        .filter((p) => p.userId === userId)
+        .map((p) => ({
+          ...p,
+          songs: [...(db.playlistSongs?.values?.() || [])]
+            .filter((ps) => ps.playlistId === p.id)
+            .map((ps) => toFeedSong(db.songs.get(ps.songId)))
+            .filter(Boolean),
+        }));
+      return { history, favorites, playEvents, playlists };
+    },
+    async publicPlaylists(limit = 10) {
+      return [...db.playlists.values()]
+        .filter((p) => p.isPublic)
+        .slice(0, limit)
+        .map((p) => ({ id: p.id, name: p.name, description: p.description || '', songCount: p.songCount || 0, image: p.coverImage || null }));
+    },
   };
 }
 
@@ -86,7 +136,7 @@ export function createPrismaSignals(prisma) {
       return artistNames((await songsByIds([...new Set([...counts.keys(), ...liked])])).map(toFeedSong), counts, limit, liked);
     },
     async globalTrending(limit = 30, now = Date.now()) {
-      const rows = await prisma.playEvent.groupBy({ by: ['songId'], where: { playedAt: { gte: since(WINDOWS.trendingDays, now) }, OR: COUNTED }, _count: { _all: true }, orderBy: { _count: { songId: 'desc' } }, take: limit }); // uses the playedAt index
+      const rows = await prisma.playEvent.groupBy({ by: ['songId'], where: { playedAt: { gte: since(WINDOWS.trendingDays, now) }, OR: COUNTED }, _count: { _all: true }, orderBy: { _count: { songId: 'desc' } }, take: limit });
       const byId = new Map((await songsByIds(rows.map((r) => r.songId))).map((s) => [s.id, s]));
       return rows.map((r) => ({ song: toFeedSong(byId.get(r.songId)), plays: r._count._all })).filter((x) => x.song);
     },
@@ -100,6 +150,45 @@ export function createPrismaSignals(prisma) {
         if (out.length >= limit) break;
       }
       return out;
+    },
+    async trendingSnapshot(now = Date.now()) {
+      const events = await prisma.playEvent.findMany({
+        where: { playedAt: { gte: since(WINDOWS.trendingDays, now) }, OR: COUNTED },
+        select: { songId: true, userId: true, completed: true, listenedSec: true, playedAt: true },
+        take: 1500,
+        orderBy: { playedAt: 'desc' },
+      }).catch(() => []);
+      const favGroups = await prisma.favorite.groupBy({ by: ['songId'], _count: { _all: true }, take: 200 }).catch(() => []);
+      const plGroups = await prisma.playlistSong.groupBy({ by: ['songId'], _count: { _all: true }, take: 200 }).catch(() => []);
+      return {
+        events,
+        favoritesCount: new Map(favGroups.map((r) => [r.songId, r._count._all])),
+        playlistAddsCount: new Map(plGroups.map((r) => [r.songId, r._count._all])),
+      };
+    },
+    async userProfileSignals(userId, now = Date.now()) {
+      if (!userId) return { history: [], favorites: [], playEvents: [], playlists: [] };
+      const [historyRows, favRows, eventRows, plRows] = await Promise.all([
+        prisma.listeningHistory.findMany({ where: { userId }, orderBy: { playedAt: 'desc' }, take: 80, include: { song: true } }).catch(() => []),
+        prisma.favorite.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 80, include: { song: true } }).catch(() => []),
+        prisma.playEvent.findMany({ where: { userId, playedAt: { gte: since(WINDOWS.tasteDays, now) } }, orderBy: { playedAt: 'desc' }, take: 250, include: { song: true } }).catch(() => []),
+        prisma.playlist.findMany({ where: { userId }, take: 15, include: { songs: { take: 30, include: { song: true } } } }).catch(() => []),
+      ]);
+      return {
+        history: historyRows.map((h) => ({ ...h, song: toFeedSong(h.song) })).filter((h) => h.song),
+        favorites: favRows.map((f) => ({ ...f, song: toFeedSong(f.song) })).filter((f) => f.song),
+        playEvents: eventRows.map((e) => ({ ...e, song: toFeedSong(e.song) })),
+        playlists: plRows.map((p) => ({ ...p, songs: (p.songs || []).map((ps) => toFeedSong(ps.song)).filter(Boolean) })),
+      };
+    },
+    async publicPlaylists(limit = 10) {
+      const rows = await prisma.playlist.findMany({
+        where: { isPublic: true },
+        orderBy: { updatedAt: 'desc' },
+        take: limit,
+        include: { _count: { select: { songs: true } } },
+      }).catch(() => []);
+      return rows.map((p) => ({ id: p.id, name: p.name, description: p.description || '', songCount: p._count?.songs || 0, image: p.coverImage || null }));
     },
   };
 }

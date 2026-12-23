@@ -1,6 +1,7 @@
 import { clusterSongs } from '../services/related/identity.js';
 import { z } from 'zod';
 import { db } from '../prisma/client.js';
+import { invalidateUserHomeCache } from '../services/homeFeed/homeFeedService.js';
 
 export const historySchema = z.object({
   songId: z.string().min(1),
@@ -81,6 +82,7 @@ export const recordHistory = async (req, res, next) => {
         songId
       }
     });
+    invalidateUserHomeCache(req.user.id);
 
     res.status(201).json({
       success: true,

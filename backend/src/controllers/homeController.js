@@ -22,9 +22,25 @@ export const getHome = async (req, res, next) => {
     res.json({
       success: true,
       seed: feed.seed,
+      generatedAt: feed.generatedAt || new Date().toISOString(),
+      refreshSchedule: feed.refreshSchedule || null,
+      stale: Boolean(feed.stale),
+      fallback: Boolean(feed.fallback),
       hero: feed.hero ? videoLookup.attach([feed.hero])[0] : null,
       sections: feed.sections.map((s) => ({ ...s, items: withVideo(s.items, s.kind) })),
       hidden: feed.hidden,
     });
+  } catch (err) { next(err); }
+};
+
+export const getHomeSection = async (req, res, next) => {
+  try {
+    const sectionId = String(req.params.id || '').trim();
+    if (!/^[\w-]{1,48}$/.test(sectionId)) return res.status(400).json({ success: false, message: 'Invalid section id' });
+    const feed = await buildHome({ userId: req.user?.id || null });
+    const section = feed.sections.find((s) => s.id === sectionId);
+    if (!section) return res.status(404).json({ success: false, message: 'Section not found' });
+    const items = section.kind === 'songs' ? videoLookup.attach(section.items) : section.items;
+    res.json({ success: true, section: { ...section, items } });
   } catch (err) { next(err); }
 };

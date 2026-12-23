@@ -37,9 +37,10 @@ assert.ok(mine.every((t) => t.song.title && t.song.streamUrl), 'songs come back 
 assert.equal(mine.some((t) => t.song.id === `x2${tag}`), false, 'skipped plays do not make a song trend');
 
 // recent songs: from listening history
-await db.listeningHistory.create({ data: { userId: A.id, songId: `x3${tag}` } });
-await db.listeningHistory.create({ data: { userId: A.id, songId: `x1${tag}` } });
-await db.listeningHistory.create({ data: { userId: A.id, songId: `x3${tag}` } });
+const tBase = Date.now();
+await db.listeningHistory.create({ data: { userId: A.id, songId: `x3${tag}`, playedAt: new Date(tBase - 2000) } });
+await db.listeningHistory.create({ data: { userId: A.id, songId: `x1${tag}`, playedAt: new Date(tBase - 1000) } });
+await db.listeningHistory.create({ data: { userId: A.id, songId: `x3${tag}`, playedAt: new Date(tBase) } });
 const recent = await sig.recentSongs(A.id, 10);
 assert.deepEqual(recent.map((s) => s.id).filter((id) => id.endsWith(tag)), [`x3${tag}`, `x1${tag}`], 'newest first, each song once');
 assert.deepEqual(await sig.recentSongs('nobody-' + tag, 10), []);
