@@ -157,10 +157,10 @@ export function mixSeeds({ played = [], taste = null, hints = [] } = {}) {
   return out;
 }
 
-const ERA_SHELF = { '90s': 'classics-90s-2000s', '2000s': 'classics-90s-2000s', '2020s': 'new' };
+const ERA_SHELF = { '90s': ['nineties', 'classics-90s-2000s'], '2000s': ['aughts', 'classics-90s-2000s'], '2020s': ['new'] };
 
 export function eraPlan(plan, eras = []) {
-  const wanted = (eras || []).map((e) => ERA_SHELF[e]).filter(Boolean);
+  const wanted = (eras || []).flatMap((e) => ERA_SHELF[e] || []);
   if (!wanted.length) return plan;
   const moved = plan.filter((spec) => wanted.includes(spec.id));
   const rest = plan.filter((spec) => !wanted.includes(spec.id));
@@ -317,10 +317,9 @@ async function computeHome({ userId = null, exclude = [], tab = null, now = Date
     plan = [
       { id: 'continue', title: 'Continue Listening', pool: recent, min: 4, refreshIntervalMs: 0 },
       { id: 'recently-played', title: 'Recently Played', pool: recent, min: 4, refreshIntervalMs: 0 },
-      { id: 'made-for-you', title: 'Made for You', pool: personalizedPool, min: 4, seedSuffix: `${persBucket}`, refreshIntervalMs: REFRESH_INTERVALS.personalizedMs },
       ...(mixes.length
         ? mixes.map((m, i) => ({ id: m.id, title: m.title, subtitle: m.subtitle, pool: mixPools[i], seedSuffix: istDay, refreshIntervalMs: REFRESH_INTERVALS.dailyMixMs }))
-        : []),
+        : [{ id: 'made-for-you', title: 'Made for You', pool: personalizedPool, min: 4, seedSuffix: `${persBucket}`, refreshIntervalMs: REFRESH_INTERVALS.personalizedMs }]),
       { id: 'discover-weekly', title: 'Discover Weekly', subtitle: 'Fresh picks rotated weekly in IST', pool: discoverWeeklyPool, min: 6, seedSuffix: istWeek, refreshIntervalMs: REFRESH_INTERVALS.discoverWeeklyMs },
       ...(becauseSection.pool.length >= 4
         ? [{ id: 'because-you-listened', title: becauseSection.title, pool: becauseSection.pool, min: 4, refreshIntervalMs: REFRESH_INTERVALS.personalizedMs }]
