@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { parseYouTubeTrackMetadata } from './youtubeMatching.js';
 
 export class ImportError extends Error {
   constructor(status, message, retryAfter) {
@@ -362,19 +363,31 @@ async function youtube({ id, single }) {
     for (const item of page.items) {
       const s = item?.snippet,
         sourceId = single ? id : s?.resourceId?.videoId;
+      const rawTitle = s?.title || 'Unavailable video';
+      const channel = s?.videoOwnerChannelTitle || s?.channelTitle || '';
+      const unavailable =
+        !sourceId ||
+        !s?.title ||
+        item?.status?.privacyStatus === 'private' ||
+        /^\[?(deleted|private)\s+video\]?$/i.test(s.title);
+      const parsed = unavailable
+        ? { title: rawTitle, artist: '', album: '', channel }
+        : parseYouTubeTrackMetadata({
+            rawTitle,
+            channel,
+            artist: s?.videoOwnerChannelTitle || (single ? s?.channelTitle : '') || '',
+          });
       tracks.push({
         sourceId,
-        title: s?.title || 'Unavailable video',
-        channel: s?.videoOwnerChannelTitle || s?.channelTitle || '',
-        artist:
-          s?.videoOwnerChannelTitle || (single ? s?.channelTitle : '') || '',
+        title: parsed.title,
+        rawTitle,
+        alternateTitle: parsed.alternateTitle || undefined,
+        channel,
+        artist: parsed.artist,
+        album: parsed.album || undefined,
         image: thumbnail(s),
         url: sourceId ? 'https://music.youtube.com/watch?v=' + sourceId : null,
-        unavailable:
-          !sourceId ||
-          !s?.title ||
-          item?.status?.privacyStatus === 'private' ||
-          /^(deleted|private) video$/i.test(s.title),
+        unavailable,
       });
     }
     if (tracks.length >= TRACK_LIMIT)

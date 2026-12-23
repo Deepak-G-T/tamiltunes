@@ -504,6 +504,59 @@ try {
       .length,
     2
   );
+  // Distinct recordings sharing a genuinely persisted canonicalId must remain separate (not merged as Duplicate)
+  const canonA = { id: 'canon_a', title: 'Kanmani', artist: 'Artist', album: 'Movie Alpha', canonicalId: 'persisted_shared_canon', duration: 210, isPlayable: true };
+  const canonB = { id: 'canon_b', title: 'Kanmani', artist: 'Artist', album: 'Movie Beta', canonicalId: 'persisted_shared_canon', duration: 210, isPlayable: true };
+  await db.song.upsert({ where: { id: canonA.id }, create: canonA, update: { canonicalId: 'persisted_shared_canon' } });
+  await db.song.upsert({ where: { id: canonB.id }, create: canonB, update: { canonicalId: 'persisted_shared_canon' } });
+  assert.equal(
+    exactMatch({ title: 'Kanmani', artist: 'Artist' }, [canonA, canonB]),
+    undefined,
+    'Ambiguous persisted shared canonicalId across different movies must not auto-select'
+  );
+  assert.equal(
+    exactMatch({ title: 'Kanmani', artist: 'Artist' }, [canonB, canonA]),
+    undefined,
+    'Ambiguity must be independent of catalog ordering'
+  );
+  // Direct import preview & confirm with both distinct recordings (matching by album) keeps both separate
+  const savedFetch = global.fetch;
+  global.fetch = async (raw) => {
+    const u = new URL(raw);
+    if (u.pathname.endsWith('/items')) {
+      return json({
+        items: [
+          { track: { id: 'sp_canon_a', type: 'track', name: 'Kanmani', artists: [{ name: 'Artist' }], album: { name: 'Movie Alpha', images: [] }, duration_ms: 210000 } },
+          { track: { id: 'sp_canon_b', type: 'track', name: 'Kanmani', artists: [{ name: 'Artist' }], album: { name: 'Movie Beta', images: [] }, duration_ms: 210000 } },
+        ],
+      });
+    }
+    if (u.pathname.includes('/playlists/')) return json({ name: 'Shared Canon PL', public: true, images: [] });
+    return json({ access_token: 'tok', expires_in: 3600 });
+  };
+  try {
+    const canonPreview = await call(prefix + 'url', android, {
+      url: 'https://open.spotify.com/playlist/01234567890123456789cd',
+    });
+    assert.equal(canonPreview.stats.matched, 2, 'Both distinct movies with persisted shared canonicalId must match separately');
+    assert.equal(canonPreview.stats.duplicates, 0, 'Distinct movies sharing canonicalId must not be flagged as duplicates');
+    const canonConfirmed = await call(prefix + 'confirm', android, { previewId: canonPreview.previewId });
+    assert.equal(canonConfirmed.added, 2);
+  } finally {
+    global.fetch = savedFetch;
+  }
+  const canonCommit = await call(prefix + 'commit', android, {
+    name: 'Shared Canon Distinct Movies',
+    source: 'youtube',
+    isPublic: false,
+    destinationPlaylistId: null,
+    allowDuplicateName: false,
+    songIds: [canonA.id, canonB.id],
+    counts: { total: 2, matched: 2 },
+  }, 201);
+  assert.equal(canonCommit.added, 2);
+  assert.equal(canonCommit.duplicateSkipped, 0);
+
   const limited = await register('Limited');
   for (let i = 0; i < 30; i++)
     await call(prefix + 'url', limited, { url: 'invalid' }, 400);

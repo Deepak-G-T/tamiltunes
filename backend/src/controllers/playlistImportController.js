@@ -8,6 +8,7 @@ import { getSignalsStore } from '../services/related/signalsStore.js';
 import { musicService } from '../services/music/providerManager.js';
 import { ImportError } from '../services/playlistImport/playlistUrlResolver.js';
 import { withCanonical, isSameSong } from '../services/related/identity.js';
+import { clusterImportRecordings, isSameImportRecording } from '../services/playlistImport/youtubeMatching.js';
 import { needsMetadataRepair } from '../services/music/metadataRepair.js';
 
 export const parseSchema = z.object({
@@ -21,10 +22,12 @@ export const matchBatchSchema = z.object({
     artist: z.string().optional().default(''),
     album: z.string().optional().default(''),
     composer: z.string().optional().default(''),
+    channel: z.string().optional().default(''),
     duration: z.number().nonnegative().optional(),
     isrc: z.string().optional().default(''),
     sourceUrl: z.string().optional().nullable(),
     raw: z.string().optional(),
+    rawTitle: z.string().optional(),
   })).min(1).max(50, 'Batch size must be at most 50 items'),
 });
 
@@ -141,8 +144,12 @@ export const commitImport = async (req, res, next) => {
       });
     }
 
-    // 2. Canonical deduplication: collapse versions of the same song so a duplicate is never added twice
-    const withCanon = withCanonical(validSongsInOrder);
+    // 2. Canonical deduplication: use conservative YouTube-specific identity for YouTube imports
+    const isYouTubeSource = ['youtube', 'youtube-music'].includes(source);
+    const dedupCheck = isYouTubeSource ? isSameImportRecording : isSameSong;
+    const withCanon = isYouTubeSource
+      ? clusterImportRecordings(validSongsInOrder).deduped
+      : withCanonical(validSongsInOrder);
     const seenCanon = new Set();
     const finalSongs = [];
 
@@ -185,7 +192,7 @@ export const commitImport = async (req, res, next) => {
       const eligible = new Set(stored.filter(s => !s.isHidden && !s.deletedAt && s.isPlayable !== false).map(s => s.id));
       const available = finalSongs.filter(s => eligible.has(s.id));
       if (!available.length) throw new ImportError(422, 'No selected tracks are available.');
-      const additions = available.filter(s => !existing.some(link => link.songId === s.id || isSameSong(link.song, s)));
+      const additions = available.filter(s => !existing.some(link => link.songId === s.id || dedupCheck(link.song, s)));
       const duplicateSkipped = validSongsInOrder.length - finalSongs.length + available.length - additions.length;
       const stats = { added: additions.length, skipped: songIds.length - additions.length, duplicateSkipped,
         unavailable: songIds.length - additions.length - duplicateSkipped };
