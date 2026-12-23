@@ -68,7 +68,7 @@ export function assembleHome(plan, { exclude = [], seed, weekPlays = new Map(), 
   let heroSong = null;
 
   for (const spec of plan) {
-    const rng = rngFrom(`${seed}:${spec.id}`); // each section has its own stream: changing one never reshuffles another
+    const rng = rngFrom(`${seed}:${spec.id}${spec.seedSuffix ? `:${spec.seedSuffix}` : ''}`); // each section has its own stream & refresh cadence
     if (spec.kind && spec.kind !== 'songs') { // artist / album cards: not songs, nothing to repeat
       if (spec.pool?.length) sections.push({ id: spec.id, title: spec.title, kind: spec.kind, items: spec.pool });
       else hidden.push(spec.id);

@@ -1,5 +1,14 @@
 # TamilTunes Release Notes
 
+## 1.0.75
+
+### Dynamic Home & Recommendations
+- Added automatic Home sections including Made for You, Discover Weekly, Trending Now, New Tamil Releases, and Recommended Playlists
+- Added personalized song ranking based on listening history, favorites, composers, and time of day
+- Added daily and weekly recommendation rotation in Indian Standard Time
+- Added Play all, Shuffle, Show all, last updated indicator, and independent section retry on Home
+- Preserved active music playback during pull-to-refresh and scroll restoration
+
 ## 1.0.74
 
 ### Layout and Accessibility Improvements
