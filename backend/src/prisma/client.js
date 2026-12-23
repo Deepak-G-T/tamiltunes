@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { PrismaClient } from '@prisma/client';
 import { config } from '../config/env.js';
 
@@ -5,7 +6,14 @@ let prismaInstance;
 let isPostgresAvailable = false;
 
 try {
+  // The opt-in local JS engine uses node-postgres instead of a native engine download.
+  const options = {};
+  if (config.nodeEnv !== 'production' && process.env.PRISMA_CLIENT_ENGINE_TYPE === 'client') {
+    const { PrismaPg } = createRequire(import.meta.url)('@prisma/adapter-pg');
+    options.adapter = new PrismaPg({ connectionString: config.databaseUrl });
+  }
   prismaInstance = new PrismaClient({
+    ...options,
     log: config.nodeEnv === 'development' ? ['warn', 'error'] : ['error']
   });
 } catch (e) {
@@ -213,6 +221,12 @@ class InMemoryDb {
     findMany: async ({ take } = {}) => this._playEvents.slice(0, take)
   };
 
+  importMetadata = new Map();
+  playlistMetadata = {
+    findUnique: async ({ where }) => this.importMetadata.get(where.playlistId) || null,
+    upsert: async ({ create }) => this.importMetadata.set(create.playlistId, create),
+  };
+
   playlist = {
     count: async ({ where } = {}) => {
       if (!where || !where.userId) return this.playlists.size;
@@ -274,6 +288,7 @@ class InMemoryDb {
     delete: async ({ where }) => {
       const p = this.playlists.get(where.id);
       this.playlists.delete(where.id);
+      this.importMetadata.delete(where.id);
       for (const [id, ps] of this.playlistSongs.entries()) {
         if (ps.playlistId === where.id) this.playlistSongs.delete(id);
       }

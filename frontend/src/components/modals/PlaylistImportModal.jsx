@@ -13,6 +13,8 @@ import {
   Lock,
   Check,
 } from 'lucide-react';
+import { provider } from '../../lib/playlistProvider';
+import DirectImport from './DirectImport';
 import api from '../../services/api';
 import CoverImage from '../common/CoverImage';
 import {
@@ -25,7 +27,8 @@ const BATCH_SIZE = 20;
 
 export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
   const [step, setStep] = useState('input'); // 'input' | 'matching' | 'review' | 'success'
-  const [sourceType, setSourceType] = useState('text'); // 'text' | 'file'
+  const [playlistUrl, setPlaylistUrl] = useState('');
+  const [sourceType, setSourceType] = useState('url');
   const [textContent, setTextContent] = useState('');
   const [fileName, setFileName] = useState('');
   const [fileContent, setFileContent] = useState('');
@@ -63,6 +66,8 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
   // Reset when closing
   const handleClose = () => {
     abortRef.current = true;
+    setPlaylistUrl('');
+    setSourceType('url');
     setStep('input');
     setTextContent('');
     setFileName('');
@@ -399,7 +404,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
             </div>
             <div>
               <h2 className="text-base font-bold text-white leading-tight">Import Playlist</h2>
-              <p className="text-xs text-zinc-400">Add songs from text, CSV or Spotify export</p>
+              <p className="text-xs text-zinc-400">From Spotify, YouTube Music, text or a file</p>
             </div>
           </div>
           <button
@@ -425,6 +430,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
             <div className="space-y-4">
               {/* Source Tabs */}
               <div className="flex rounded-xl bg-zinc-900/80 p-1 border border-zinc-800">
+                <button type="button" onClick={() => setSourceType('url')} className={`flex-1 py-2 text-xs font-semibold rounded-lg ${sourceType === 'url' ? 'bg-zinc-800 text-white' : 'text-zinc-400'}`}>Playlist URL</button>
                 <button
                   type="button"
                   onClick={() => setSourceType('text')}
@@ -443,17 +449,25 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                   }`}
                 >
                   <Upload className="w-4 h-4" />
-                  <span>Upload File (CSV / JSON)</span>
+                  <span>CSV / JSON fallback</span>
                 </button>
               </div>
 
               {/* Neutral External Playlist Link Warning */}
-              {detectedExternalLink && (
+              <div hidden={sourceType !== 'url'}>
+                <DirectImport onClose={handleClose} url={playlistUrl} setUrl={setPlaylistUrl} onFallback={() => setSourceType('file')} />
+              </div>
+              {sourceType !== 'url' && detectedExternalLink && (
                 <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2.5">
                   <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <p className="font-semibold text-amber-200">{detectedExternalLink.label}</p>
-                    <p className="text-[11px] leading-relaxed text-amber-300/90">{detectedExternalLink.message}</p>
+                    {sourceType === 'text' && provider(textContent) ? (
+                      <button className="underline" onClick={() => {
+                        setPlaylistUrl(textContent.trim());
+                        setSourceType('url');
+                      }}>Use the Playlist URL tab for this link</button>
+                    ) : <p className="text-[11px] leading-relaxed text-amber-300/90">{detectedExternalLink.message}</p>}
                   </div>
                 </div>
               )}
@@ -482,7 +496,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
               {sourceType === 'file' && (
                 <div className="space-y-3">
                   <label className="text-xs font-semibold text-zinc-300">
-                    Upload CSV or Spotify Data Export (Playlist1.json)
+                    {provider(playlistUrl) ? provider(playlistUrl) + ' fallback · ' : ''}Upload CSV or Spotify JSON
                   </label>
                   <div className="border-2 border-dashed border-zinc-800 hover:border-zinc-700 rounded-2xl p-6 text-center cursor-pointer bg-zinc-950 transition-colors relative">
                     <input
@@ -817,7 +831,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
         </div>
 
         {/* Footer Navigation */}
-        {step === 'input' && (
+        {step === 'input' && sourceType !== 'url' && (
           <div className="px-5 py-3.5 border-t border-zinc-800/80 bg-[#121215] flex items-center justify-between">
             <button
               type="button"

@@ -6,8 +6,11 @@ import { config } from './config/env.js';
 import { initDb, closeDb } from './prisma/client.js';
 import { createGatedServer } from './startup.js';
 
+import { importConfigWarnings } from './services/playlistImport/playlistUrlResolver.js';
+
 const startServer = async () => {
   try {
+    for (const warning of importConfigWarnings()) console.warn('[playlist import]', warning);
     // Open the port at once; the database connects in parallel. /health and CORS preflights are answered immediately, every other request waits
     // for the database (src/startup.js). A database that never comes up is still fatal (initDb exits the process in production).
     const ready = initDb();

@@ -35,11 +35,9 @@ export const getPlaylists = async (req, res, next) => {
       db.playlist.count({ where: { userId: req.user.id } }),
       db.playlist.findMany({
         where: { userId: req.user.id },
-        include: {
-          songs: {
-            include: { song: true }
-          }
-        },
+        ...(req.query.summary === '1'
+          ? { select: { id: true, name: true, isPublic: true } }
+          : { include: { songs: { include: { song: true } } } }),
         orderBy: { createdAt: 'desc' },
         take: limit,
         skip: offset
@@ -108,6 +106,9 @@ export const getPlaylistById = async (req, res, next) => {
 
     // Never return the owner's user row (in-memory store attaches it, including the password hash)
     const { user: _owner, ...safe } = playlist;
+    if (playlist.userId === req.user?.id) {
+      safe.sourceTracks = (await db.playlistMetadata.findUnique({ where: { playlistId: id } }))?.tracks || [];
+    }
     res.json({
       success: true,
       playlist: safe

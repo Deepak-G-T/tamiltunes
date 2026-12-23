@@ -180,6 +180,7 @@ model Artist {
 }
 
 model Playlist {
+  importMetadata PlaylistMetadata?
   id          String   @id @default(uuid())
   name        String
   description String?
@@ -447,3 +448,12 @@ model MissingSongQuery {
   @@map("missing_song_queries")
 }
 
+
+// Source metadata stays outside the playable Song catalog.
+model PlaylistMetadata {
+  playlistId String @id
+  tracks Json
+  playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+
+  @@map("playlist_metadata")
+}

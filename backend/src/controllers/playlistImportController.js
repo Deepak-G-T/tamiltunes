@@ -2,11 +2,12 @@ import { z } from 'zod';
 import { db } from '../prisma/client.js';
 import { parseImportPayload, SPOTIFY_LINK_MESSAGE } from '../services/playlistImport/parser.js';
 import { matchBatch } from '../services/playlistImport/matcher.js';
-import { getDailyImportCount, recordImport, MAX_DAILY_IMPORTS } from '../services/playlistImport/store.js';
+import { getDailyImportCount, recordImport, MAX_DAILY_IMPORTS, serializeImport } from '../services/playlistImport/store.js';
 import { resolveSongs } from '../services/queueState/resolve.js';
 import { getSignalsStore } from '../services/related/signalsStore.js';
 import { musicService } from '../services/music/providerManager.js';
-import { withCanonical } from '../services/related/identity.js';
+import { ImportError } from '../services/playlistImport/playlistUrlResolver.js';
+import { withCanonical, isSameSong } from '../services/related/identity.js';
 import { needsMetadataRepair } from '../services/music/metadataRepair.js';
 
 export const parseSchema = z.object({
@@ -33,6 +34,8 @@ export const commitImportSchema = z.object({
   name: z.string().trim().min(1, 'Playlist name is required').max(100, 'Playlist name must be 100 characters or less'),
   isPublic: z.boolean().optional().default(false),
   source: z.string().max(50).default('text'),
+  destinationPlaylistId: z.string().trim().min(1).max(128).nullish(),
+  allowDuplicateName: z.boolean().optional(),
   songIds: z.array(songId).min(1, 'At least one song must be selected').max(500, 'Cannot import more than 500 songs'),
   counts: z.object({
     total: z.number().int().nonnegative().optional().default(0),
@@ -43,7 +46,7 @@ export const commitImportSchema = z.object({
 });
 
 /** Parse uploaded or pasted text/CSV/JSON content */
-export const parseImport = async (req, res, next) => {
+export const parseImport = async (req, res) => {
   try {
     const { type, content } = req.body;
     const result = parseImportPayload({ type, content });
@@ -119,7 +122,7 @@ export const commitImport = async (req, res, next) => {
       });
     }
 
-    const { name, isPublic, source, songIds, counts } = req.body;
+    const { name, isPublic, source, songIds, counts, destinationPlaylistId, allowDuplicateName } = req.body;
     const uniqueIds = [...new Set(songIds)];
 
     // 1. Resolve and verify every songId exists in the catalog (never trust client metadata)
@@ -151,48 +154,58 @@ export const commitImport = async (req, res, next) => {
       }
     }
 
-    // 3. Create the playlist
-    const playlist = await db.playlist.create({
-      data: {
-        name: name.trim(),
-        isPublic: Boolean(isPublic),
-        userId,
-      },
-    });
-
-    // 4. Create playlist songs in original order
-    const rows = finalSongs.map((song, position) => ({
-      playlistId: playlist.id,
-      songId: song.id,
-      position,
-    }));
-
-    if (typeof db.playlistSong.createMany === 'function') {
-      await db.playlistSong.createMany({ data: rows, skipDuplicates: true });
-    } else {
-      for (const row of rows) {
-        await db.playlistSong.create({ data: row });
+    // v1.0.72 sends a destination or explicitly asks for a new playlist.
+    // Older CSV clients omit both fields and retain their create behavior.
+    const result = await serializeImport(userId, async (tx) => {
+      let playlist;
+      let existing = [];
+      if (destinationPlaylistId) {
+        const destination = await tx.playlist.findUnique({
+          where: { id: destinationPlaylistId },
+          include: { songs: { include: { song: true } } },
+        });
+        if (!destination || destination.userId !== userId)
+          throw new ImportError(404, 'Destination playlist not found.');
+        const { songs, ...summary } = destination;
+        existing = songs;
+        playlist = summary;
+      } else if (allowDuplicateName !== true && (allowDuplicateName === false || destinationPlaylistId === null || ['spotify', 'youtube', 'youtube-music'].includes(source))) {
+        const owned = await tx.playlist.findMany({
+          where: { userId, name: { equals: name, mode: 'insensitive' } },
+          select: { id: true, name: true },
+        });
+        const conflict = owned.find(p => p.name.trim().toLowerCase() === name.toLowerCase());
+        if (conflict) return {
+          success: false, code: 'DUPLICATE_PLAYLIST', existingPlaylistId: conflict.id,
+          message: 'A playlist with this name already exists. Add to it or choose a new name.',
+        };
       }
-    }
 
-    // 5. Save import history entry (counts only)
-    await recordImport({
-      userId,
-      totalSongs: counts?.total || songIds.length,
-      matched: counts?.matched || rows.length,
-      uncertain: counts?.uncertain || 0,
-      notFound: counts?.notFound || 0,
-      source,
-      playlistId: playlist.id,
+      const stored = await tx.song.findMany({ where: { id: { in: finalSongs.map(s => s.id) } } });
+      const eligible = new Set(stored.filter(s => !s.isHidden && !s.deletedAt && s.isPlayable !== false).map(s => s.id));
+      const available = finalSongs.filter(s => eligible.has(s.id));
+      if (!available.length) throw new ImportError(422, 'No selected tracks are available.');
+      const additions = available.filter(s => !existing.some(link => link.songId === s.id || isSameSong(link.song, s)));
+      const duplicateSkipped = validSongsInOrder.length - finalSongs.length + available.length - additions.length;
+      const stats = { added: additions.length, skipped: songIds.length - additions.length, duplicateSkipped,
+        unavailable: songIds.length - additions.length - duplicateSkipped };
+      if (!additions.length) return { success: true, created: false, playlist, ...stats, message: 'All available songs are already in this playlist.' };
+      if (await getDailyImportCount(userId, tx) >= MAX_DAILY_IMPORTS)
+        throw new ImportError(429, 'Daily import limit reached.');
+      if (!playlist) playlist = await tx.playlist.create({ data: { name, isPublic, userId } });
+      const start = existing.reduce((max, link) => Math.max(max, link.position + 1), 0);
+      const rows = additions.map((song, i) => ({ playlistId: playlist.id, songId: song.id, position: start + i }));
+      if (tx.playlistSong.createMany) await tx.playlistSong.createMany({ data: rows });
+      else for (const row of rows) await tx.playlistSong.create({ data: row });
+      await recordImport({
+        userId, totalSongs: counts?.total || songIds.length, matched: counts?.matched || rows.length,
+        uncertain: counts?.uncertain || 0, notFound: counts?.notFound || 0, source, playlistId: playlist.id,
+      }, tx);
+      return { success: true, playlist, created: !destinationPlaylistId, ...stats };
     });
-
-    res.status(201).json({
-      success: true,
-      playlist,
-      added: rows.length,
-      skipped: songIds.length - rows.length,
-    });
+    res.status(result.created ? 201 : result.success ? 200 : 409).json(result);
   } catch (err) {
+    if (err instanceof ImportError) return res.status(err.status).json({ success: false, message: err.message });
     next(err);
   }
 };

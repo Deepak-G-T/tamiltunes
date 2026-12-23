@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
   Play,
   Trash2,
@@ -33,6 +33,7 @@ const formatDuration = (seconds) => {
 
 const PlaylistDetail = () => {
   const { id } = useParams();
+  const importId = useLocation().state?.importId;
   const navigate = useNavigate();
   const { currentSong, isPlaying, playSong } = useAudio();
   const { user } = useAuth();
@@ -71,7 +72,7 @@ const PlaylistDetail = () => {
 
   useEffect(() => {
     fetchPlaylist();
-  }, [id]);
+  }, [id, importId]);
 
   const handlePlayAll = () => {
     if (!playlist?.songs || playlist.songs.length === 0) return;
@@ -159,6 +160,7 @@ const PlaylistDetail = () => {
     );
   }
 
+  const unavailable = playlist.sourceTracks?.filter(t => !t.songId) || [];
   const rawSongsList = (playlist.songs || []).map((item) => item.song || item);
   const songsList = sortOrder === 'az' ? sortSongsAlphabetically(rawSongsList) : rawSongsList;
   const isOwner = Boolean(user?.id && (playlist.userId === user.id || playlist.user?.id === user.id));
@@ -205,7 +207,7 @@ const PlaylistDetail = () => {
             </p>
           )}
           <p className="text-xs text-zinc-400">
-            Created by {playlist.user?.name || 'You'} • {songsList.length} songs
+            Created by {playlist.user?.name || 'You'} • {songsList.length + unavailable.length} songs
           </p>
 
           <div className="pt-2 flex flex-wrap items-center justify-center md:justify-start gap-3">
@@ -299,7 +301,17 @@ const PlaylistDetail = () => {
           </div>
         </div>
 
-        {songsList.length === 0 ? (
+        {unavailable.length > 0 && (
+          <section className="space-y-2 p-3 text-xs text-zinc-400">
+            <h3>Unavailable for playback · No catalog match</h3>
+            {unavailable.map(track => (
+              <a key={track.url} href={track.url} target="_blank" rel="noreferrer" className="block hover:underline">
+                {track.title} · {track.artist} ↗
+              </a>
+            ))}
+          </section>
+        )}
+        {songsList.length === 0 && !unavailable.length ? (
           <div className="py-12 text-center space-y-3">
             <p className="text-zinc-400 text-xs">
               This playlist has no songs yet. Search for Tamil songs and add them here!

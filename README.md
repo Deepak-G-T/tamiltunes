@@ -340,3 +340,47 @@ TamilTunes strictly complies with all content rights:
 - Distinguishes metadata discovery from streaming permissions.
 - Employs an adapter architecture that defaults to authorized, royalty-free audio streams and promotional preview tracks.
 - Third-party trademarks and album artworks belong to their respective copyright holders.
+
+### Import a playlist from a link
+
+Sign in and choose **Import Playlist → Playlist URL**. Paste a Spotify playlist link or a YouTube or YouTube Music playlist or watch link and click **Import** for a preview. A watch link with a list imports the list. Without a list it imports the video metadata alone. Choose an existing playlist you own or leave **Create or update this import** selected. Review the tracks, then choose **Import Playlist**. Text, CSV and JSON imports are still available.
+
+New imports are private. The default destination is stable per user, provider and source ID. Repeating an import appends new entries and leaves existing entries in place. It does not synchronize deletions. The importer checks source IDs and matched catalog identities again at confirmation. Exact titles take priority, with artist, film, album and duration checks. A longer title with one spelling edit requires matching artist and film or close duration evidence. Ambiguous matches stay unavailable. Album or duration conflicts prevent automatic matching. Unmatched tracks are visible to the owner as source links under unavailable tracks. Deleted and restricted entries are skipped. Source links do not authorize playback. There is no media transfer or new player.
+
+See [provider access, free quota and policy limitations](docs/PLAYLIST_IMPORT_ACCESS.md). Changing destination reuses the user-bound preview without fetching provider pages again. If access fails, choose **Use CSV fallback** and supply an authorized export with Track Name and Artist columns.
+
+#### Backend configuration
+
+Apply the Prisma migrations and regenerate the client before running against a development database. The additive migration `20261223000000_playlist_metadata` stores source metadata separately and deletes it when the playlist is deleted. Configure only the providers you use on the **backend**. Never use a Vite variable for credentials.
+
+| Setting | Purpose |
+| --- | --- |
+| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Spotify Web API client credentials and authorization code exchange |
+| `SPOTIFY_REDIRECT_URI` | Exact registered callback on the API server, e.g. `https://api.example.org/api/playlists/import/spotify/callback` |
+| `YOUTUBE_DATA_API_KEY` | Key for a Google Cloud project with YouTube Data API v3 enabled. Restrict it to this API and the backend where possible. |
+
+Spotify may deny access even to public playlists depending on app access mode, ownership, collaboration and user eligibility. For account access, select **Connect Spotify**, follow the authorization link, then enter the single-use code back in the same signed-in import window within two minutes. The requested scopes are `playlist-read-private` and `playlist-read-collaborative`. The backend keeps the access token for up to ten minutes without refreshing it. The callback, pairing and preview caches are process-local. Use a single backend instance or sticky routing across the entire flow. Restarting the server requires a new preview and authorization.
+
+YouTube Music uses YouTube Data API v3 playlists, playlistItems and videos. Private playlists, personalized mixes and items outside that API's visibility may be unavailable. Provider quota and access errors appear in the import window. A failed page cancels the preview. Use the existing file or text import when API access is unavailable.
+
+For offline verification use `MUSIC_PROVIDER=mock npm test --prefix backend`. The direct import tests stub provider traffic. From frontend, run `node scripts/direct-import-audit.mjs` with Playwright Chromium installed, or set `CHROMIUM_PATH` to a local Chromium executable. This checks the modal with a mocked API at a mobile viewport.
+
+#### Direct import regression tests with local PostgreSQL
+
+On Linux, use Node 22 and a non-root account with PostgreSQL 16's `initdb` and `pg_ctl` on `PATH`. From the repository root run
+
+```sh
+npm run test:import:postgres --prefix backend
+```
+
+This command generates Prisma Client, starts a fresh PostgreSQL cluster on a private Unix socket, applies the migration SQL, runs the import API tests and checks persisted links independently. It stops the cluster and removes its own temporary directory. The test overrides the database URL and fails if the backend falls back to memory. Spotify and YouTube responses are fixtures.
+
+Where `binaries.prisma.sh` is blocked, a clean local install can use `npm ci --ignore-scripts --prefix backend` followed by the command above. For generation alone, use `npm run build:local --prefix backend`. This uses Prisma's npm-bundled JavaScript engine and a generation-only URL, without accessing a database. Set `PRISMA_CLIENT_ENGINE_TYPE=client` when running the backend with that client and a local development database. The local build replaces the generated client in node_modules. Run the usual `npm run build --prefix backend` with native engine access before using the native build again.
+
+#### Verify public playlist imports with live provider APIs
+
+With the same local PostgreSQL prerequisites, run `npm run test:import:postgres --prefix backend -- --live` from the repository root. The live mode calls the official provider APIs from the import service. It checks repeat imports for duplicates and verifies saved source IDs and matched links over a separate SQL connection. The local catalog starts empty apart from curated songs, so a metadata-only import is possible. The test deletes its temporary cluster on exit. It does not test playback or private OAuth access.
+
+Set `SPOTIFY_PLAYLIST_URL` and `YOUTUBE_MUSIC_PLAYLIST_URL` to choose public test playlists. Built-in examples can be unavailable or restricted by the provider. Spotify app-only access depends on the app's permission level. Use a playlist accessible to the app.
+
+Use the backend credentials described above. When the cloud proxy supplies secret placeholders, bind `SPOTIFY_CLIENT_BASIC` only to `accounts.spotify.com` as the standard Base64 encoding of `client_id:client_secret` without the Basic prefix. This credential takes precedence over the raw pair and must be protected like the client secret. Bind `YOUTUBE_DATA_API_KEY` only to `www.googleapis.com`. Allow outbound HTTPS to those hosts and `api.spotify.com`. Enter credentials only in secure settings. Never put values in command arguments or logs.
