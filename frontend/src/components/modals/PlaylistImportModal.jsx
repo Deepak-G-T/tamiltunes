@@ -501,6 +501,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
   return (
     <div
+      data-playlist-import=""
       role="dialog"
       aria-modal="true"
       aria-label="Import playlist"

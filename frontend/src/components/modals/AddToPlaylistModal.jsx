@@ -67,7 +67,7 @@ const AddToPlaylistModal = ({ isOpen, onClose, song, onOpenCreatePlaylist }) => 
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center playlist-dialog">
       <div className="bg-surface-2 rounded-2xl border border-zinc-800 max-w-sm w-full p-5 shadow-2xl relative animate-in fade-in zoom-in-95 duration-150">
         <button
           onClick={onClose}
