@@ -1,5 +1,11 @@
 # TamilTunes Release Notes
 
+## 1.0.72
+- Upgraded Import Playlist modal with direct Spotify and YouTube Music URL detection and import flow
+- Added a one-tap Paste clipboard button and inline CSV/JSON fallback guidance on URL errors
+- Added New vs. Existing playlist destination selection, duplicate consolidation counts, and failed-batch retry recovery
+- Improved mobile and Android modal scrolling and 44px touch targets across narrow screens
+
 ## 1.0.70
 - Redesigned song cards with charcoal/red fallback artwork, smooth hover zoom, and non-overlapping inline Video badges
 - Fixed Favourite button clipping on narrow mobile Home shelves while keeping full 44px touch targets

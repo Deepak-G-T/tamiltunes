@@ -12,6 +12,8 @@ import {
   Globe,
   Lock,
   Check,
+  Clipboard,
+  RotateCcw,
 } from 'lucide-react';
 import api from '../../services/api';
 import CoverImage from '../common/CoverImage';
@@ -31,9 +33,16 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
   const [fileContent, setFileContent] = useState('');
   const [fileType, setFileType] = useState('csv');
 
-  // Playlist metadata
+  // Playlist metadata & destination
   const [playlistName, setPlaylistName] = useState('Imported Playlist');
   const [isPublic, setIsPublic] = useState(false);
+  const [destinationMode, setDestinationMode] = useState('new'); // 'new' | 'existing'
+  const [destinationPlaylistId, setDestinationPlaylistId] = useState('');
+  const [existingPlaylists, setExistingPlaylists] = useState([]);
+  const [unavailableFromSource, setUnavailableFromSource] = useState(0);
+  const [importProvider, setImportProvider] = useState('text');
+  const [isFetchingUrl, setIsFetchingUrl] = useState(false);
+  const [urlFallbackHint, setUrlFallbackHint] = useState(false);
 
   // Matching state
   const [matchProgress, setMatchProgress] = useState(0);
@@ -58,7 +67,9 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
   // Commit state
   const [isCommitting, setIsCommitting] = useState(false);
   const [commitError, setCommitError] = useState('');
+  const [duplicateConflict, setDuplicateConflict] = useState(null);
   const [createdPlaylist, setCreatedPlaylist] = useState(null);
+  const [commitSummary, setCommitSummary] = useState(null);
 
   // Reset when closing
   const handleClose = () => {
@@ -70,9 +81,45 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
     setReviewedItems([]);
     setReviewFilter('all');
     setCommitError('');
+    setDuplicateConflict(null);
+    setUrlFallbackHint(false);
+    setUnavailableFromSource(0);
+    setDestinationMode('new');
+    setDestinationPlaylistId('');
+    setCommitSummary(null);
     setShowAcceptAllModal(false);
     setShowConfirmCommitModal(false);
     onClose();
+  };
+
+  const handlePasteClipboard = async () => {
+    setCommitError('');
+    try {
+      if (!navigator?.clipboard?.readText) {
+        setCommitError('Clipboard paste is unavailable here. Long-press the box to paste your playlist link or song list.');
+        return;
+      }
+      const clip = await navigator.clipboard.readText();
+      if (!clip || !clip.trim()) {
+        setCommitError('Your clipboard is empty. Copy a Spotify/YouTube Music playlist link or song list first.');
+        return;
+      }
+      setTextContent(clip.trim());
+    } catch {
+      setCommitError('Clipboard access was denied. Long-press inside the box to paste manually.');
+    }
+  };
+
+  const loadExistingPlaylists = async () => {
+    try {
+      const { data } = await api.get('/playlists');
+      const list = data?.playlists || data?.data?.playlists || data?.data || [];
+      if (Array.isArray(list)) {
+        setExistingPlaylists(list);
+      }
+    } catch {
+      // Non-fatal: user can still create a new playlist
+    }
   };
 
   // External playlist link detection (Spotify, YouTube Music, Apple Music)
@@ -87,7 +134,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
     if (!file) return;
 
     if (file.size > MAX_IMPORT_BYTES) {
-      alert(`File is too large (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maximum allowed size is 2 MB.`);
+      setCommitError(`File is too large (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maximum allowed size is 2 MB.`);
       return;
     }
 
@@ -105,73 +152,41 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
     reader.readAsText(file);
   };
 
-  // Step 1: Parse input and start matching
-  const handleStartImport = async () => {
-    setCommitError('');
-    const raw = sourceType === 'text' ? textContent : fileContent;
-    const type = sourceType === 'text' ? 'text' : fileType;
-
-    if (!raw.trim()) {
-      setCommitError('Please provide song titles or upload a file first.');
-      return;
-    }
-
-    let parsed;
-    try {
-      parsed = parseImportPayload({ type, content: raw });
-    } catch (err) {
-      setCommitError(err.message);
-      return;
-    }
-
-    if (parsed.isExternalLink || parsed.isSpotifyLink) {
-      return;
-    }
-
-    if (parsed.songs.length === 0) {
-      setCommitError('No songs could be found in the provided content.');
-      return;
-    }
-
-    if (parsed.suggestedName) {
-      setPlaylistName(parsed.suggestedName);
-    } else {
-      setPlaylistName(`Imported Playlist (${new Date().toLocaleDateString()})`);
-    }
-
-    // Begin matching in batches
+  const runBatchMatching = async (songsToMatch) => {
     setStep('matching');
     abortRef.current = false;
-    setTotalToMatch(parsed.songs.length);
+    setTotalToMatch(songsToMatch.length);
     setMatchCount(0);
     setMatchProgress(0);
 
     const allResults = [];
-    for (let i = 0; i < parsed.songs.length; i += BATCH_SIZE) {
+    for (let i = 0; i < songsToMatch.length; i += BATCH_SIZE) {
       if (abortRef.current) break;
 
-      const batch = parsed.songs.slice(i, i + BATCH_SIZE);
+      const batch = songsToMatch.slice(i, i + BATCH_SIZE);
       try {
         const { data } = await api.post('/playlists/import/match', { items: batch });
         if (data?.results) {
           allResults.push(...data.results);
         }
-      } catch {
-        // Fallback for failed batch: mark each item as error retry
+      } catch (err) {
+        const msg = err.response?.status === 429
+          ? 'Daily lookup limit reached'
+          : "couldn't check - retry";
         for (const item of batch) {
           allResults.push({
             status: 'error',
             query: item,
-            error: "couldn't check - retry",
+            error: msg,
             selected: null,
             candidates: [],
           });
         }
       }
 
-      const done = Math.min(i + batch.length, parsed.songs.length);
+      const done = Math.min(i + batch.length, songsToMatch.length);
       setMatchCount(done);
-      setMatchProgress(Math.round((done / parsed.songs.length) * 100));
+      setMatchProgress(Math.round((done / songsToMatch.length) * 100));
     }
 
     if (abortRef.current) return;
@@ -190,7 +205,107 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
     setReviewedItems(reviewRows);
     setReviewFilter('all');
+    loadExistingPlaylists();
     setStep('review');
+  };
+
+  // Step 1: Parse input or fetch external URL and start matching
+  const handleStartImport = async () => {
+    setCommitError('');
+    setUrlFallbackHint(false);
+    const raw = sourceType === 'text' ? textContent : fileContent;
+    const type = sourceType === 'text' ? 'text' : fileType;
+
+    if (!raw.trim()) {
+      setCommitError('Please paste a playlist URL, song titles, or upload a CSV file first.');
+      return;
+    }
+
+    if (sourceType === 'text' && detectedExternalLink && (detectedExternalLink.service === 'spotify' || detectedExternalLink.service === 'youtube-music')) {
+      setIsFetchingUrl(true);
+      try {
+        const { data } = await api.post('/playlists/import/url', { url: raw.trim() });
+        if (!data?.success || !Array.isArray(data.songs) || data.songs.length === 0) {
+          setCommitError(data?.message || 'No importable tracks were found in that playlist.');
+          setUrlFallbackHint(true);
+          return;
+        }
+        setImportProvider(data.provider || detectedExternalLink.service);
+        setUnavailableFromSource(Number(data.unavailableCount || 0));
+        setPlaylistName(data.name || 'Imported Playlist');
+        await runBatchMatching(data.songs);
+      } catch (err) {
+        const msg = err.response?.data?.message || err.message || 'Could not import that playlist link.';
+        setCommitError(msg);
+        setUrlFallbackHint(true);
+      } finally {
+        setIsFetchingUrl(false);
+      }
+      return;
+    }
+
+    let parsed;
+    try {
+      parsed = parseImportPayload({ type, content: raw });
+    } catch (err) {
+      setCommitError(err.message);
+      return;
+    }
+
+    if (parsed.isExternalLink || parsed.isSpotifyLink) {
+      setCommitError(parsed.message || 'This playlist link cannot be read directly. Paste song titles or upload a CSV file.');
+      setUrlFallbackHint(true);
+      return;
+    }
+
+    if (parsed.songs.length === 0) {
+      setCommitError('No songs could be found in the provided content.');
+      return;
+    }
+
+    setImportProvider(type);
+    setUnavailableFromSource(0);
+    if (parsed.suggestedName) {
+      setPlaylistName(parsed.suggestedName);
+    } else {
+      setPlaylistName(`Imported Playlist (${new Date().toLocaleDateString()})`);
+    }
+
+    await runBatchMatching(parsed.songs);
+  };
+
+  const handleRetryFailedMatches = async () => {
+    const failedRows = reviewedItems.filter((r) => r.status === 'error');
+    if (failedRows.length === 0) return;
+    setCommitError('');
+    setIsFetchingUrl(true);
+    try {
+      const updated = [...reviewedItems];
+      for (let i = 0; i < failedRows.length; i += BATCH_SIZE) {
+        const chunk = failedRows.slice(i, i + BATCH_SIZE);
+        const { data } = await api.post('/playlists/import/match', { items: chunk.map((r) => r.query) });
+        const results = data?.results || [];
+        chunk.forEach((row, idx) => {
+          const r = results[idx];
+          if (r) {
+            updated[row.index] = {
+              ...row,
+              status: r.status,
+              confidence: r.confidence || r.selected?.confidence || null,
+              error: r.error,
+              selected: r.selected,
+              candidates: r.candidates || [],
+              skipped: r.status === 'not_found' || r.status === 'error',
+            };
+          }
+        });
+      }
+      setReviewedItems(updated);
+    } catch (err) {
+      setCommitError(err.response?.data?.message || 'Retry failed. Please check your connection and try again.');
+    } finally {
+      setIsFetchingUrl(false);
+    }
   };
 
   // Review calculations
@@ -198,17 +313,32 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
     let matched = 0;
     let uncertain = 0;
     let notFound = 0;
-    let included = 0;
+    let errorCount = 0;
+    let includedRaw = 0;
+    const seenCanon = new Set();
 
     for (const item of reviewedItems) {
       if (item.status === 'matched') matched++;
       else if (item.status === 'uncertain') uncertain++;
-      else notFound++;
+      else {
+        notFound++;
+        if (item.status === 'error') errorCount++;
+      }
 
-      if (!item.skipped && item.selected) included++;
+      if (!item.skipped && item.selected) {
+        includedRaw++;
+        seenCanon.add(item.selected.canonicalId || item.selected.id);
+      }
     }
 
-    return { matched, uncertain, notFound, included };
+    return {
+      matched,
+      uncertain,
+      notFound,
+      errorCount,
+      included: seenCanon.size,
+      duplicatesConsolidated: Math.max(0, includedRaw - seenCanon.size),
+    };
   }, [reviewedItems]);
 
   // Accept all suggestions
@@ -331,8 +461,9 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
   };
 
   // Step 4: Commit import
-  const handleCommit = async () => {
+  const handleCommit = async ({ allowDuplicateName = false } = {}) => {
     setCommitError('');
+    setDuplicateConflict(null);
     setIsCommitting(true);
 
     const seenCanonical = new Set();
@@ -352,11 +483,20 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
       return;
     }
 
+    if (destinationMode === 'existing' && !destinationPlaylistId) {
+      setCommitError('Please choose an existing playlist destination.');
+      setIsCommitting(false);
+      setShowConfirmCommitModal(false);
+      return;
+    }
+
     try {
       const { data } = await api.post('/playlists/import/commit', {
         name: playlistName.trim() || 'Imported Playlist',
         isPublic,
-        source: sourceType === 'text' ? 'text' : fileType,
+        destinationPlaylistId: destinationMode === 'existing' ? destinationPlaylistId : null,
+        allowDuplicateName,
+        source: importProvider || (sourceType === 'text' ? 'text' : fileType),
         songIds: chosenSongIds,
         counts: {
           total: reviewedItems.length,
@@ -366,15 +506,28 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
         },
       });
 
-      if (data?.success) {
+      if (data?.success && Number(data.added || 0) > 0) {
         setCreatedPlaylist(data.playlist);
+        setCommitSummary({
+          added: data.added,
+          duplicateSkipped: Number(data.duplicateSkipped || 0) + stats.duplicatesConsolidated,
+          created: data.created !== false,
+        });
         setStep('success');
         onImported?.(data.playlist);
       } else {
-        setCommitError(data?.message || 'Failed to create playlist');
+        setCommitError(data?.message || 'Import did not add any songs. Please review your selection.');
       }
     } catch (err) {
-      setCommitError(err.response?.data?.message || err.message || 'Failed to create playlist');
+      const code = err.response?.data?.code;
+      const msg = err.response?.data?.message || err.message || 'Failed to create playlist';
+      if (code === 'DUPLICATE_PLAYLIST') {
+        setDuplicateConflict({
+          message: msg,
+          existingPlaylistId: err.response?.data?.existingPlaylistId || null,
+        });
+      }
+      setCommitError(msg);
     } finally {
       setIsCommitting(false);
       setShowConfirmCommitModal(false);
@@ -399,7 +552,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
             </div>
             <div>
               <h2 className="text-base font-bold text-white leading-tight">Import Playlist</h2>
-              <p className="text-xs text-zinc-400">Add songs from text, CSV or Spotify export</p>
+              <p className="text-xs text-zinc-400">Paste a Spotify / YouTube Music link, song list, or CSV</p>
             </div>
           </div>
           <button
@@ -412,11 +565,53 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
         </div>
 
         {/* Content Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5 space-y-4">
           {commitError && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-              <span>{commitError}</span>
+            <div role="alert" className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs space-y-2">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-rose-400" />
+                <span className="leading-relaxed">{commitError}</span>
+              </div>
+              {urlFallbackHint && step === 'input' && (
+                <div className="flex flex-wrap gap-2 pl-6">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSourceType('file');
+                      setUrlFallbackHint(false);
+                      setCommitError('');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white text-[11px] font-semibold"
+                  >
+                    Upload CSV / JSON Fallback
+                  </button>
+                </div>
+              )}
+              {duplicateConflict && step === 'review' && (
+                <div className="flex flex-wrap gap-2 pl-6">
+                  {duplicateConflict.existingPlaylistId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDestinationMode('existing');
+                        setDestinationPlaylistId(duplicateConflict.existingPlaylistId);
+                        setDuplicateConflict(null);
+                        setCommitError('');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-brand-500/20 hover:bg-brand-500/30 text-brand-300 text-[11px] font-semibold"
+                    >
+                      Add to existing playlist
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleCommit({ allowDuplicateName: true })}
+                    className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white text-[11px] font-semibold"
+                  >
+                    Create duplicate anyway
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -428,32 +623,42 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                 <button
                   type="button"
                   onClick={() => setSourceType('text')}
-                  className={`flex-1 py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-colors ${
+                  className={`flex-1 min-h-[40px] py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-colors ${
                     sourceType === 'text' ? 'bg-zinc-800 text-white shadow' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   <FileText className="w-4 h-4" />
-                  <span>Paste Text</span>
+                  <span>Paste URL or Text</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSourceType('file')}
-                  className={`flex-1 py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-colors ${
+                  className={`flex-1 min-h-[40px] py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-colors ${
                     sourceType === 'file' ? 'bg-zinc-800 text-white shadow' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   <Upload className="w-4 h-4" />
-                  <span>Upload File (CSV / JSON)</span>
+                  <span>CSV / JSON Fallback</span>
                 </button>
               </div>
 
-              {/* Neutral External Playlist Link Warning */}
+              {/* External Playlist Link Notice */}
               {detectedExternalLink && (
-                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2.5">
-                  <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                <div className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
+                  detectedExternalLink.service === 'apple-music'
+                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                    : 'bg-brand-500/10 border-brand-500/30 text-zinc-200'
+                }`}>
+                  <ListMusic className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
+                    detectedExternalLink.service === 'apple-music' ? 'text-amber-400' : 'text-brand-400'
+                  }`} />
                   <div className="space-y-1">
-                    <p className="font-semibold text-amber-200">{detectedExternalLink.label}</p>
-                    <p className="text-[11px] leading-relaxed text-amber-300/90">{detectedExternalLink.message}</p>
+                    <p className="font-semibold text-white">{detectedExternalLink.label}</p>
+                    <p className="text-[11px] leading-relaxed text-zinc-300">
+                      {detectedExternalLink.service === 'apple-music'
+                        ? detectedExternalLink.message
+                        : 'Public playlist link ready. Tap Import below to fetch tracks and match them against TamilTunes.'}
+                    </p>
                   </div>
                 </div>
               )}
@@ -461,19 +666,28 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
               {/* Text Input Tab */}
               {sourceType === 'text' && (
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold text-zinc-300 flex justify-between">
-                    <span>Song List (one per line)</span>
-                    <span className="text-zinc-500 font-normal">Max 500 songs · 2 MB</span>
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-zinc-300">
+                      Playlist URL or Song List
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handlePasteClipboard}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition-colors"
+                    >
+                      <Clipboard className="w-3.5 h-3.5" />
+                      <span>Paste</span>
+                    </button>
+                  </div>
                   <textarea
-                    rows={8}
+                    rows={7}
                     value={textContent}
                     onChange={(e) => setTextContent(e.target.value)}
-                    placeholder={`Naa Ready - Anirudh\nKaavaalaa, Anirudh\nHukum\nPudhu Vellai Mazhai - A.R. Rahman\nVaseegara`}
+                    placeholder={`https://open.spotify.com/playlist/...\nhttps://music.youtube.com/playlist?list=...\n\nOr paste songs (one per line):\nNaa Ready - Anirudh\nKaavaalaa, Anirudh`}
                     className="w-full p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs sm:text-sm text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-brand-500 font-mono resize-none"
                   />
                   <p className="text-[11px] text-zinc-500">
-                    Format: <code className="text-zinc-400">Title - Artist</code>, <code className="text-zinc-400">Title, Artist</code>, or just the title. Track numbers like <code className="text-zinc-400">1.</code> are automatically ignored.
+                    Paste a public Spotify or YouTube Music link, or one song per line (<code className="text-zinc-400">Title - Artist</code>). Max 500 songs · 2 MB.
                   </p>
                 </div>
               )}
@@ -541,33 +755,72 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
           {/* STEP 3: REVIEW SCREEN */}
           {step === 'review' && (
             <div className="space-y-4">
-              {/* Settings bar */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs">
-                <div className="sm:col-span-2">
-                  <label className="text-[11px] text-zinc-400 font-medium block mb-1">Playlist Name</label>
-                  <input
-                    type="text"
-                    value={playlistName}
-                    maxLength={100}
-                    onChange={(e) => setPlaylistName(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-white text-xs focus:outline-none focus:border-brand-500 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] text-zinc-400 font-medium block mb-1">Visibility</label>
+              {/* Settings & Destination bar */}
+              <div className="space-y-3 p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs">
+                <div className="flex rounded-lg bg-zinc-950 p-1 border border-zinc-800">
                   <button
                     type="button"
-                    onClick={() => setIsPublic(!isPublic)}
-                    className={`w-full py-1.5 px-3 rounded-lg border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
-                      isPublic
-                        ? 'bg-brand-500/10 border-brand-500/40 text-brand-400'
-                        : 'bg-zinc-950 border-zinc-700 text-zinc-300'
+                    onClick={() => setDestinationMode('new')}
+                    className={`flex-1 py-1.5 rounded-md text-[11px] font-semibold transition-colors ${
+                      destinationMode === 'new' ? 'bg-zinc-800 text-white' : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
-                    {isPublic ? <Globe className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-                    <span>{isPublic ? 'Public' : 'Private'}</span>
+                    New playlist
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDestinationMode('existing')}
+                    className={`flex-1 py-1.5 rounded-md text-[11px] font-semibold transition-colors ${
+                      destinationMode === 'existing' ? 'bg-zinc-800 text-white' : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    Existing playlist
                   </button>
                 </div>
+
+                {destinationMode === 'new' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="text-[11px] text-zinc-400 font-medium block mb-1">Playlist Name</label>
+                      <input
+                        type="text"
+                        value={playlistName}
+                        maxLength={100}
+                        onChange={(e) => setPlaylistName(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-white text-xs focus:outline-none focus:border-brand-500 font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-zinc-400 font-medium block mb-1">Visibility</label>
+                      <button
+                        type="button"
+                        onClick={() => setIsPublic(!isPublic)}
+                        className={`w-full py-1.5 px-3 rounded-lg border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
+                          isPublic
+                            ? 'bg-brand-500/10 border-brand-500/40 text-brand-400'
+                            : 'bg-zinc-950 border-zinc-700 text-zinc-300'
+                        }`}
+                      >
+                        {isPublic ? <Globe className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                        <span>{isPublic ? 'Public' : 'Private'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="text-[11px] text-zinc-400 font-medium block mb-1">Destination Playlist</label>
+                    <select
+                      value={destinationPlaylistId}
+                      onChange={(e) => setDestinationPlaylistId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-white text-xs focus:outline-none focus:border-brand-500"
+                    >
+                      <option value="">Select a playlist...</option>
+                      {existingPlaylists.map((pl) => (
+                        <option key={pl.id} value={pl.id}>{pl.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               {/* Summary Stats & Filter Tabs */}
@@ -625,7 +878,28 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {stats.duplicatesConsolidated > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[10px] font-semibold">
+                      {stats.duplicatesConsolidated} duplicate{stats.duplicatesConsolidated === 1 ? '' : 's'} merged
+                    </span>
+                  )}
+                  {unavailableFromSource > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-semibold">
+                      {unavailableFromSource} unavailable
+                    </span>
+                  )}
+                  {stats.errorCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleRetryFailedMatches}
+                      disabled={isFetchingUrl}
+                      className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Retry {stats.errorCount} failed</span>
+                    </button>
+                  )}
                   {stats.uncertain > 0 && (
                     <button
                       type="button"
@@ -797,9 +1071,13 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
             <div className="py-8 text-center space-y-4">
               <CheckCircle2 className="w-12 h-12 text-brand-400 mx-auto" />
               <div>
-                <h3 className="text-base font-bold text-white">Playlist Created!</h3>
-                <p className="text-xs text-zinc-400 mt-1">
-                  "{createdPlaylist.name}" with {stats.included} songs is ready in your Library.
+                <h3 className="text-base font-bold text-white">
+                  {commitSummary?.created === false ? 'Songs Added to Playlist!' : 'Playlist Created!'}
+                </h3>
+                <p className="text-xs text-zinc-400 mt-1 break-words">
+                  "{createdPlaylist.name}" — {commitSummary?.added ?? stats.included} song{(commitSummary?.added ?? stats.included) === 1 ? '' : 's'} imported
+                  {commitSummary?.duplicateSkipped ? ` · ${commitSummary.duplicateSkipped} duplicate${commitSummary.duplicateSkipped === 1 ? '' : 's'} skipped` : ''}
+                  {unavailableFromSource > 0 ? ` · ${unavailableFromSource} unavailable` : ''}.
                 </p>
               </div>
 
@@ -807,7 +1085,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="px-5 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 text-black font-bold text-xs transition-colors"
+                  className="min-h-[44px] px-5 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 text-black font-bold text-xs transition-colors"
                 >
                   Done
                 </button>
@@ -818,42 +1096,61 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
         {/* Footer Navigation */}
         {step === 'input' && (
-          <div className="px-5 py-3.5 border-t border-zinc-800/80 bg-[#121215] flex items-center justify-between">
+          <div className="px-4 sm:px-5 py-3.5 border-t border-zinc-800/80 bg-[#121215] flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={handleClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+              className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={handleStartImport}
-              disabled={Boolean(detectedExternalLink)}
-              className="px-5 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-black font-bold text-xs transition-colors inline-flex items-center gap-1.5"
+              disabled={isFetchingUrl || detectedExternalLink?.service === 'apple-music'}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-black font-bold text-xs transition-colors inline-flex items-center gap-1.5"
             >
-              <span>Match Songs</span>
+              {isFetchingUrl && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>
+                {isFetchingUrl
+                  ? 'Loading Playlist...'
+                  : sourceType === 'text' && detectedExternalLink?.service === 'spotify'
+                    ? 'Import from Spotify'
+                    : sourceType === 'text' && detectedExternalLink?.service === 'youtube-music'
+                      ? 'Import from YouTube Music'
+                      : 'Match Songs'}
+              </span>
             </button>
           </div>
         )}
 
         {step === 'review' && (
-          <div className="px-5 py-3.5 border-t border-zinc-800/80 bg-[#121215] flex items-center justify-between">
+          <div className="px-4 sm:px-5 py-3.5 border-t border-zinc-800/80 bg-[#121215] flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setStep('input')}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+              className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
             >
               Back to Input
             </button>
             <button
               type="button"
-              onClick={() => setShowConfirmCommitModal(true)}
+              onClick={() => {
+                if (destinationMode === 'existing' && !destinationPlaylistId) {
+                  setCommitError('Please select an existing playlist destination.');
+                  return;
+                }
+                setShowConfirmCommitModal(true);
+              }}
               disabled={stats.included === 0 || isCommitting}
-              className="px-5 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-black font-bold text-xs transition-colors inline-flex items-center gap-1.5"
+              className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-black font-bold text-xs transition-colors inline-flex items-center gap-1.5"
             >
               {isCommitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ListMusic className="w-3.5 h-3.5" />}
-              <span>Create playlist ({stats.included} songs)</span>
+              <span>
+                {destinationMode === 'existing'
+                  ? `Add ${stats.included} songs`
+                  : `Create playlist (${stats.included} songs)`}
+              </span>
             </button>
           </div>
         )}
