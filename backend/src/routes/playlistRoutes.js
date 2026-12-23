@@ -1,3 +1,4 @@
+import {registerDirectImports} from '../controllers/directImportController.js';
 import { Router } from 'express';
 import {
   getPlaylists,
@@ -26,6 +27,7 @@ import {
 } from '../controllers/playlistImportController.js';
 
 const router = Router();
+registerDirectImports(router);
 
 router.get('/', requireAuth, getPlaylists);
 router.post('/', requireAuth, validateBody(createPlaylistSchema), createPlaylist);

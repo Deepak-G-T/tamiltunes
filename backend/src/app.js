@@ -1,3 +1,4 @@
+import {spotifyCallback} from './controllers/directImportController.js';
 import { initMonitoring } from './monitoring.js';
 import { songVideoRoutes, adminVideoRoutes } from './routes/songVideoRoutes.js';
 import express from 'express';
@@ -107,6 +108,7 @@ app.get('/health', healthHandler);
 app.get('/api/health', healthHandler);
 
 // Public Auth Routes & Health
+app.get('/api/playlists/import/spotify/callback', spotifyCallback);
 app.use('/api/auth', authRoutes);
 // Protected resource routes gated by loginGate (enforces 401 when REQUIRE_LOGIN=true)
 app.use('/api/music', loginGate, musicRoutes);

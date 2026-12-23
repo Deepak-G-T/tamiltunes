@@ -1,0 +1,397 @@
+import { levenshteinRatio } from '../related/identity.js';
+import { randomUUID, createHash } from 'node:crypto';
+import { db } from '../../prisma/client.js';
+import { CURATED_TAMIL_SONGS } from '../music/localAudioProvider.js';
+import {
+  cache,
+  ImportError,
+  readPlaylist,
+  resolveUrl,
+} from './playlistUrlResolver.js';
+import {
+  getDailyImportCount,
+  MAX_DAILY_IMPORTS,
+  recordImport,
+  serializeImport,
+} from './store.js';
+
+const previews = cache(100, 600000);
+const normalize = (value) =>
+  String(value || '')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+const filmSuffix = /\s*[-(] *from ["“]([^"”]+)["”]\)?$/;
+const titleOf = (t) => normalize(t.title).replace(filmSuffix, '');
+function filmOf(track) {
+  const embedded = normalize(track.title).match(filmSuffix)?.[1];
+  return normalize(embedded || track.movie || track.album);
+}
+function compatibleFilms(a, b) {
+  const left = filmOf(a);
+  const right = filmOf(b);
+  return !left || !right || left === right;
+}
+const artistOf = (t) => normalize(t.artist).replace(/ - topic$/, '');
+const canonical = (s) => s.canonicalId || s.canonicalGroupId || s.id;
+
+function score(track, song, fuzzy) {
+  if (
+    song.isPlayable === false ||
+    song.isHidden ||
+    song.deletedAt ||
+    !compatibleFilms(track, song)
+  )
+    return 0;
+  const a = artistOf(track),
+    b = artistOf(song);
+  const album = normalize(track.album),
+    other = normalize(song.album);
+  const delta =
+    track.duration && song.duration
+      ? Math.abs(track.duration - song.duration)
+      : null;
+  if ((a && b && a !== b) || (album && other && album !== other) || delta > 4)
+    return 0;
+  const sameArtist = a && a === b;
+  const sameAlbum = filmOf(track) && filmOf(track) === filmOf(song);
+  const title = titleOf(track),
+    candidate = titleOf(song);
+  if (!title || !candidate) return 0;
+  if (title === candidate) {
+    if (sameArtist) return sameAlbum ? 5 : 4;
+    if (sameAlbum) return 3;
+    // A title without credits needs an independent duration check.
+    return !a && !album && delta !== null && delta <= 2 ? 2 : 0;
+  }
+  if (!fuzzy || !sameArtist || !(sameAlbum || (delta !== null && delta <= 2)))
+    return 0;
+  // One spelling edit on a longer title only. Never merge numbered versions.
+  if (
+    title.length < 10 ||
+    title.length > 120 ||
+    Math.abs(title.length - candidate.length) > 1 ||
+    title.slice(0, 3) !== candidate.slice(0, 3) ||
+    title.replace(/\D/g, '') !== candidate.replace(/\D/g, '')
+  )
+    return 0;
+  return levenshteinRatio(title, candidate) >=
+    1 - 1 / Math.max(title.length, candidate.length)
+    ? 1
+    : 0;
+}
+
+export function exactMatch(track, candidates, fuzzy = false) {
+  let best,
+    highest = 0,
+    ambiguous = false;
+  for (const song of candidates) {
+    const rank = score(track, song, fuzzy);
+    if (rank > highest) {
+      best = song;
+      highest = rank;
+      ambiguous = false;
+    } else if (rank && rank === highest && canonical(song) !== canonical(best))
+      ambiguous = true;
+  }
+  return ambiguous ? undefined : best;
+}
+async function catalog(client, tracks) {
+  const titles = [
+    ...new Set(
+      tracks
+        .filter((t) => !t.unavailable)
+        .flatMap((t) => [titleOf(t), normalize(t.title)])
+    ),
+  ];
+  const byTitle = new Map(),
+    byArtist = new Map();
+  function add(s) {
+    for (const [index, key] of [
+      [byTitle, titleOf(s)],
+      [byArtist, artistOf(s)],
+    ]) {
+      if (!key) continue;
+      if (!index.has(key)) index.set(key, new Map());
+      index.get(key).set(s.id, s);
+    }
+  }
+  // A persisted moderation decision overrides the curated fallback even
+  // when an editor has also changed the title or artist.
+  const curated = new Map(CURATED_TAMIL_SONGS.map((song) => [song.id, song]));
+  const stored = await client.song.findMany({
+    where: { id: { in: [...curated.keys()] } },
+  });
+  for (const song of stored) {
+    if (curated.has(song.id)) curated.set(song.id, song);
+  }
+  curated.forEach(add);
+  for (let i = 0; i < titles.length; i += 200) {
+    const songs = await client.song.findMany({
+      where: { title: { in: titles.slice(i, i + 200), mode: 'insensitive' } },
+    });
+    songs.forEach(add);
+  }
+  const needsFuzzy = (t) =>
+    !t.unavailable &&
+    !byTitle.has(titleOf(t)) &&
+    titleOf(t).length >= 10 &&
+    artistOf(t) &&
+    (filmOf(t) || t.duration);
+  const artists = [...new Set(tracks.filter(needsFuzzy).map(artistOf))];
+  for (let i = 0; i < artists.length; i += 200) {
+    const songs = await client.song.findMany({
+      where: { artist: { in: artists.slice(i, i + 200), mode: 'insensitive' } },
+    });
+    songs.forEach(add);
+  }
+  return tracks.map((t) => {
+    if (t.unavailable) return null;
+    const exact = byTitle.get(titleOf(t));
+    if (exact) return exactMatch(t, exact.values());
+    if (needsFuzzy(t))
+      return exactMatch(t, byArtist.get(artistOf(t))?.values() || [], true);
+    return null;
+  });
+}
+async function destination(client, id, userId, required) {
+  const p = await client.playlist.findUnique({
+    where: { id },
+    include: { songs: { include: { song: true } } },
+  });
+  if ((required && !p) || (p && p.userId !== userId))
+    throw new ImportError(404, 'Destination playlist not found.');
+  const metadata =
+    p &&
+    (await client.playlistMetadata.findUnique({ where: { playlistId: id } }));
+  const songs = p?.songs.map((row) => row.song) || [];
+  return {
+    playlist: p,
+    songs,
+    tracks: (metadata?.tracks || []).filter(
+      (t) => !t.songId || songs.some((s) => s.id === t.songId)
+    ),
+  };
+}
+const sourceKey = (track) => track.provider + ':' + track.sourceId;
+
+function classify(data, dest) {
+  const existing = new Map(dest.tracks.map((t) => [sourceKey(t), t]));
+  const songs = new Map(dest.songs.map((song) => [canonical(song), song.id]));
+  const seen = new Set();
+  const planned = new Map();
+  return data.tracks.map((t, i) => {
+    const match = data.matches[i];
+    const key = sourceKey({ provider: data.provider, sourceId: t.sourceId });
+    const previous = existing.get(key);
+    const linkedId = match && songs.get(canonical(match));
+    const plannedId = match && planned.get(canonical(match));
+    const upgrade = previous && !previous.songId && match;
+    let status;
+    if (t.unavailable) status = 'Unavailable';
+    else if (!upgrade && (previous || linkedId)) status = 'Already added';
+    else if (seen.has(key) || (!upgrade && plannedId)) status = 'Duplicate';
+    else {
+      status = match ? 'Matched' : 'Unmatched';
+      seen.add(key);
+      if (match && !linkedId && !plannedId)
+        planned.set(canonical(match), match.id);
+    }
+    return {
+      ...t,
+      provider: data.provider,
+      playlistUrl: data.playlistUrl,
+      matchReason: match
+        ? titleOf(t) === titleOf(match)
+          ? 'Exact title'
+          : 'Close spelling'
+        : undefined,
+      songId: linkedId || plannedId || match?.id,
+      status,
+    };
+  });
+}
+export async function preview(userId, { url, playlistId, connected }) {
+  const source = resolveUrl(url);
+  const defaultId = createHash('sha256')
+    .update(JSON.stringify([userId, source]))
+    .digest('hex')
+    .slice(0, 32);
+  const dest = await destination(
+    db,
+    playlistId || defaultId,
+    userId,
+    !!playlistId
+  );
+  const data = await readPlaylist(source, userId, connected);
+  data.matches = await catalog(db, data.tracks);
+  return makePreview(userId, defaultId, playlistId, data, dest);
+}
+function ownedPreview(userId, previewId) {
+  const entry = previews.get(previewId);
+  if (!entry || entry.userId !== userId)
+    throw new ImportError(404, 'Preview expired. Preview the link again.');
+  return entry;
+}
+// Reuse provider metadata without spending quota when the destination changes.
+export async function changeDestination(userId, { previewId, playlistId }) {
+  const { data, defaultId } = ownedPreview(userId, previewId);
+  const dest = await destination(
+    db,
+    playlistId || defaultId,
+    userId,
+    !!playlistId
+  );
+  return makePreview(userId, defaultId, playlistId, data, dest);
+}
+function statistics(rows) {
+  const count = (status) => rows.filter((row) => row.status === status).length;
+  const duplicates = count('Already added') + count('Duplicate');
+  const unavailable = count('Unavailable');
+  return {
+    total: rows.length,
+    matched: count('Matched'),
+    unmatched: count('Unmatched'),
+    duplicates,
+    unavailable,
+    skipped: duplicates + unavailable,
+  };
+}
+function makePreview(userId, defaultId, playlistId, data, dest) {
+  const id = playlistId || defaultId;
+  const previewId = randomUUID();
+  previews.set(previewId, {
+    userId,
+    id,
+    data,
+    defaultId,
+    publicAtPreview: !!dest.playlist?.isPublic,
+    required: !!playlistId || !!dest.playlist,
+  });
+  const tracks = classify(data, dest);
+  return {
+    previewId,
+    stats: statistics(tracks),
+    name: data.title.slice(0, 100),
+    unavailableCount: tracks.filter((t) => t.unavailable).length,
+    truncated: !!data.truncated,
+    suggestedName: data.title,
+    // Parsed-song format for clients that batch through /import/match.
+    songs: tracks
+      .filter((t) => !t.unavailable)
+      .map(({ title, artist, album, duration, url }) => ({
+        title,
+        artist,
+        album,
+        duration,
+        sourceUrl: url,
+      })),
+    playlistUrl: data.playlistUrl,
+    title: data.title,
+    image: data.image,
+    provider: data.provider,
+    destination: dest.playlist?.name,
+    isPublic: !!dest.playlist?.isPublic,
+    tracks,
+  };
+}
+
+async function save(
+  client,
+  userId,
+  { id, data, required, publicAtPreview },
+  name
+) {
+  const dest = await destination(client, id, userId, required);
+  if (!publicAtPreview && dest.playlist?.isPublic)
+    throw new ImportError(409, 'The destination is now public. Preview again.');
+  // Recheck within the same transaction as the writes. Never substitute a
+  // different recording or promote a track the user previewed as unmatched.
+  const current = await catalog(client, data.tracks);
+  const matches = data.matches.map((previous, i) => {
+    if (!previous) return null;
+    if (current[i]?.id !== previous.id)
+      throw new ImportError(
+        409,
+        'A catalog match changed. Preview the playlist again.'
+      );
+    return current[i];
+  });
+  const rows = classify({ ...data, matches }, dest);
+  const additions = rows.filter((t) =>
+    ['Matched', 'Unmatched'].includes(t.status)
+  );
+  const playable = additions.filter((t) => t.songId);
+  const result = {
+    ...statistics(rows),
+    added: additions.length,
+    truncated: !!data.truncated,
+  };
+  if (!additions.length) {
+    if (!dest.playlist)
+      throw new ImportError(422, 'No available tracks to import.');
+    return { ...result, playlist: { id, name: dest.playlist.name } };
+  }
+  if ((await getDailyImportCount(userId, client)) >= MAX_DAILY_IMPORTS)
+    throw new ImportError(429, 'Daily import limit reached.');
+  const playlist =
+    dest.playlist ||
+    (await client.playlist.create({
+      data: {
+        id,
+        name: name || data.title.slice(0, 100),
+        userId,
+        isPublic: false,
+      },
+    }));
+  let position = (dest.playlist?.songs || []).reduce(
+    (n, r) => Math.max(n, r.position + 1),
+    0
+  );
+  const linked = new Set(dest.songs.map((song) => song.id));
+  const links = [];
+  for (const { songId } of playable) {
+    if (linked.has(songId)) continue;
+    linked.add(songId);
+    const curated = CURATED_TAMIL_SONGS.find((s) => s.id === songId);
+    if (curated) {
+      const { title, artist, album, image, duration } = curated;
+      await client.song.upsert({
+        where: { id: songId },
+        create: { id: songId, title, artist, album, image, duration },
+        update: {},
+      });
+    }
+    links.push({ playlistId: id, songId, position: position++ });
+  }
+  if (links.length && client.playlistSong.createMany)
+    await client.playlistSong.createMany({ data: links });
+  else for (const row of links) await client.playlistSong.create({ data: row });
+  // Replacing an existing source key preserves its position and removes the
+  // metadata-only placeholder, even if the song was already added manually.
+  const bySource = new Map(dest.tracks.map((t) => [sourceKey(t), t]));
+  for (const track of additions) bySource.set(sourceKey(track), track);
+  const tracks = JSON.parse(JSON.stringify([...bySource.values()]));
+  await client.playlistMetadata.upsert({
+    where: { playlistId: id },
+    create: { playlistId: id, tracks },
+    update: { tracks },
+  });
+  await recordImport(
+    {
+      userId,
+      totalSongs: rows.length,
+      matched: playable.length,
+      notFound: result.unmatched + result.unavailable,
+      source: data.provider,
+      playlistId: id,
+    },
+    client
+  );
+  return { ...result, playlist: { id, name: playlist.name } };
+}
+export async function confirm(userId, { previewId, name }) {
+  const entry = ownedPreview(userId, previewId);
+  return serializeImport(userId, (tx) => save(tx, userId, entry, name));
+}

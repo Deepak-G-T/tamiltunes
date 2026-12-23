@@ -101,7 +101,7 @@ const CreatePlaylistModal = ({ isOpen, onClose, onCreated, onOpenImport }) => {
                 }}
                 className="text-xs text-brand-400 hover:text-brand-300 font-semibold text-left"
               >
-                Import from text or file →
+                Import from URL, text or file →
               </button>
             ) : <div />}
             <div className="flex items-center gap-2.5">
