@@ -1,5 +1,29 @@
 # TamilTunes Release Notes
 
+## 1.0.73
+
+### Playlist Import Improvements
+- Improved YouTube Music playlist importing with more accurate Tamil song matching
+- Better recognition of movie names, title tracks, and alternate song spellings
+- Reduced incorrect duplicate detection
+- Improved protection against incorrect language versions, remixes, and recordings from different movies
+- Review suggested recordings and manually select the correct song before importing
+- Search for missing songs directly during playlist import
+
+### Improved Mobile Experience
+- Redesigned the playlist import screen for smaller devices
+- Improved song title, artist, and album visibility
+- Added clearer recording selection cards
+- Corrected YouTube Music and Spotify source links
+- Improved scrolling and import controls
+- Improved visibility of skipped and unavailable tracks
+
+### Fixes and Reliability
+- Fixed inaccurate manually skipped-song counts
+- Improved playlist import confirmation summaries
+- Improved repeat-import duplicate prevention
+- Improved compatibility when importing into existing playlists
+
 ## 1.0.70
 - Redesigned song cards with charcoal/red fallback artwork, smooth hover zoom, and non-overlapping inline Video badges
 - Fixed Favourite button clipping on narrow mobile Home shelves while keeping full 44px touch targets
