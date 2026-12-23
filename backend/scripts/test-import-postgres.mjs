@@ -99,8 +99,34 @@ try {
         [1, 7]
       );
       assert.notEqual(rows[0].playlistId, rows[1].playlistId);
+
+      // F-13: Verify isolated manual-override fixture separately
+      const ov = await c.query(`
+      SELECT link.position, link."playlistId"
+      FROM playlist_songs link
+      JOIN playlist_metadata m ON m."playlistId" = link."playlistId"
+      CROSS JOIN LATERAL jsonb_array_elements(m.tracks) t
+      WHERE t->>'sourceId' = 'override_src_2' AND t->>'songId' = link."songId"
+        AND link."songId" = 'override_target'
+      ORDER BY link.position`);
+      assert.deepEqual(
+        ov.rows.map((r) => r.position),
+        [1]
+      );
+
+      // F-12: Manually skipped track must not exist in playlist_metadata
+      const skipped = await c.query(`
+      SELECT 1 FROM playlist_metadata m
+      CROSS JOIN LATERAL jsonb_array_elements(m.tracks) t
+      WHERE t->>'sourceId' = 'override_src_skip'`);
+      assert.equal(skipped.rows.length, 0);
+
+      // F-11: Telugu conflicting song must never be auto-linked
+      const f11 = await c.query(`SELECT 1 FROM playlist_songs WHERE "songId" = 'f11_telugu_conflict'`);
+      assert.equal(f11.rows.length, 0);
+
       console.log(
-        'Verified both recovered source links and playlist positions in PostgreSQL.'
+        'Verified recovered source links [1, 7], isolated override [1], F-11, and F-12 in PostgreSQL.'
       );
     });
 } finally {

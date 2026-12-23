@@ -385,6 +385,7 @@ async function youtube({ id, single }) {
         channel,
         artist: parsed.artist,
         album: parsed.album || undefined,
+        language: parsed.language || undefined,
         image: thumbnail(s),
         url: sourceId ? 'https://music.youtube.com/watch?v=' + sourceId : null,
         unavailable,

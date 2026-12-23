@@ -72,6 +72,92 @@ const VIDEO_NOISE_TAG_RE = /\b(?:official\s+(?:music\s+|lyric(?:al)?\s+|video\s+
 const PURE_VIDEO_TAG_RE = /^(?:(?:official|full|tamil|telugu|hindi|malayalam|kannada|new|latest|hd|4k|1080p|hq|video|audio|lyric(?:al)?|song|with\s+lyrics|promo|teaser|trailer)\s*)+$/i;
 
 const LANGUAGE_TAG_RE = /\b(?:tamil|telugu|hindi|malayalam|kannada)\b/gi;
+const EXPLICIT_LANG_MARKER_RE = /(?:^|[\s\-|:(\[])(tamil|telugu|hindi|malayalam|kannada)(?=\s*(?:lyric(?:al)?|video|audio|song|version|dub(?:bed)?|ost|soundtrack|hits|mix|\)|\]|$|[-|:]))/gi;
+const TITLE_TRACK_RE = /\btitle\s*(?:track|song)\b/i;
+const TAMIL_COMPOUND_SUFFIX_RE = /^([a-z]{3,}?)(murugan|raja|rani|velan|singam|thambi|annan|pandi|pandiyan|kumar|nathan|selvan|sundaram|veeran|nayagan|swamy|samy|muthu|chella|kanmani|thangam)$/i;
+
+function splitTamilCompound(text) {
+  const s = String(text || '').trim();
+  if (!s) return '';
+  // CamelCase split first
+  const camel = s.replace(/([a-z])([A-Z])/g, '$1 $2');
+  if (camel !== s) return camel;
+  if (!s.includes(' ')) {
+    const m = s.match(TAMIL_COMPOUND_SUFFIX_RE);
+    if (m) return `${m[1]} ${m[2]}`;
+  }
+  return '';
+}
+
+function normalizeImportMovie(raw) {
+  const baseMovie = movieOf({ album: raw });
+  if (!baseMovie) return '';
+  return baseMovie
+    .replace(/\b(?:tamil|kollywood)\s*(?:soundtrack|version|album)?$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Extracts explicit language evidence without treating artist names or unrelated words as languages. */
+export function extractExplicitLanguage(item = {}) {
+  const direct = String(item.language || '').trim().toLowerCase();
+  if (/^(tamil|telugu|hindi|malayalam|kannada|english|punjabi|marathi|bengali)$/.test(direct)) {
+    return direct;
+  }
+  const fields = [item.rawTitle, item.title, item.album, item.movie];
+  const found = new Set();
+  for (const field of fields) {
+    const str = String(field || '');
+    if (!str) continue;
+    EXPLICIT_LANG_MARKER_RE.lastIndex = 0;
+    let m;
+    while ((m = EXPLICIT_LANG_MARKER_RE.exec(str)) !== null) {
+      found.add(m[1].toLowerCase());
+    }
+  }
+  return found.size === 1 ? [...found][0] : '';
+}
+
+/** Returns true when both items carry explicit conflicting language evidence. */
+export function hasExplicitLanguageConflict(a, b) {
+  const la = extractExplicitLanguage(a);
+  const lb = extractExplicitLanguage(b);
+  return Boolean(la && lb && la !== lb);
+}
+
+const ROMAN_SEQUEL_MAP = { ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10' };
+
+function extractSequelTokens(normMovie) {
+  const tokens = String(normMovie || '').split(/\s+/).filter(Boolean);
+  const out = [];
+  for (let idx = 0; idx < tokens.length; idx++) {
+    const t = tokens[idx];
+    if (/^\d+$/.test(t)) {
+      out.push(t);
+    } else if (tokens.length > 1 && ROMAN_SEQUEL_MAP[t]) {
+      out.push(ROMAN_SEQUEL_MAP[t]);
+    }
+  }
+  return out.join('|');
+}
+
+/**
+ * Conservative movie compatibility check.
+ * Preserves sequel numbers/Roman numerals, prevents substring false positives (Rajinimurugan vs Rajinimurugan 2),
+ * and supports safe spacing/Tanglish variants (Rajinimurugan vs Rajini Murugan).
+ */
+export function areMoviesCompatible(rawA, rawB) {
+  const a = normalizeImportMovie(rawA);
+  const b = normalizeImportMovie(rawB);
+  if (!a || !b) return false;
+  if (extractSequelTokens(a) !== extractSequelTokens(b)) return false;
+  if (a === b) return true;
+  if (a.length <= 2 || b.length <= 2) return false;
+  const compactA = a.replace(/\s+/g, '');
+  const compactB = b.replace(/\s+/g, '');
+  if (compactA === compactB) return true;
+  return tanglishTitleSimilarity(a, b) >= 0.90;
+}
 
 /** Returns true if a track or URL originates from YouTube or YouTube Music. */
 export function isYouTubeTrack(item) {
@@ -179,6 +265,7 @@ export function parseYouTubeTrackMetadata(track = {}) {
   // "Thuli Thuli (Official Video)" -> title="Thuli Thuli"
   let parsedTitle = '';
   let alternateTitle = '';
+  let isTitleTrack = false;
 
   const dashParts = primarySegment.split(/\s+[-–—]\s+/).map((p) => p.trim()).filter(Boolean);
   if (dashParts.length >= 2) {
@@ -190,7 +277,12 @@ export function parseYouTubeTrackMetadata(track = {}) {
     const leftClean = stripTrailingLanguageOrNoise(stripNoiseTags(leftRaw));
     const rightClean = stripTrailingLanguageOrNoise(stripNoiseTags(rightRaw));
 
-    if (!rightClean || PURE_VIDEO_TAG_RE.test(rightRaw.trim())) {
+    if (TITLE_TRACK_RE.test(rightRaw) && leftClean) {
+      // Explicit "Movie - Title Track" / "Movie - Title Song"
+      isTitleTrack = true;
+      parsedTitle = leftClean;
+      if (!extractedMovie) extractedMovie = leftClean;
+    } else if (!rightClean || PURE_VIDEO_TAG_RE.test(rightRaw.trim())) {
       // "Arabic Kuthu - Official Video" -> left is song title
       parsedTitle = leftClean;
     } else if (rightHasVideoTag && leftClean && rightClean) {
@@ -207,7 +299,19 @@ export function parseYouTubeTrackMetadata(track = {}) {
       parsedTitle = leftClean || rightClean;
     }
   } else {
-    parsedTitle = stripTrailingLanguageOrNoise(stripNoiseTags(primarySegment));
+    const singleClean = stripTrailingLanguageOrNoise(stripNoiseTags(primarySegment));
+    if (TITLE_TRACK_RE.test(primarySegment)) {
+      const withoutTitleTrack = singleClean.replace(TITLE_TRACK_RE, '').replace(/[-|:\s]+$/, '').trim();
+      if (withoutTitleTrack) {
+        isTitleTrack = true;
+        parsedTitle = withoutTitleTrack;
+        if (!extractedMovie) extractedMovie = withoutTitleTrack;
+      } else {
+        parsedTitle = singleClean;
+      }
+    } else {
+      parsedTitle = singleClean;
+    }
   }
 
   // Extract movie candidate from trailing pipe segments if not already known
@@ -237,6 +341,8 @@ export function parseYouTubeTrackMetadata(track = {}) {
     alternateTitle = '';
   }
 
+  const sourceLanguage = extractExplicitLanguage({ rawTitle, title: rawTitle, album: inputAlbum, language: track.language });
+
   return {
     ...track,
     rawTitle,
@@ -246,6 +352,8 @@ export function parseYouTubeTrackMetadata(track = {}) {
     album: extractedMovie,
     movie: extractedMovie,
     channel,
+    language: sourceLanguage,
+    isTitleTrack,
     isYouTube: true,
   };
 }
@@ -310,9 +418,17 @@ export function scoreYouTubeCandidate(parsedTrack, candidate) {
   const simAlt = altTitle ? tanglishTitleSimilarity(altTitle, candidate.title) : 0;
   const titleSim = Math.max(simPrimary, simAlt);
 
+  // Explicit language conflict check (F-07): never auto-match a conflicting dub
+  const sourceLang = parsedTrack.language || extractExplicitLanguage(parsedTrack);
+  const candLang = extractExplicitLanguage(candidate);
+  if (sourceLang && candLang && sourceLang !== candLang) {
+    return 0.25;
+  }
+
   // Never match a catalog song whose title is just the extracted movie name
-  // when the parsed song title itself does not match.
+  // when the parsed song title itself does not match (unless explicitly a Title Track).
   if (
+    !parsedTrack.isTitleTrack &&
     parsedTrack.movie &&
     simPrimary < 0.72 &&
     tanglishTitleSimilarity(parsedTrack.movie, candidate.title) >= 0.85
@@ -335,16 +451,17 @@ export function scoreYouTubeCandidate(parsedTrack, candidate) {
 
   const inMovieRaw = parsedTrack.movie || parsedTrack.album || '';
   const candAlbumRaw = candidate.album || candidate.movie || '';
-  const inMovie = movieOf({ album: inMovieRaw });
-  const candMovie = movieOf({ album: candAlbumRaw });
+  const inMovie = normalizeImportMovie(inMovieRaw);
+  const candMovie = normalizeImportMovie(candAlbumRaw);
 
   let movieMatched = false;
   if (inMovie && candMovie) {
-    movieMatched =
-      inMovie === candMovie ||
-      inMovie.includes(candMovie) ||
-      candMovie.includes(inMovie) ||
-      tanglishTitleSimilarity(inMovie, candMovie) >= 0.85;
+    movieMatched = areMoviesCompatible(inMovieRaw, candAlbumRaw);
+    const sequelConflict = extractSequelTokens(inMovie) !== extractSequelTokens(candMovie);
+    if (sequelConflict) {
+      // Explicit sequel/number conflict (F-08): never auto-match
+      return 0.30;
+    }
     rawScore += movieMatched ? 0.14 : -0.35;
   }
 
@@ -389,6 +506,15 @@ export function buildYouTubeSearchQueries(parsedTrack) {
   const title = parsedTrack.title || '';
   const movie = parsedTrack.movie || parsedTrack.album || '';
   const artist = parsedTrack.artist || '';
+
+  if (parsedTrack.isTitleTrack && title) {
+    push(title);
+    const split = splitTamilCompound(title);
+    if (split) push(split);
+    push(`${title} Title Track`);
+    if (split) push(`${split} Title Song`);
+    return queries.slice(0, 4);
+  }
 
   if (title && movie) push(`${title} ${movie}`);
   if (title && artist) push(`${title} ${artist}`);
@@ -440,19 +566,25 @@ function extractVersionMarkers(song) {
 export function isSameImportRecording(a, b) {
   if (!a || !b) return false;
   if (a.id && a.id === b.id) return true;
+  const la = extractExplicitLanguage(a);
+  const lb = extractExplicitLanguage(b);
+  if (la && lb && la !== lb) return false;
   if (isDerivativeRelease(a) !== isDerivativeRelease(b)) return false;
 
   const maMarkers = extractVersionMarkers(a);
   const mbMarkers = extractVersionMarkers(b);
   if (maMarkers !== mbMarkers) return false;
 
-  const ma = movieOf(a);
-  const mb = movieOf(b);
-  if (ma && mb && ma !== mb && !isCompilation(a) && !isCompilation(b)) {
+  const ma = normalizeImportMovie(a.album ?? a.movie ?? '');
+  const mb = normalizeImportMovie(b.album ?? b.movie ?? '');
+  if (ma && mb && !areMoviesCompatible(ma, mb) && !isCompilation(a) && !isCompilation(b)) {
     return false;
   }
 
-  return isSameSong(a, b);
+  // If normalizeImportMovie matches (e.g., "I" vs "I - Tamil"), compare with normalized movie copies
+  const aNorm = ma ? { ...a, album: ma } : a;
+  const bNorm = mb ? { ...b, album: mb } : b;
+  return isSameSong(aNorm, bNorm);
 }
 
 /** Conservative complete-linkage clustering for playlist import candidates and commits.
@@ -592,10 +724,17 @@ export async function matchYouTubeTrack(item, searchFn, cache = new Map()) {
     }
   }
   const isHighConfidence = !hasAmbiguousTie && best.score >= HIGH_CONFIDENCE_THRESHOLD;
+  const reviewReason = isHighConfidence
+    ? null
+    : hasAmbiguousTie
+      ? 'Multiple distinct recordings match this title — please choose one'
+      : 'No movie or artist confirmation — please verify before importing';
 
   return {
     status: isHighConfidence ? 'matched' : 'uncertain',
     confidence: isHighConfidence ? best.confidence : 'medium',
+    ambiguous: hasAmbiguousTie,
+    reviewReason,
     query: item,
     // Never auto-select weak/uncertain or ambiguous tied suggestions for YouTube tracks
     selected: isHighConfidence ? best : null,
