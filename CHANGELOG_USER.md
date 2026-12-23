@@ -1,5 +1,15 @@
 # TamilTunes Release Notes
 
+## 1.0.74
+
+### Layout and Accessibility Improvements
+- Improved Android screen fitting across portrait and landscape viewports
+- Fixed overlapping top and bottom controls under Android status and navigation bars
+- Improved mini player and bottom navigation positioning
+- Improved playlist import dialog and review layouts
+- Improved accessibility and scrolling on smaller screens and larger font settings
+- Improved YouTube Music playlist matching
+
 ## 1.0.73
 
 ### Playlist Import Improvements
