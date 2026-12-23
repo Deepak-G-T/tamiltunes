@@ -15,12 +15,13 @@ const BOTTOM = 24;
 
 const LONG = 'Chinnanchiru Kiliye Kannamma Kanne Kalaimaane Kaadhal Vandhadhaa Kaathu Vaakula Rendu Kaadhal (From "A Very Long Film Name That Never Ends")';
 const SONGS = [
-  { id: 'p1', title: LONG, artist: 'Sid Sriram, Shreya Ghoshal, Anirudh Ravichander, Yuvan Shankar Raja', album: 'A Very Long Film Name That Never Ends Part Two', duration: 10, image: '', streamUrl: 'https://aac.saavncdn.com/p1_320.mp4', source: 'audio' },
-  { id: 'p2', title: 'Plain Song', artist: 'Someone', album: 'Plain Film', duration: 10, image: '', streamUrl: 'https://aac.saavncdn.com/p2_320.mp4', source: 'audio' },
-  { id: 'p3', title: 'Third Song', artist: 'Another', album: 'Third Song', duration: 10, image: '', streamUrl: 'https://aac.saavncdn.com/p3_320.mp4', source: 'audio' },
+  { id: 'p1', title: LONG, artist: 'Sid Sriram, Shreya Ghoshal, Anirudh Ravichander, Yuvan Shankar Raja', album: 'A Very Long Film Name That Never Ends Part Two', duration: 120, image: '', streamUrl: 'https://aac.saavncdn.com/p1_320.mp4', source: 'audio' },
+  { id: 'p2', title: 'Plain Song', artist: 'Someone', album: 'Plain Film', duration: 120, image: '', streamUrl: 'https://aac.saavncdn.com/p2_320.mp4', source: 'audio' },
+  { id: 'p3', title: 'Third Song', artist: 'Another', album: 'Third Song', duration: 120, image: '', streamUrl: 'https://aac.saavncdn.com/p3_320.mp4', source: 'audio' },
 ];
 const FEED = { trending: SONGS, latest: [], gana: [], nineties: [], twoThousands: [], melodies: [], love: [], sad: [], folk: [], instrumental: [], popularAlbums: [], popularArtists: [], albums: [], artists: [] };
-const wav = (() => { const n = 80000, b = Buffer.alloc(44 + n, 0x80); b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40); return b; })();
+// Keep the fixture playing through slow layout checks until the test explicitly skips.
+const wav = (() => { const n = 8000 * 120, b = Buffer.alloc(44 + n, 0x80); b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40); return b; })();
 
 let pass = 0; let fail = 0;
 const check = (name, ok, detail = '') => { if (ok) { pass++; console.log(`PASS  ${name}`); } else { fail++; console.log(`FAIL  ${name}  -> ${detail}`); } };
@@ -63,6 +64,7 @@ async function runViewport(browser, width, height, fontScale) {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  await page.route('**/*', r => new URL(r.request().url()).origin === BASE ? r.continue() : r.abort());
   await setup(page);
   await page.goto(`${BASE}/`);
   await page.waitForSelector('text=Plain Song');
@@ -70,13 +72,20 @@ async function runViewport(browser, width, height, fontScale) {
   await page.addStyleTag({ content: `:root { --sim-safe-top: ${TOP}px; --sim-safe-bottom: ${BOTTOM}px; }${fontScale !== 1 ? ` html { font-size: ${fontScale * 100}% !important; }` : ''}` });
 
   // The normal pages keep clear of the status bar (the page container pads by --safe-top)
-  const topNav = await rect(page, 'header, nav, [data-testid=top-nav]').catch(() => null);
+  const topNav = await rect(page, 'header');
   const rootPad = await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('root')).paddingTop));
   check(`[${tag}] the page container pads by the simulated status bar`, Math.abs(rootPad - TOP) < 1, String(rootPad));
-  void topNav;
+  const main = await rect(page, 'main');
+  const nav = await rect(page, 'nav a[href="/favorites"]');
+  check(`[${tag}] header clears the status bar and page`, topNav.y >= TOP && topNav.b <= main.y);
+  check(`[${tag}] bottom links clear the gesture bar and page`, nav.b <= height - BOTTOM && main.b <= nav.y);
 
   await page.getByText('Chinnanchiru Kiliye').first().click();
   await page.waitForSelector('[aria-label="Open now playing full screen"]');
+  await page.waitForTimeout(450);
+  const mini = await rect(page, '[data-testid=mini-player-card]');
+  const playingPage = await rect(page, 'main');
+  check(`[${tag}] the scroll area ends above the mini player`, playingPage.b <= mini.y && mini.b <= nav.y);
   await page.locator('[aria-label="Open now playing full screen"]').click({ position: { x: 20, y: 10 } });
   await page.waitForSelector('[aria-label="Close now playing"]');
   await page.waitForTimeout(400);

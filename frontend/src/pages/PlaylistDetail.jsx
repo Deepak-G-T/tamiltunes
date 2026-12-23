@@ -383,7 +383,7 @@ const PlaylistDetail = () => {
       {/* Delete confirmation dialog */}
       {confirmDeleteOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center playlist-dialog"
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-playlist-title"

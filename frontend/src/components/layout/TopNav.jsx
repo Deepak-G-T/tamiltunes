@@ -32,7 +32,7 @@ const TopNav = ({ onToggleMobileSidebar }) => {
   }, []);
 
   return (
-    <header className="h-16 bg-transparent sticky top-0 z-30 px-4 md:px-6 flex items-center justify-between">
+    <header className="h-16 shrink-0 bg-transparent relative z-30 px-4 md:px-6 flex items-center justify-between">
       {/* Left controls: Back / Forward & Mobile menu */}
       <div className="flex items-center gap-2">
         <button
