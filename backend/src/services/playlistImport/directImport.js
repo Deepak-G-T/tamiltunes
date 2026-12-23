@@ -1,7 +1,8 @@
-import { levenshteinRatio } from '../related/identity.js';
+import { levenshteinRatio, compareVersions } from '../related/identity.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { db } from '../../prisma/client.js';
 import { CURATED_TAMIL_SONGS } from '../music/localAudioProvider.js';
+import { isSameImportRecording } from './youtubeMatching.js';
 import {
   cache,
   ImportError,
@@ -83,26 +84,35 @@ function score(track, song, fuzzy) {
 }
 
 export function exactMatch(track, candidates, fuzzy = false) {
-  let best,
-    highest = 0,
-    ambiguous = false;
+  let tied = [];
+  let highest = 0;
   for (const song of candidates) {
     const rank = score(track, song, fuzzy);
     if (rank > highest) {
-      best = song;
       highest = rank;
-      ambiguous = false;
-    } else if (rank && rank === highest && canonical(song) !== canonical(best))
-      ambiguous = true;
+      tied = [song];
+    } else if (rank && rank === highest) {
+      tied.push(song);
+    }
   }
-  return ambiguous ? undefined : best;
+  if (tied.length === 0) return undefined;
+  if (tied.length === 1) return tied[0];
+
+  for (let i = 0; i < tied.length; i++) {
+    for (let j = i + 1; j < tied.length; j++) {
+      if (canonical(tied[i]) !== canonical(tied[j]) || !isSameImportRecording(tied[i], tied[j])) {
+        return undefined;
+      }
+    }
+  }
+  return [...tied].sort(compareVersions)[0];
 }
 async function catalog(client, tracks) {
   const titles = [
     ...new Set(
       tracks
         .filter((t) => !t.unavailable)
-        .flatMap((t) => [titleOf(t), normalize(t.title)])
+        .flatMap((t) => [titleOf(t), normalize(t.title), t.alternateTitle ? normalize(t.alternateTitle) : null].filter(Boolean))
     ),
   ];
   const byTitle = new Map(),
@@ -178,15 +188,30 @@ const sourceKey = (track) => track.provider + ':' + track.sourceId;
 
 function classify(data, dest) {
   const existing = new Map(dest.tracks.map((t) => [sourceKey(t), t]));
-  const songs = new Map(dest.songs.map((song) => [canonical(song), song.id]));
+  const songsByCanon = new Map();
+  for (const song of dest.songs) {
+    const key = canonical(song);
+    if (!songsByCanon.has(key)) songsByCanon.set(key, []);
+    songsByCanon.get(key).push(song);
+  }
   const seen = new Set();
-  const planned = new Map();
+  const plannedByCanon = new Map();
   return data.tracks.map((t, i) => {
     const match = data.matches[i];
     const key = sourceKey({ provider: data.provider, sourceId: t.sourceId });
     const previous = existing.get(key);
-    const linkedId = match && songs.get(canonical(match));
-    const plannedId = match && planned.get(canonical(match));
+    const linkedMatch =
+      match &&
+      (songsByCanon.get(canonical(match)) || []).find(
+        (s) => s.id === match.id || isSameImportRecording(s, match)
+      );
+    const plannedMatch =
+      match &&
+      (plannedByCanon.get(canonical(match)) || []).find(
+        (s) => s.id === match.id || isSameImportRecording(s, match)
+      );
+    const linkedId = linkedMatch?.id;
+    const plannedId = plannedMatch?.id;
     const upgrade = previous && !previous.songId && match;
     let status;
     if (t.unavailable) status = 'Unavailable';
@@ -195,8 +220,11 @@ function classify(data, dest) {
     else {
       status = match ? 'Matched' : 'Unmatched';
       seen.add(key);
-      if (match && !linkedId && !plannedId)
-        planned.set(canonical(match), match.id);
+      if (match && !linkedId && !plannedId) {
+        const cKey = canonical(match);
+        if (!plannedByCanon.has(cKey)) plannedByCanon.set(cKey, []);
+        plannedByCanon.get(cKey).push(match);
+      }
     }
     return {
       ...t,
@@ -280,10 +308,11 @@ function makePreview(userId, defaultId, playlistId, data, dest) {
     // Parsed-song format for clients that batch through /import/match.
     songs: tracks
       .filter((t) => !t.unavailable)
-      .map(({ title, artist, album, duration, url }) => ({
-        title,
+      .map(({ title, rawTitle, artist, album, channel, duration, url }) => ({
+        title: rawTitle || title,
         artist,
-        album,
+        album: album || '',
+        channel: channel || '',
         duration,
         sourceUrl: url,
       })),

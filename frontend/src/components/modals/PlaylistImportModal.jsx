@@ -734,8 +734,8 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                           </p>
                         )}
 
-                        {/* Candidates picker for uncertain rows */}
-                        {item.candidates && item.candidates.length > 1 && (
+                        {/* Candidates picker for uncertain rows (including 1-candidate unselected suggestions) */}
+                        {item.candidates && (item.candidates.length > 1 || (item.candidates.length === 1 && !item.selected)) && (
                           <div className="mt-2 pt-2 border-t border-zinc-800/60 flex items-center gap-1.5 flex-wrap">
                             <span className="text-[10px] text-zinc-500 uppercase font-semibold">Options:</span>
                             {item.candidates.map((cand) => (
@@ -786,7 +786,11 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                             rel="noopener noreferrer"
                             className="text-[10px] text-emerald-400 hover:underline inline-block mt-0.5"
                           >
-                            Open in Spotify
+                            {/(?:music\.)?youtube\.com|youtu\.be/i.test(item.query.sourceUrl)
+                              ? 'Open in YouTube Music'
+                              : /spotify\.com/i.test(item.query.sourceUrl)
+                                ? 'Open in Spotify'
+                                : 'Open source link'}
                           </a>
                         )}
 

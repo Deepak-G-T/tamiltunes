@@ -7,6 +7,7 @@
 
 import { titleSimilarity, isCompilation, primaryArtist, clusterSongs, compareVersions, movieOf } from '../related/identity.js';
 import { musicService } from '../music/providerManager.js';
+import { isYouTubeTrack, matchYouTubeTrack } from './youtubeMatching.js';
 
 export const HIGH_CONFIDENCE_THRESHOLD = 0.85;
 export const UNCERTAIN_THRESHOLD = 0.40;
@@ -188,6 +189,9 @@ function formatCandidate(song, score) {
 
 /** Matches a single item against the catalogue */
 export async function matchOneSong(item, searchFn = (q) => musicService.search(q, 'songs', { fast: true }), cache = new Map()) {
+  if (isYouTubeTrack(item)) {
+    return matchYouTubeTrack(item, searchFn, cache, clusterSongs);
+  }
   const firstArtist = String(item.artist || '').split(/[,;&/|]+/)[0].trim();
   const cleanTitle = cleanImportTitle(item.title) || String(item.title || '').trim();
   const query = [cleanTitle, firstArtist].filter(Boolean).join(' ').trim();
@@ -239,7 +243,7 @@ export async function matchOneSong(item, searchFn = (q) => musicService.search(q
       cache.set(cacheKey, searchPromise);
     }
     foundSongs = await searchPromise;
-  } catch (err) {
+  } catch {
     // Upstream failure: mark as error "couldn't check - retry"
     return {
       status: 'error',
