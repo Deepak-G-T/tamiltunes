@@ -152,9 +152,9 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
   // External playlist link detection (Spotify, YouTube Music, Apple Music)
   const detectedExternalLink = useMemo(() => {
-    const raw = sourceType === 'text' ? textContent : fileContent;
-    return detectExternalPlaylistLink(raw);
-  }, [sourceType, textContent, fileContent]);
+    if (sourceType !== 'text') return null;
+    return detectExternalPlaylistLink(textContent);
+  }, [sourceType, textContent]);
 
   // Handle file select
   const handleFileChange = (e) => {
@@ -163,11 +163,13 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
     if (file.size > MAX_IMPORT_BYTES) {
       alert(`File is too large (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maximum allowed size is 2 MB.`);
+      e.target.value = '';
       return;
     }
 
+    setCommitError('');
     setFileName(file.name);
-    const isJson = file.name.endsWith('.json');
+    const isJson = file.name.toLowerCase().endsWith('.json');
     setFileType(isJson ? 'json' : 'csv');
 
     const reader = new FileReader();
@@ -177,7 +179,11 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
         setFileContent(text);
       }
     };
+    reader.onerror = () => {
+      setCommitError('Could not read the selected file. Please try another CSV or JSON file.');
+    };
     reader.readAsText(file);
+    e.target.value = '';
   };
 
   // Step 1: Parse input and start matching
@@ -614,7 +620,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                   <div className="border-2 border-dashed border-zinc-800 hover:border-zinc-700 rounded-2xl p-6 text-center cursor-pointer bg-zinc-950 transition-colors relative">
                     <input
                       type="file"
-                      accept=".csv,.json"
+                      accept=".csv,.json,.txt,text/csv,text/comma-separated-values,application/csv,application/vnd.ms-excel,text/plain,application/json"
                       onChange={handleFileChange}
                       className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                     />

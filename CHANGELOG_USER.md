@@ -1,5 +1,12 @@
 # TamilTunes Release Notes
 
+## 1.0.76
+
+### Playlist Import Fixes
+- Fixed CSV playlist file selection on Android devices
+- Fixed CSV files containing YouTube or Spotify links being blocked from importing
+- Added support for UTF-8 BOM CSV exports and YouTube Takeout CSV headers
+
 ## 1.0.75
 
 ### Dynamic Home & Recommendations

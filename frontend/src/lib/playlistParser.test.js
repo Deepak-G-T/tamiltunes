@@ -62,6 +62,15 @@ describe('Frontend Playlist Parser', () => {
     expect(songs[2].title).toBe('Pudhu Vellai Mazhai, Vol 1');
   });
 
+  it('parses UTF-8 BOM CSVs and CSVs containing YouTube/Spotify URLs without blocking', () => {
+    const bomCsv = '\uFEFFTrack Name,Artist Name(s),Album Name,Track URL\n"Hukum","Anirudh","Jailer","https://www.youtube.com/watch?v=12345678901"\n"Naa Ready","Anirudh","Leo","https://open.spotify.com/playlist/37i9dQZF1DX0XUsuxWHRQd"\n';
+    const parsed = parseImportPayload({ type: 'csv', content: bomCsv });
+    expect(parsed.isExternalLink).toBeFalsy();
+    expect(parsed.songs).toHaveLength(2);
+    expect(parsed.songs[0].title).toBe('Hukum');
+    expect(parsed.songs[1].album).toBe('Leo');
+  });
+
   it('parses Spotify Playlist1.json export structure identically', () => {
     const json = JSON.stringify({
       playlists: [
