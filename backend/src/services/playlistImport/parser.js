@@ -171,8 +171,8 @@ export function parseCsvRows(text) {
   return rows;
 }
 
-const TITLE_HEADERS = ['track name', 'track_name', 'trackname', 'track', 'song name', 'song_name', 'songname', 'song', 'title', 'name'];
-const ARTIST_HEADERS = ['artist name(s)', 'artist names', 'artist_name', 'artistname', 'artist name', 'artists', 'artist', 'singers', 'singer'];
+const TITLE_HEADERS = ['track name', 'track_name', 'trackname', 'track', 'song name', 'song_name', 'songname', 'song', 'title', 'name', 'video title'];
+const ARTIST_HEADERS = ['artist name(s)', 'artist names', 'artist_name', 'artistname', 'artist name', 'artists', 'artist', 'singers', 'singer', 'channel', 'channel name'];
 const ALBUM_HEADERS = ['album name', 'album_name', 'albumname', 'album'];
 const COMPOSER_HEADERS = ['composer', 'music director', 'music_director'];
 const DURATION_MS_HEADERS = ['duration (ms)', 'duration_ms', 'durationms', 'track duration (ms)'];
@@ -208,7 +208,8 @@ function parseDurationSec(rawMs, rawSec) {
 /** Parses CSV file content into songs */
 export function parseCsv(csvText) {
   if (!csvText || typeof csvText !== 'string') return [];
-  const rows = parseCsvRows(csvText);
+  const cleanText = csvText.replace(/^\uFEFF/, '');
+  const rows = parseCsvRows(cleanText);
   if (rows.length === 0) return [];
 
   // Match headers
@@ -339,7 +340,8 @@ export function parseImportPayload({ type, content }) {
     throw new Error(`File is too large (${(byteLength / (1024 * 1024)).toFixed(1)} MB). Maximum allowed size is 2 MB.`);
   }
 
-  const externalLink = detectExternalPlaylistLink(content);
+  const isStructuredFile = type === 'csv' || type === 'json' || type === 'spotify-json';
+  const externalLink = isStructuredFile ? null : detectExternalPlaylistLink(content);
   if (externalLink) {
     return {
       isSpotifyLink: externalLink.service === 'spotify',
