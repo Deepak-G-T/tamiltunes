@@ -1072,6 +1072,7 @@ export const AudioProvider = ({ children }) => {
     isTransitioningRef.current = true;
     // Increment request ID to invalidate in-flight play attempts
     const requestId = ++playRequestIdRef.current;
+    finishedRequestRef.current = -1;
     transitionCtrlRef.current.beginPlayback({ song, upcoming: qsRef.current?.upcoming });
     playStartAtRef.current = { requestId, at: typeof performance !== 'undefined' ? performance.now() : Date.now() };
     restoredRef.current = null; // a real play replaces any restored-but-paused song
@@ -1659,6 +1660,7 @@ export const AudioProvider = ({ children }) => {
       playRequestIdRef.current += 1;
       finishedRequestRef.current = -1;
       isTransitioningRef.current = false;
+      transitionCtrlRef.current.finishTransition(transitionId);
       transitionCtrlRef.current.beginPlayback({ song: r.song, upcoming: qsRef.current?.upcoming });
       seek(0);
       resume();
@@ -1753,7 +1755,7 @@ export const AudioProvider = ({ children }) => {
   };
 
   const previousTrack = () => {
-    const r = previous(qsRef.current, { currentTime, restartThreshold: 3 });
+    const r = previous(qsRef.current, { currentTime: getActiveTime(), restartThreshold: 3 });
     if (r.status === 'restart') {
       playRequestIdRef.current += 1;
       finishedRequestRef.current = -1;
