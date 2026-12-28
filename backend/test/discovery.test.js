@@ -4,8 +4,8 @@ import jwt from 'jsonwebtoken';
 import { config } from '../src/config/env.js';
 import app from '../src/app.js';
 import { db } from '../src/prisma/client.js';
-import { getPersonalizedRecommendations, evaluateOfflineBaseline } from '../src/services/discovery/discoveryEngine.js';
-import { buildMoodJourney, resolveMood } from '../src/services/discovery/moodUniverse.js';
+import { getPersonalizedRecommendations, evaluateOfflineBaseline, learnUserTasteSignals } from '../src/services/discovery/discoveryEngine.js';
+import { MOOD_UNIVERSE, buildMoodJourney, resolveMood, classifyTamilTrack } from '../src/services/discovery/moodUniverse.js';
 import { buildSongDna } from '../src/services/discovery/songDna.js';
 import { analyzeMusicMemory, buildTimeMachine } from '../src/services/discovery/memoryAndTimeMachine.js';
 import { runDiscoveryAssistant } from '../src/services/discovery/livingPlaylistAndAssistant.js';
@@ -223,11 +223,111 @@ const catalog = [
         limit: 3,
       });
       assert.ok(fallbackRec.items.length > 0);
-      assert.equal(fallbackRec.algorithmVersion, 'node-hybrid-fallback-v1');
+      assert.equal(fallbackRec.algorithmVersion, 'node-hybrid-fallback-v4');
     } finally {
       if (prevMlUrl === undefined) delete process.env.ML_SERVICE_URL;
       else process.env.ML_SERVICE_URL = prevMlUrl;
     }
+
+    // 8. All 12 moods produce distinct top collections + transparent fallback on limited metadata
+    const moodCatalog = [
+      { id: 'mc1', title: 'Pirivu Kanneer', artist: 'Sad Singer', mood: 'heartbreak', energy: 0.25, tempo: 72 },
+      { id: 'mc2', title: 'Kadhal Anbe', artist: 'Love Singer', mood: 'love', energy: 0.55, tempo: 98 },
+      { id: 'mc3', title: 'Munbe Vaa', artist: 'Shreya Ghoshal', composer: 'A. R. Rahman', mood: 'romantic', energy: 0.45, tempo: 88 },
+      { id: 'mc4', title: 'Mazhai Saral', artist: 'Rain Singer', mood: 'rainy-night', energy: 0.34, tempo: 82 },
+      { id: 'mc5', title: 'Kaalai Thendral', artist: 'Morning Singer', mood: 'peaceful-morning', energy: 0.28, tempo: 76 },
+      { id: 'mc6', title: 'Vetri Power', artist: 'Anirudh', mood: 'motivation', energy: 0.90, tempo: 135 },
+      { id: 'mc7', title: 'Payanam Highway', artist: 'Travel Singer', mood: 'travel', energy: 0.66, tempo: 112 },
+      { id: 'mc8', title: 'Kuthu Party Beat', artist: 'Dance Singer', mood: 'celebration', energy: 0.94, tempo: 142 },
+      { id: 'mc9', title: 'Soft Acoustic Chill', artist: 'Chill Singer', mood: 'relaxation', energy: 0.24, tempo: 70 },
+      { id: 'mc10', title: 'Thanimai Silence', artist: 'Soul Singer', mood: 'loneliness', energy: 0.20, tempo: 68 },
+      { id: 'mc11', title: 'Ilaiyaraaja Classic 90s', artist: 'SPB', year: 1995, mood: 'nostalgia', energy: 0.48, tempo: 95 },
+      { id: 'mc12', title: 'Nila Midnight Dream', artist: 'Night Singer', mood: 'late-night', energy: 0.30, tempo: 74 },
+    ];
+    const topIds = new Set();
+    for (const m of MOOD_UNIVERSE) {
+      const mRec = await getPersonalizedRecommendations({
+        userId: null,
+        catalog: moodCatalog,
+        targetMood: m.id,
+        intensity: 0.8,
+        limit: 3,
+      });
+      assert.ok(mRec.items.length > 0);
+      topIds.add(mRec.items[0].id);
+      assert.ok(mRec.items[0].explanation.includes(m.label), `Expected explanation for ${m.label}, got ${mRec.items[0].explanation}`);
+    }
+    assert.equal(topIds.size, 12, 'All 12 moods must select distinct #1 tracks');
+
+    const emptyMetaRec = await getPersonalizedRecommendations({
+      userId: null,
+      catalog: [{ id: 'plain1', title: 'Untitled Track', artist: 'Unknown' }],
+      targetMood: 'rainy-night',
+      limit: 1,
+    });
+    assert.ok(emptyMetaRec.items[0].explanation.includes('limited mood metadata'));
+
+    // 9. Duplicate suppression, session refresh, Like boost & Skip suppression
+    const dupAndRefreshCatalog = [
+      { id: 'd1', title: 'Munbe Vaa (From "Sillunu Oru Kaadhal")', artist: 'Shreya Ghoshal', composer: 'A. R. Rahman', mood: 'romantic', energy: 0.45, tempo: 88 },
+      { id: 'd2', title: 'Munbe Vaa', artist: 'Shreya Ghoshal', composer: 'A. R. Rahman', mood: 'romantic', energy: 0.45, tempo: 88 },
+      { id: 'd3', title: 'Vaseegara', artist: 'Bombay Jayashri', composer: 'Harris Jayaraj', mood: 'romantic', energy: 0.44, tempo: 86 },
+      { id: 'd4', title: 'Kaathalae Kaathalae', artist: 'Chinmayi', composer: 'Govind Vasantha', mood: 'romantic', energy: 0.42, tempo: 84 },
+    ];
+    const dedupRec = await getPersonalizedRecommendations({ userId: null, catalog: dupAndRefreshCatalog, targetMood: 'romantic', limit: 4 });
+    assert.equal(dedupRec.items.length, 3, 'Duplicate Munbe Vaa variant must be collapsed');
+
+    const refreshed = await getPersonalizedRecommendations({
+      userId: null,
+      catalog: dupAndRefreshCatalog,
+      targetMood: 'romantic',
+      excludeIds: [dedupRec.items[0].id],
+      limit: 3,
+    });
+    assert.notEqual(refreshed.items[0].id, dedupRec.items[0].id, 'Session refresh must rotate top track');
+
+    // 10. Confidence-based Tamil language classification & non-Tamil filtering
+    assert.equal(classifyTamilTrack({ id: 't1', title: 'முன்பே வா', artist: 'Shreya' }).status, 'tamil');
+    assert.equal(classifyTamilTrack({ id: 't2', title: 'Munbe Vaa', composer: 'A. R. Rahman' }).status, 'tamil');
+    assert.equal(classifyTamilTrack({ id: 'h1', title: 'Kabira', artist: 'Arijit Singh', language: 'hindi' }).status, 'non_tamil');
+    assert.equal(classifyTamilTrack({ id: 'e1', title: 'Get You (feat. Kali Uchis)', artist: 'Daniel Caesar' }).status, 'non_tamil');
+    assert.equal(classifyTamilTrack({ id: 'u1', title: 'Independent Acoustic', artist: 'New Indie Artist' }).status, 'unknown');
+
+    const mixedLangCatalog = [
+      { id: 'tam1', title: 'Mazhai Kuruvi', artist: 'A. R. Rahman', composer: 'A. R. Rahman', mood: 'rainy-night' },
+      { id: 'unk1', title: 'Indigo Breeze', artist: 'Indie Artist', mood: 'rainy-night' },
+      { id: 'hin1', title: 'Tum Se Hi', artist: 'Pritam', language: 'hindi', mood: 'rainy-night' },
+      { id: 'eng1', title: 'You Say', artist: 'Taylor Swift', language: 'english', mood: 'rainy-night' },
+    ];
+    const filteredRec = await getPersonalizedRecommendations({ userId: null, catalog: mixedLangCatalog, targetMood: 'rainy-night', limit: 10 });
+    const filteredIds = filteredRec.items.map((x) => x.id);
+    assert.ok(filteredIds.includes('tam1'), 'Tamil track kept');
+    assert.ok(filteredIds.includes('unk1'), 'Unknown-language track NOT auto-rejected');
+    assert.ok(!filteredIds.includes('hin1'), 'Hindi track filtered out');
+    assert.ok(!filteredIds.includes('eng1'), 'English track filtered out');
+    assert.equal(filteredRec.filteredNonTamilCount, 2);
+    assert.ok(filteredRec.notice && filteredRec.notice.includes('Tamil-eligible tracks'));
+
+    // 11. Phase 19 personalization: taste learning, repetition fatigue, cold-start & isolation
+    const tasteCatalog = [
+      { id: 'p1', title: 'Track Rahman 1', artist: 'Singer X', composer: 'A. R. Rahman', genre: 'Melody', year: 2010 },
+      { id: 'p2', title: 'Track Rahman 2', artist: 'Singer Y', composer: 'A. R. Rahman', genre: 'Melody', year: 2014 },
+      { id: 'p3', title: 'Track Anirudh 1', artist: 'Anirudh Ravichander', composer: 'Anirudh Ravichander', genre: 'Mass', year: 2023 },
+    ];
+    const learned = learnUserTasteSignals({
+      feedback: [{ trackId: 'p1', feedbackType: 'like' }, { trackId: 'p3', feedbackType: 'skip' }],
+      history: [
+        { songId: 'p1', playedAt: new Date(Date.now() - 3600000) },
+        { songId: 'p1', playedAt: new Date(Date.now() - 7200000) },
+        { songId: 'p1', playedAt: new Date(Date.now() - 10800000) },
+      ],
+      songsById: Object.fromEntries(tasteCatalog.map((s) => [s.id, s])),
+    });
+    assert.ok(learned.composerWeights['a. r. rahman'] > 0);
+    assert.ok(learned.recentTrackIds.has('p1'), 'Over-repeated recent track flagged for repetition fatigue');
+
+    const coldRec = await getPersonalizedRecommendations({ userId: null, catalog: tasteCatalog, limit: 3 });
+    assert.equal(coldRec.items.length, 3);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

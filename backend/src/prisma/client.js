@@ -532,6 +532,10 @@ class InMemoryDb {
       if (where?.mood) list = list.filter((r) => r.mood === where.mood);
       return list.map((r) => ({ ...r }));
     },
+    count: async ({ where } = {}) => {
+      if (!where?.mood) return this._trackFeatures.size;
+      return [...this._trackFeatures.values()].filter((r) => r.mood === where.mood).length;
+    },
     upsert: async ({ where, update, create }) => {
       const existing = this._trackFeatures.get(where.trackId);
       const next = existing

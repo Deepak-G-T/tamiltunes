@@ -192,11 +192,11 @@ const Discovery = () => {
     }
   }, [feedbackPending, feedbackState, showToast]);
 
-  const loadMood = useCallback(async (moodId, nextIntensity) => {
+  const loadMood = useCallback(async (moodId, nextIntensity, excludeIds = []) => {
     setLoading(true);
     setError('');
     try {
-      const res = await discoveryApi.startMoodSession(moodId, nextIntensity);
+      const res = await discoveryApi.startMoodSession(moodId, nextIntensity, null, excludeIds);
       setMoodResult(res);
     } catch (e) {
       setError(e?.response?.data?.message || 'Could not load mood recommendations.');
@@ -439,13 +439,24 @@ const Discovery = () => {
               className="flex-1 accent-rose-500"
             />
             {moodResult?.tracks?.length > 0 && (
-              <button
-                type="button"
-                onClick={() => playList(moodResult.tracks)}
-                className="press min-h-11 px-4 rounded-full bg-brand-500 text-black text-xs font-bold"
-              >
-                Play Mood Mix
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => loadMood(selectedMood, intensity, (moodResult?.tracks || []).slice(0, 10).map((t) => t.id))}
+                  data-testid="refresh-mood-mix"
+                  className="press min-h-11 px-3.5 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Refresh Mix
+                </button>
+                <button
+                  type="button"
+                  onClick={() => playList(moodResult.tracks)}
+                  className="press min-h-11 px-4 rounded-full bg-brand-500 text-black text-xs font-bold"
+                >
+                  Play Mood Mix
+                </button>
+              </div>
             )}
           </div>
           <div className="grid gap-2.5 sm:grid-cols-2">

@@ -23,12 +23,22 @@ class RecommendRequest(BaseModel):
     candidates: list[dict[str, Any]] = Field(default_factory=list)
     seedTracks: list[dict[str, Any]] = Field(default_factory=list)
     userTrackIds: list[str] = Field(default_factory=list)
+    likedIds: list[str] = Field(default_factory=list)
+    replayedIds: list[str] = Field(default_factory=list)
     skippedIds: list[str] = Field(default_factory=list)
     blockedIds: list[str] = Field(default_factory=list)
+    excludeIds: list[str] = Field(default_factory=list)
+    recentTrackIds: list[str] = Field(default_factory=list)
     preferredArtists: list[str] = Field(default_factory=list)
     preferredComposers: list[str] = Field(default_factory=list)
+    preferredGenres: list[str] = Field(default_factory=list)
+    preferredMoods: list[str] = Field(default_factory=list)
+    artistWeights: dict[str, float] = Field(default_factory=dict)
+    composerWeights: dict[str, float] = Field(default_factory=dict)
+    genreWeights: dict[str, float] = Field(default_factory=dict)
     coOccurrences: dict[str, dict[str, float]] = Field(default_factory=dict)
     targetMood: str | None = None
+    intensity: float = 0.7
     limit: int = 20
 
 
@@ -50,15 +60,25 @@ def recommend(body: RecommendRequest, x_internal_key: str | None = Header(defaul
         body.candidates,
         seed_tracks=body.seedTracks,
         user_track_ids=body.userTrackIds,
+        liked_ids=set(body.likedIds),
+        replayed_ids=set(body.replayedIds),
         skipped_ids=set(body.skippedIds),
         blocked_ids=set(body.blockedIds),
+        exclude_ids=set(body.excludeIds),
+        recent_track_ids=set(body.recentTrackIds),
         preferred_artists=body.preferredArtists,
         preferred_composers=body.preferredComposers,
+        preferred_genres=body.preferredGenres,
+        preferred_moods=body.preferredMoods,
+        artist_weights=body.artistWeights,
+        composer_weights=body.composerWeights,
+        genre_weights=body.genreWeights,
         co_occurrences=body.coOccurrences,
         target_mood=body.targetMood,
+        intensity=body.intensity,
         limit=max(1, min(100, body.limit)),
     )
-    return {"items": items, "algorithmVersion": "hybrid-v1"}
+    return {"items": items, "algorithmVersion": "hybrid-v4"}
 
 
 @app.post("/evaluate")

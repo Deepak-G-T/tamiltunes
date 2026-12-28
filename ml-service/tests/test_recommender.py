@@ -84,3 +84,71 @@ def test_internal_key_auth_enforced_when_configured(monkeypatch):
     assert wrong.status_code == 401
     ok = client.post("/recommend", json={"candidates": []}, headers={"X-Internal-Key": "staging-secret-key"})
     assert ok.status_code == 200
+
+
+def test_all_12_moods_produce_distinct_top_tracks_and_transparent_fallback():
+    mood_tracks = [
+        {"id": "m1", "title": "Pirivu Kanneer", "artist": "Sad Singer", "mood": "heartbreak", "energy": 0.25, "tempo": 72},
+        {"id": "m2", "title": "Kadhal Anbe", "artist": "Love Singer", "mood": "love", "energy": 0.55, "tempo": 98},
+        {"id": "m3", "title": "Munbe Vaa", "artist": "Shreya Ghoshal", "composer": "A. R. Rahman", "mood": "romantic", "energy": 0.45, "tempo": 88},
+        {"id": "m4", "title": "Mazhai Saral", "artist": "Rain Singer", "mood": "rainy-night", "energy": 0.34, "tempo": 82},
+        {"id": "m5", "title": "Kaalai Thendral", "artist": "Morning Singer", "mood": "peaceful-morning", "energy": 0.28, "tempo": 76},
+        {"id": "m6", "title": "Vetri Power", "artist": "Anirudh", "mood": "motivation", "energy": 0.90, "tempo": 135},
+        {"id": "m7", "title": "Payanam Highway", "artist": "Travel Singer", "mood": "travel", "energy": 0.66, "tempo": 112},
+        {"id": "m8", "title": "Kuthu Party Beat", "artist": "Dance Singer", "mood": "celebration", "energy": 0.94, "tempo": 142},
+        {"id": "m9", "title": "Soft Acoustic Chill", "artist": "Chill Singer", "mood": "relaxation", "energy": 0.24, "tempo": 70},
+        {"id": "m10", "title": "Thanimai Silence", "artist": "Soul Singer", "mood": "loneliness", "energy": 0.20, "tempo": 68},
+        {"id": "m11", "title": "Ilaiyaraaja Classic 90s", "artist": "SPB", "year": 1995, "mood": "nostalgia", "energy": 0.48, "tempo": 95},
+        {"id": "m12", "title": "Nila Midnight Dream", "artist": "Night Singer", "mood": "late-night", "energy": 0.30, "tempo": 74},
+    ]
+    moods = ["heartbreak", "love", "romantic", "rainy-night", "peaceful-morning", "motivation", "travel", "celebration", "relaxation", "loneliness", "nostalgia", "late-night"]
+    top_ids = []
+    for m, expected in zip(moods, mood_tracks):
+        ranked = hybrid_rank(mood_tracks, target_mood=m, limit=3)
+        assert ranked[0]["id"] == expected["id"]
+        assert "Matches " in ranked[0]["explanation"]
+        top_ids.append(ranked[0]["id"])
+    assert len(set(top_ids)) == 12
+
+    plain = [{"id": "x1", "title": "Untagged Song", "artist": "Unknown"}]
+    fb = hybrid_rank(plain, target_mood="rainy-night", limit=1)
+    assert "limited mood metadata" in fb[0]["explanation"]
+
+
+def test_duplicate_suppression_session_refresh_and_like_skip_feedback():
+    cands = [
+        {"id": "d1", "title": "Munbe Vaa (From \"Sillunu Oru Kaadhal\")", "artist": "Shreya Ghoshal", "composer": "A. R. Rahman", "mood": "romantic", "energy": 0.45, "tempo": 88},
+        {"id": "d2", "title": "Munbe Vaa", "artist": "Shreya Ghoshal", "composer": "A. R. Rahman", "mood": "romantic", "energy": 0.45, "tempo": 88},
+        {"id": "d3", "title": "Vaseegara", "artist": "Bombay Jayashri", "composer": "Harris Jayaraj", "mood": "romantic", "energy": 0.44, "tempo": 86},
+        {"id": "d4", "title": "Kaathalae Kaathalae", "artist": "Chinmayi", "composer": "Govind Vasantha", "mood": "romantic", "energy": 0.42, "tempo": 84},
+    ]
+    r1 = hybrid_rank(cands, target_mood="romantic", limit=4)
+    assert len(r1) == 3
+    assert r1[0]["algorithmVersion"] == "hybrid-v4"
+
+    r2 = hybrid_rank(cands, target_mood="romantic", exclude_ids={r1[0]["id"]}, limit=3)
+    assert r2[0]["id"] != r1[0]["id"]
+
+    r3 = hybrid_rank(cands, target_mood="romantic", liked_ids={"d4"}, skipped_ids={"d1", "d3"}, limit=3)
+    assert r3[0]["id"] == "d4"
+
+    r4 = hybrid_rank(cands, replayed_ids={"d3"}, skipped_ids={"d1"}, limit=3)
+    assert r4[0]["id"] == "d3"
+    assert r4[0]["score"] > 0
+
+
+def test_personalization_weights_and_repetition_fatigue():
+    cands = [
+        {"id": "p1", "title": "Rahman Track Repeated", "artist": "Singer A", "composer": "A. R. Rahman", "genre": "Melody"},
+        {"id": "p2", "title": "Rahman Track Fresh", "artist": "Singer B", "composer": "A. R. Rahman", "genre": "Melody"},
+        {"id": "p3", "title": "Other Track", "artist": "Singer C", "composer": "Other", "genre": "Folk"},
+    ]
+    ranked = hybrid_rank(
+        cands,
+        composer_weights={"a. r. rahman": 2.0},
+        genre_weights={"melody": 1.2},
+        recent_track_ids={"p1"},
+        limit=3,
+    )
+    assert ranked[0]["id"] == "p2"
+    assert "A. R. Rahman" in ranked[0]["explanation"]

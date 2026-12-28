@@ -5,7 +5,7 @@
  * - Computes leak-free offline evaluation metrics vs popularity baseline
  */
 import { db } from '../../prisma/client.js';
-import { resolveMood, scoreTrackForMood } from './moodUniverse.js';
+import { resolveMood, scoreTrackForMood, deduplicateMoodCatalog, classifyTamilTrack } from './moodUniverse.js';
 
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || '';
 const ML_INTERNAL_KEY = process.env.ML_INTERNAL_KEY || '';
@@ -18,6 +18,7 @@ function trackTokens(song) {
     song?.artist,
     song?.movie,
     song?.album,
+    song?.genre,
     song?.language || 'tamil',
     song?.year ? String(Math.floor(Number(song.year) / 10) * 10) : '',
   ]
@@ -60,24 +61,96 @@ export async function callPythonMlRecommend(payload) {
   }
 }
 
+export function learnUserTasteSignals({
+  pref = null,
+  taste = null,
+  feedback = [],
+  history = [],
+  playEvents = [],
+  songsById = {},
+  now = Date.now(),
+}) {
+  const artistWeights = {};
+  const composerWeights = {};
+  const genreWeights = {};
+  const recentTrackIds = new Set();
+  const playCounts = new Map();
+
+  const addWeight = (map, key, delta) => {
+    const k = String(key || '').trim().toLowerCase();
+    if (!k) return;
+    map[k] = Number(Math.max(-1, Math.min(3, (map[k] || 0) + delta)).toFixed(4));
+  };
+
+  for (const a of pref?.preferredArtists || []) addWeight(artistWeights, a, 1.2);
+  for (const a of taste?.artists || []) addWeight(artistWeights, a, 0.8);
+  for (const c of taste?.composers || []) addWeight(composerWeights, c, 1.0);
+  for (const g of pref?.preferredGenres || []) addWeight(genreWeights, g, 1.0);
+
+  for (const h of [...history, ...playEvents]) {
+    if (!h?.songId) continue;
+    playCounts.set(h.songId, (playCounts.get(h.songId) || 0) + 1);
+    const playedMs = h.playedAt || h.createdAt ? new Date(h.playedAt || h.createdAt).getTime() : now;
+    const ageDays = Math.max(0, (now - playedMs) / 86400000);
+    if (ageDays <= 1.5) recentTrackIds.add(h.songId);
+    const recencyWeight = Math.exp(-ageDays / 14);
+    const song = songsById[h.songId];
+    if (!song) continue;
+    if (song.composer) addWeight(composerWeights, song.composer, 0.45 * recencyWeight);
+    for (const s of Array.isArray(song.singers) && song.singers.length ? song.singers : [song.artist]) {
+      addWeight(artistWeights, s, 0.4 * recencyWeight);
+    }
+    if (song.genre) addWeight(genreWeights, song.genre, 0.35 * recencyWeight);
+  }
+  for (const [sid, count] of playCounts.entries()) {
+    if (count >= 3) recentTrackIds.add(sid);
+  }
+
+  for (const fb of feedback) {
+    const song = songsById[fb?.trackId];
+    if (!song) continue;
+    const sign = fb.feedbackType === 'like' || fb.feedbackType === 'replay' ? 0.85 : fb.feedbackType === 'skip' ? -0.35 : 0;
+    if (!sign) continue;
+    if (song.composer) addWeight(composerWeights, song.composer, sign);
+    for (const s of Array.isArray(song.singers) && song.singers.length ? song.singers : [song.artist]) {
+      addWeight(artistWeights, s, sign * 0.8);
+    }
+    if (song.genre) addWeight(genreWeights, song.genre, sign * 0.7);
+  }
+
+  return { artistWeights, composerWeights, genreWeights, recentTrackIds };
+}
+
 export function rankInNode({
   candidates = [],
   seedTracks = [],
+  likedIds = new Set(),
+  replayedIds = new Set(),
   skippedIds = new Set(),
   blockedIds = new Set(),
+  excludeIds = new Set(),
+  recentTrackIds = new Set(),
   preferredArtists = [],
   preferredComposers = [],
+  preferredGenres = [],
+  preferredMoods = [],
+  artistWeights = {},
+  composerWeights = {},
+  genreWeights = {},
   targetMood = null,
   intensity = 0.7,
   limit = 20,
 }) {
   const prefArt = new Set(preferredArtists.map((a) => String(a).trim().toLowerCase()).filter(Boolean));
   const prefComp = new Set(preferredComposers.map((c) => String(c).trim().toLowerCase()).filter(Boolean));
+  const prefGenres = new Set(preferredGenres.map((g) => String(g).trim().toLowerCase()).filter(Boolean));
+  const prefMoods = new Set(preferredMoods.map((m) => String(m).trim().toLowerCase()).filter(Boolean));
   const seedTokens = seedTracks.map(trackTokens);
   const moodDef = targetMood ? resolveMood(targetMood) : null;
+  const deduped = deduplicateMoodCatalog(candidates).filter((c) => classifyTamilTrack(c).status !== 'non_tamil');
 
   const scored = [];
-  for (const c of candidates) {
+  for (const c of deduped) {
     if (!c?.id || blockedIds.has(c.id)) continue;
     const cTokens = trackTokens(c);
     const contentSim = seedTokens.length
@@ -86,43 +159,71 @@ export function rankInNode({
     const moodScore = moodDef ? scoreTrackForMood(c, moodDef, intensity) : 0;
     const composer = String(c.composer || '').trim();
     const singers = Array.isArray(c.singers) ? c.singers : [];
+    const genre = String(c.genre || '').trim().toLowerCase();
     const compMatch = composer && prefComp.has(composer.toLowerCase());
     const artMatch = singers.some((s) => prefArt.has(String(s).trim().toLowerCase())) || prefArt.has(String(c.artist || '').trim().toLowerCase());
-    const skipPenalty = skippedIds.has(c.id) ? 0.45 : 0;
+    const learnedComp = composer ? Math.min(0.25, Math.max(-0.1, (composerWeights[composer.toLowerCase()] || 0) * 0.12)) : 0;
+    const learnedArt = Math.min(0.22, Math.max(-0.1, Math.max(0, ...[...singers, c.artist].map((s) => (artistWeights[String(s || '').trim().toLowerCase()] || 0) * 0.1))));
+    const learnedGenre = genre ? Math.min(0.15, (genreWeights[genre] || 0) * 0.1 + (prefGenres.has(genre) ? 0.12 : 0)) : 0;
+    const prefMoodBoost = c.mood && prefMoods.has(String(c.mood).toLowerCase()) ? 0.1 : 0;
+    const likeBoost = likedIds.has(c.id) ? 0.15 : 0;
+    const replayBoost = replayedIds.has(c.id) ? 0.14 : 0;
+    const skipPenalty = skippedIds.has(c.id) ? 0.85 : 0;
+    const refreshPenalty = excludeIds.has(c.id) ? 0.65 : 0;
+    const repetitionPenalty = recentTrackIds.has(c.id) ? 0.30 : 0;
+    const langClass = classifyTamilTrack(c);
+    const tamilBoost = langClass.status === 'tamil' ? 0.08 : 0;
+    const popScore = Math.min(1, Math.log1p(Number(c.playCount) || 0) / 6);
+    const coldStartRichness = !seedTokens.length && c.composer && c.year ? 0.05 : 0;
 
     const score = Math.max(
       0,
-      Number((0.55 * contentSim + 0.25 * moodScore + (compMatch ? 0.2 : 0) + (artMatch ? 0.18 : 0) - skipPenalty).toFixed(4))
+      Number(
+        (moodDef
+          ? 0.54 * moodScore + 0.18 * contentSim + 0.08 * popScore + likeBoost + replayBoost + tamilBoost + learnedComp + learnedArt + learnedGenre + prefMoodBoost + (compMatch ? 0.12 : 0) + (artMatch ? 0.12 : 0) - skipPenalty - refreshPenalty - repetitionPenalty
+          : 0.45 * contentSim + 0.15 * popScore + coldStartRichness + likeBoost + replayBoost + tamilBoost + learnedComp + learnedArt + learnedGenre + prefMoodBoost + (compMatch ? 0.18 : 0) + (artMatch ? 0.16 : 0) - skipPenalty - refreshPenalty - repetitionPenalty
+        ).toFixed(4)
+      )
     );
 
     let explanation = 'Recommended Tamil discovery';
-    if (compMatch) explanation = `Similar composer: ${composer}`;
-    else if (artMatch) explanation = `Artist you enjoy: ${singers[0] || c.artist}`;
-    else if (moodDef && moodScore >= 0.3) explanation = `Matches ${moodDef.label} mood`;
-    else if (contentSim >= 0.25) explanation = 'Based on your listening history';
+    if (moodDef && moodScore >= 0.22 && (compMatch || artMatch || learnedComp >= 0.12)) {
+      explanation = `Matches ${moodDef.label} mood · ${compMatch || learnedComp >= 0.12 ? `Composer: ${composer}` : `Artist: ${singers[0] || c.artist}`}`;
+    } else if (moodDef && moodScore >= 0.22) {
+      explanation = moodDef.id === 'nostalgia' && Number(c.year) > 0 && Number(c.year) <= 2011
+        ? `Matches ${moodDef.label} mood (${c.year} classic)`
+        : `Matches ${moodDef.label} mood`;
+    } else if (compMatch || learnedComp >= 0.12) explanation = `Matches your favourite composer: ${composer}`;
+    else if (artMatch || learnedArt >= 0.1) explanation = `Artist you enjoy: ${singers[0] || c.artist}`;
+    else if (contentSim >= 0.25) explanation = 'Inspired by your recent listens';
+    else if (moodDef) explanation = 'Popular Tamil discovery (limited mood metadata)';
     else if (c.movie || c.album) explanation = `From ${c.movie || c.album}`;
 
     scored.push({
       ...c,
       score,
       explanation,
-      algorithmVersion: 'node-hybrid-fallback-v1',
+      algorithmVersion: 'node-hybrid-fallback-v4',
     });
   }
 
   scored.sort((a, b) => b.score - a.score);
-  // Artist diversity cap (max 2 per primary artist in top slice)
+  // Artist & composer diversity cap
   const counts = new Map();
+  const compCounts = new Map();
   const out = [];
   const deferred = [];
   for (const item of scored) {
     const key = String((item.singers?.[0] || item.artist || '')).trim().toLowerCase();
+    const compKey = String(item.composer || '').trim().toLowerCase();
     const n = counts.get(key) || 0;
-    if (key && n >= 2) {
+    const cn = compCounts.get(compKey) || 0;
+    if ((key && n >= 2) || (compKey && scored.length >= 6 && cn >= 3)) {
       deferred.push(item);
       continue;
     }
     if (key) counts.set(key, n + 1);
+    if (compKey) compCounts.set(compKey, cn + 1);
     out.push(item);
     if (out.length >= limit) break;
   }
@@ -136,49 +237,106 @@ export async function getPersonalizedRecommendations({
   seedTracks = [],
   targetMood = null,
   intensity = 0.7,
+  excludeIds = [],
   limit = 20,
 }) {
-  const pref = userId ? await db.userMusicPreference?.findUnique?.({ where: { userId } }).catch(() => null) : null;
-  const taste = userId ? await db.userTaste?.findUnique?.({ where: { userId } }).catch(() => null) : null;
+  const [pref, taste] = userId
+    ? await Promise.all([
+        db.userMusicPreference?.findUnique?.({ where: { userId } }).catch(() => null),
+        db.userTaste?.findUnique?.({ where: { userId } }).catch(() => null),
+      ])
+    : [null, null];
   const consent = pref ? pref.personalizationConsent !== false : true;
 
-  const feedback = consent && userId
-    ? await db.discoveryFeedback?.findMany?.({ where: { userId }, take: 200 }).catch(() => [])
-    : [];
+  const [feedback, history, playEvents] = consent && userId
+    ? await Promise.all([
+        db.discoveryFeedback?.findMany?.({ where: { userId }, take: 200 }).catch(() => []),
+        db.listeningHistory?.findMany?.({ where: { userId }, take: 150 }).catch(() => []),
+        db.playEvent?.findMany?.({ where: { userId }, take: 250 }).catch(() => []),
+      ])
+    : [[], [], []];
+
+  const likedIds = new Set(feedback.filter((f) => f.feedbackType === 'like').map((f) => f.trackId));
+  const replayedIds = new Set(feedback.filter((f) => f.feedbackType === 'replay').map((f) => f.trackId));
   const skippedIds = new Set(feedback.filter((f) => f.feedbackType === 'skip').map((f) => f.trackId));
   const blockedIds = new Set(feedback.filter((f) => f.feedbackType === 'hide').map((f) => f.trackId));
+  const excludeSet = new Set(Array.isArray(excludeIds) ? excludeIds.filter(Boolean) : []);
 
   const preferredArtists = consent ? [...new Set([...(pref?.preferredArtists || []), ...(taste?.artists || [])])] : [];
   const preferredComposers = consent ? [...new Set([...(taste?.composers || [])])] : [];
+  const preferredGenres = consent ? [...new Set([...(pref?.preferredGenres || [])])] : [];
+  const preferredMoods = consent ? [...new Set([...(pref?.preferredMoods || [])])] : [];
   const effectiveSeeds = consent ? seedTracks : [];
 
+  const rawDeduped = deduplicateMoodCatalog(catalog);
+  const tamilEligibleCatalog = rawDeduped.filter((c) => classifyTamilTrack(c).status !== 'non_tamil');
+  const filteredNonTamilCount = rawDeduped.length - tamilEligibleCatalog.length;
+  const songsById = Object.fromEntries(tamilEligibleCatalog.map((s) => [s.id, s]));
+  const learned = consent
+    ? learnUserTasteSignals({ pref, taste, feedback, history, playEvents, songsById })
+    : { artistWeights: {}, composerWeights: {}, genreWeights: {}, recentTrackIds: new Set() };
+
+  const mlCandidates = tamilEligibleCatalog.slice(0, 200).map((c) => ({
+    ...c,
+    mood: c.mood || c.trackFeature?.mood || undefined,
+    energy: c.energy ?? c.trackFeature?.energy ?? undefined,
+    tempo: c.tempo ?? c.trackFeature?.tempo ?? undefined,
+    genre: c.genre || c.trackFeature?.featureVector?.genre || undefined,
+    moodQueryMatch: c._moodQueryMatch || undefined,
+  }));
+
   const mlResult = await callPythonMlRecommend({
-    candidates: catalog.slice(0, 200),
+    candidates: mlCandidates,
     seedTracks: effectiveSeeds,
     userTrackIds: effectiveSeeds.map((s) => s.id),
+    likedIds: [...likedIds],
+    replayedIds: [...replayedIds],
     skippedIds: [...skippedIds],
     blockedIds: [...blockedIds],
+    excludeIds: [...excludeSet],
+    recentTrackIds: [...learned.recentTrackIds],
     preferredArtists,
     preferredComposers,
-    targetMood,
-    limit,
-  });
-
-  const items = mlResult?.items || rankInNode({
-    candidates: catalog,
-    seedTracks: effectiveSeeds,
-    skippedIds,
-    blockedIds,
-    preferredArtists,
-    preferredComposers,
+    preferredGenres,
+    preferredMoods,
+    artistWeights: learned.artistWeights,
+    composerWeights: learned.composerWeights,
+    genreWeights: learned.genreWeights,
     targetMood,
     intensity,
     limit,
   });
 
+  const items = mlResult?.items || rankInNode({
+    candidates: tamilEligibleCatalog,
+    seedTracks: effectiveSeeds,
+    likedIds,
+    replayedIds,
+    skippedIds,
+    blockedIds,
+    excludeIds: excludeSet,
+    recentTrackIds: learned.recentTrackIds,
+    preferredArtists,
+    preferredComposers,
+    preferredGenres,
+    preferredMoods,
+    artistWeights: learned.artistWeights,
+    composerWeights: learned.composerWeights,
+    genreWeights: learned.genreWeights,
+    targetMood,
+    intensity,
+    limit,
+  });
+
+  const notice = filteredNonTamilCount > 0 && items.length < 5
+    ? `Showing ${items.length} Tamil-eligible tracks (${filteredNonTamilCount} non-Tamil results filtered out).`
+    : null;
+
   return {
     items,
-    algorithmVersion: mlResult?.algorithmVersion || 'node-hybrid-fallback-v1',
+    filteredNonTamilCount,
+    notice,
+    algorithmVersion: mlResult?.algorithmVersion || 'node-hybrid-fallback-v4',
     mlServiceUsed: Boolean(mlResult),
     personalizationConsent: consent,
   };

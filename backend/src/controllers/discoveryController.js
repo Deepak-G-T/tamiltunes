@@ -6,6 +6,8 @@
 import { db } from '../prisma/client.js';
 import { musicService } from '../services/music/providerManager.js';
 import { getPersonalizedRecommendations } from '../services/discovery/discoveryEngine.js';
+import { enrichTrackMetadata } from '../services/discovery/catalogueEnrichment.js';
+import { buildCatalogueAuditReport, isStagingDiagnosticsEnabled } from '../services/discovery/catalogueAudit.js';
 import { MOOD_UNIVERSE, buildMoodJourney, resolveMood } from '../services/discovery/moodUniverse.js';
 import { buildSongDna } from '../services/discovery/songDna.js';
 import { analyzeMusicMemory, buildTimeMachine } from '../services/discovery/memoryAndTimeMachine.js';
@@ -31,15 +33,21 @@ export function normalizeDiscoveryTrack(song) {
   const singers = existingSingers.length ? existingSingers : splitArtistNames(song.artist);
   const artist = (song.artist && String(song.artist).trim()) || singers.join(', ');
   const composer = (song.composer && String(song.composer).trim()) || '';
+  const rawYear = Number(song.year);
+  const year = Number.isFinite(rawYear) && rawYear >= 1940 && rawYear <= 2035 ? rawYear : undefined;
+  const language = song.language ? String(song.language).trim().toLowerCase() : undefined;
   return {
     ...song,
     artist,
     singers,
     composer,
+    ...(year !== undefined ? { year } : {}),
+    ...(language ? { language } : {}),
   };
 }
 
-async function loadCatalogAndUserContext(userId, seedTrackId = null) {
+async function loadCatalogAndUserContext(userId, seedTrackId = null, { targetMood = null } = {}) {
+  const moodDef = targetMood ? resolveMood(targetMood) : null;
   let songs = await db.song.findMany({ where: { isHidden: false }, take: 150 }).catch(() => []);
   if (!songs.length) {
     try {
@@ -49,7 +57,57 @@ async function loadCatalogAndUserContext(userId, seedTrackId = null) {
       songs = [];
     }
   }
-  songs = songs.map(normalizeDiscoveryTrack).filter((s) => s?.id);
+
+  // Enrich with mood-specific provider tracks when a Mood Universe category is requested
+  if (moodDef?.query) {
+    try {
+      const moodRes = await musicService.searchTracks(moodDef.query, { limit: 20 });
+      const moodTracks = (moodRes?.results || moodRes?.songs || []).map((t) => ({
+        ...t,
+        _moodQueryMatch: moodDef.id,
+      }));
+      const seenIds = new Set(moodTracks.map((t) => t?.id).filter(Boolean));
+      songs = [...moodTracks, ...songs.filter((s) => s?.id && !seenIds.has(s.id))];
+    } catch {
+      // Keep base catalog when mood provider search fails
+    }
+  }
+
+  // Merge TrackFeature mood/tempo/energy metadata & user context in parallel
+  const [featureRows, history, playEvents, favorites] = await Promise.all([
+    db.trackFeature?.findMany?.({
+      take: 300,
+      select: { trackId: true, mood: true, tempo: true, energy: true, featureVector: true },
+    }).catch(() => []) || [],
+    userId ? (db.listeningHistory?.findMany?.({ where: { userId }, take: 100 }).catch(() => []) || []) : [],
+    userId ? (db.playEvent?.findMany?.({ where: { userId }, take: 200 }).catch(() => []) || []) : [],
+    userId ? (db.favorite?.findMany?.({ where: { userId }, take: 100 }).catch(() => []) || []) : [],
+  ]);
+  const featureByTrack = new Map(featureRows.filter((f) => f?.trackId).map((f) => [f.trackId, f]));
+
+  songs = songs
+    .map(normalizeDiscoveryTrack)
+    .filter((s) => s?.id)
+    .map((s) => {
+      const tf = featureByTrack.get(s.id) || null;
+      const fv = tf?.featureVector && typeof tf.featureVector === 'object' ? tf.featureVector : {};
+      const merged = tf
+        ? {
+            ...s,
+            mood: s.mood || tf.mood || undefined,
+            energy: s.energy ?? tf.energy ?? undefined,
+            tempo: s.tempo ?? tf.tempo ?? undefined,
+            genre: s.genre || fv.genre || undefined,
+            composer: s.composer || fv.composer || undefined,
+            album: s.album || fv.album || undefined,
+            year: s.year || fv.year || undefined,
+            language: s.language || (fv.language && fv.language !== 'unknown' ? fv.language : undefined),
+            trackFeature: tf,
+          }
+        : s;
+      const enriched = enrichTrackMetadata(merged, { existingFeature: tf });
+      return enriched ? { ...merged, ...enriched.normalizedSong, mood: merged.mood || enriched.trackFeaturePayload.mood || undefined, trackFeature: tf || enriched.trackFeaturePayload } : merged;
+    });
   const songsById = Object.fromEntries(songs.map((s) => [s.id, s]));
 
   let seedTrack = seedTrackId ? songsById[seedTrackId] || null : null;
@@ -61,15 +119,6 @@ async function loadCatalogAndUserContext(userId, seedTrackId = null) {
     } catch {
       seedTrack = null;
     }
-  }
-
-  let history = [];
-  let playEvents = [];
-  let favorites = [];
-  if (userId) {
-    history = await db.listeningHistory?.findMany?.({ where: { userId }, take: 100 }).catch(() => []) || [];
-    playEvents = await db.playEvent?.findMany?.({ where: { userId }, take: 200 }).catch(() => []) || [];
-    favorites = await db.favorite?.findMany?.({ where: { userId }, take: 100 }).catch(() => []) || [];
   }
 
   const seedIds = [...new Set([...favorites.map((f) => f.songId), ...history.slice(0, 10).map((h) => h.songId)])];
@@ -106,7 +155,7 @@ export const getDiscoveryRecommendations = async (req, res, next) => {
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
     const mood = req.query.mood ? String(req.query.mood) : null;
     const intensity = req.query.intensity ? Number(req.query.intensity) : 0.7;
-    const { songs, seedTracks } = await loadCatalogAndUserContext(userId);
+    const { songs, seedTracks } = await loadCatalogAndUserContext(userId, null, { targetMood: mood });
     const rec = await getPersonalizedRecommendations({ userId, catalog: songs, seedTracks, targetMood: mood, intensity, limit });
 
     if (userId && rec.items.length && db.recommendationLog?.create) {
@@ -187,7 +236,7 @@ export const postDiscoveryFeedback = async (req, res, next) => {
 export const postMoodSession = async (req, res, next) => {
   try {
     const userId = req.user?.id;
-    const { mood, intensity = 0.7, journeySteps } = req.body || {};
+    const { mood, intensity = 0.7, journeySteps, excludeIds = [] } = req.body || {};
     const moodDef = resolveMood(mood);
     if (!moodDef) {
       return res.status(400).json({ success: false, message: 'Unsupported mood' });
@@ -196,13 +245,14 @@ export const postMoodSession = async (req, res, next) => {
     if (userId && db.moodSession?.create) {
       await db.moodSession.create({ data: { userId, mood: moodDef.id, intensity: clampedIntensity } }).catch(() => null);
     }
-    const { songs, seedTracks } = await loadCatalogAndUserContext(userId);
+    const { songs, seedTracks } = await loadCatalogAndUserContext(userId, null, { targetMood: moodDef.id });
     const rec = await getPersonalizedRecommendations({
       userId,
       catalog: songs,
       seedTracks,
       targetMood: moodDef.id,
       intensity: clampedIntensity,
+      excludeIds: Array.isArray(excludeIds) ? excludeIds.slice(0, 100) : [],
       limit: 20,
     });
     const journey = Array.isArray(journeySteps) && journeySteps.length >= 2
@@ -214,6 +264,7 @@ export const postMoodSession = async (req, res, next) => {
         mood: moodDef,
         intensity: clampedIntensity,
         tracks: rec.items,
+        notice: rec.notice || null,
         journey,
       },
     });
@@ -277,7 +328,7 @@ export const getLivingPlaylist = async (req, res, next) => {
   try {
     const userId = req.user?.id || null;
     const mood = req.query.mood ? String(req.query.mood) : null;
-    const { songs, seedTracks } = await loadCatalogAndUserContext(userId);
+    const { songs, seedTracks } = await loadCatalogAndUserContext(userId, null, { targetMood: mood });
     const data = await generateLivingPlaylist({ userId, catalog: songs, seedTracks, mood, limit: 20 });
     res.json({ success: true, data });
   } catch (err) {
@@ -329,6 +380,21 @@ export const deleteDiscoveryHistory = async (req, res, next) => {
       db.moodSession?.deleteMany?.({ where: { userId } }).catch(() => null),
     ]);
     res.json({ success: true, message: 'Listening history and discovery signals cleared.' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getAdminCatalogueAudit = async (req, res, next) => {
+  try {
+    if (!isStagingDiagnosticsEnabled()) {
+      return res.status(404).json({
+        success: false,
+        message: 'Catalogue audit diagnostic endpoint is enabled only on staging.',
+      });
+    }
+    const report = await buildCatalogueAuditReport(db);
+    res.json({ success: true, data: report });
   } catch (err) {
     next(err);
   }

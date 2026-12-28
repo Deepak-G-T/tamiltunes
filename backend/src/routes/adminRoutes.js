@@ -2,6 +2,7 @@ import express from 'express';
 import { requireAdmin } from '../middleware/requireAdmin.js';
 import * as adminCtrl from '../controllers/adminController.js';
 import { listAdminReports, getAdminReport, updateAdminReportStatus } from '../controllers/songReportController.js';
+import { getAdminCatalogueAudit } from '../controllers/discoveryController.js';
 
 const router = express.Router();
 
@@ -56,5 +57,8 @@ router.get('/missing-songs', adminCtrl.listMissingSongQueries);
 router.get('/reports', listAdminReports);
 router.get('/reports/:id', getAdminReport);
 router.patch('/reports/:id', updateAdminReportStatus);
+
+// 12. Staging-only AI Discovery Catalogue Diagnostics
+router.get('/discovery/catalogue-audit', getAdminCatalogueAudit);
 
 export default router;
