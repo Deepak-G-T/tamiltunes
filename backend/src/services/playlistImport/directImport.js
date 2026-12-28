@@ -3,6 +3,8 @@ import { randomUUID, createHash } from 'node:crypto';
 import { db } from '../../prisma/client.js';
 import { CURATED_TAMIL_SONGS } from '../music/localAudioProvider.js';
 import { musicService } from '../music/providerManager.js';
+import { isCompilationAlbumName, isValidSongArtworkUrl } from '../music/songMetadata.js';
+import { detectLanguage } from '../music/searchHelpers.js';
 import { resolveSongs } from '../queueState/resolve.js';
 import { getSignalsStore } from '../related/signalsStore.js';
 import {
@@ -249,6 +251,13 @@ function classify(data, dest, skippedIndices = new Set()) {
             : 'Close spelling'
           : undefined,
       songId: status === 'Skipped' ? undefined : (linkedId || plannedId || match?.id),
+      image: match && isValidSongArtworkUrl(match.image) && !isCompilationAlbumName(match.album)
+        ? match.image
+        : (isValidSongArtworkUrl(t.image) && t.image !== data.image ? t.image : null),
+      ...(match?.album ? { album: match.album } : {}),
+      ...(match?.singers ? { singers: match.singers } : {}),
+      ...(match?.composer ? { composer: match.composer } : {}),
+      ...(match?.language ? { language: match.language } : {}),
       status,
     };
   });
@@ -369,7 +378,8 @@ async function save(
   userId,
   { id, data, required, publicAtPreview },
   name,
-  overrides
+  overrides,
+  { description = '', tamilOnly = false } = {}
 ) {
   const dest = await destination(client, id, userId, required);
   if (!publicAtPreview && dest.playlist?.isPublic)
@@ -412,18 +422,30 @@ async function save(
     }
   }
   const rows = classify({ ...data, matches }, dest, skippedIndices);
-  const additions = rows.filter((t) =>
+  let rejectedLanguage = 0;
+  const filteredRows = rows.map((t, i) => {
+    if (!tamilOnly || !['Matched', 'Unmatched'].includes(t.status)) return t;
+    const m = matches[i];
+    const lang = String(m?.language || t.language || detectLanguage(m || t) || '').trim().toLowerCase();
+    if (lang && lang !== 'tamil' && lang !== 'other' && lang !== 'unknown') {
+      rejectedLanguage += 1;
+      return { ...t, status: 'Skipped', songId: undefined };
+    }
+    return t;
+  });
+  const additions = filteredRows.filter((t) =>
     ['Matched', 'Unmatched'].includes(t.status)
   );
   const playable = additions.filter((t) => t.songId);
   const result = {
-    ...statistics(rows),
+    ...statistics(filteredRows),
+    rejectedLanguage,
     added: additions.length,
     truncated: !!data.truncated,
   };
   if (!additions.length) {
     if (!dest.playlist)
-      throw new ImportError(422, 'No available tracks to import.');
+      throw new ImportError(422, rejectedLanguage > 0 ? 'No verified Tamil songs to import.' : 'No available tracks to import.');
     return { ...result, playlist: { id, name: dest.playlist.name } };
   }
   if ((await getDailyImportCount(userId, client)) >= MAX_DAILY_IMPORTS)
@@ -434,6 +456,7 @@ async function save(
       data: {
         id,
         name: name || data.title.slice(0, 100),
+        ...(description ? { description } : data.description ? { description: String(data.description).slice(0, 500) } : {}),
         userId,
         isPublic: false,
       },
@@ -484,7 +507,7 @@ async function save(
   );
   return { ...result, playlist: { id, name: playlist.name } };
 }
-export async function confirm(userId, { previewId, name, overrides }) {
+export async function confirm(userId, { previewId, name, description, tamilOnly, overrides }) {
   const entry = ownedPreview(userId, previewId);
-  return serializeImport(userId, (tx) => save(tx, userId, entry, name, overrides));
+  return serializeImport(userId, (tx) => save(tx, userId, entry, name, overrides, { description, tamilOnly }));
 }

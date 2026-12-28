@@ -1,5 +1,10 @@
 import { mediaArtwork } from '../lib/mediaSession';
 import { normalizeSongMetadata } from '../lib/songMetadata';
+import {
+  sanitizeSongForImmediateDisplay,
+  needsCanonicalArtworkResolution,
+  resolveCanonicalSong,
+} from '../lib/artworkResolver';
 import React, { createContext, useContext, useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import api from '../services/api';
 import YouTubePlayer from '../components/player/YouTubePlayer';
@@ -342,16 +347,32 @@ export const AudioProvider = ({ children }) => {
       };
     }
     playRequestIdRef.current += 1; // cancel any in-flight play attempt
+    const restoreRequestId = playRequestIdRef.current;
+    const displayRestored = sanitizeSongForImmediateDisplay(song);
+    if (nextState?.current?.id === song.id) {
+      nextState = { ...nextState, current: displayRestored };
+    }
     audioRef.current?.pause();
     ytPlayerRef.current?.pause?.();
     updateQs(() => nextState);
-    setCurrentSong(song);
-    currentSongRef.current = song;
+    setCurrentSong(displayRestored);
+    currentSongRef.current = displayRestored;
     setCurrentTime(restored.positionSec);
-    setDuration(song.duration || 0);
+    setDuration(displayRestored.duration || 0);
     setIsPlaying(false);
-    restoredRef.current = { id: song.id, positionSec: restored.positionSec };
+    restoredRef.current = { id: displayRestored.id, positionSec: restored.positionSec };
     lastSavedRef.current = toSaved(nextState, { positionSec: restored.positionSec, deviceId: deviceIdRef.current });
+    if (needsCanonicalArtworkResolution(displayRestored)) {
+      resolveCanonicalSong(song)
+        .then(({ song: resolved, resolved: ok }) => {
+          if (!ok || !resolved) return;
+          if (playRequestIdRef.current !== restoreRequestId || currentSongRef.current?.id !== song.id) return;
+          setCurrentSong(resolved);
+          currentSongRef.current = resolved;
+          updateQs((q) => (q?.current?.id === song.id ? { ...q, current: resolved } : q));
+        })
+        .catch(() => {});
+    }
   }, [updateQs]);
 
   // Another device changed the queue? Looked at when the tab comes back into view (and at most every 30 s): no polling.
@@ -1059,14 +1080,27 @@ export const AudioProvider = ({ children }) => {
     clearEndTimers({ keepTransition: true });
     song._hasRetriedFreshFetch = false; // a song that was refreshed once earlier may be refreshed again
 
+    const displaySong = sanitizeSongForImmediateDisplay(song);
     setPlaybackError(null);
     setExternalPlaybackInfo(null);
     playbackModeRef.current = 'audio'; // every new song starts in audio mode
     setPlaybackModeState('audio');
-    setCurrentSong(song);
-    currentSongRef.current = song;
+    setCurrentSong(displaySong);
+    currentSongRef.current = displaySong;
     setCurrentTime(0);
     logEvent('track_start', { songId: song.id, requestId, trigger: 'startPlayback' });
+
+    if (needsCanonicalArtworkResolution(displaySong)) {
+      resolveCanonicalSong(song)
+        .then(({ song: resolved, resolved: ok }) => {
+          if (!ok || !resolved) return;
+          if (playRequestIdRef.current !== requestId || currentSongRef.current?.id !== song.id) return;
+          setCurrentSong(resolved);
+          currentSongRef.current = resolved;
+          updateQs((q) => (q?.current?.id === song.id ? { ...q, current: resolved } : q));
+        })
+        .catch(() => {});
+    }
 
     const extVid = extractValidVideoId(song);
     if (extPrefsRef.current?.enabled && isNativeApp() && extVid) {

@@ -5,6 +5,9 @@
  */
 import { db } from '../prisma/client.js';
 import { musicService } from '../services/music/providerManager.js';
+import { isCompilationAlbumName, isValidSongArtworkUrl, mergeMetadataFieldByField } from '../services/music/songMetadata.js';
+import { CURATED_TAMIL_SONGS } from '../services/music/localAudioProvider.js';
+import { isSameSong, releaseRank } from '../services/related/identity.js';
 import { getPersonalizedRecommendations } from '../services/discovery/discoveryEngine.js';
 import { enrichTrackMetadata } from '../services/discovery/catalogueEnrichment.js';
 import { buildCatalogueAuditReport, isStagingDiagnosticsEnabled } from '../services/discovery/catalogueAudit.js';
@@ -36,14 +39,27 @@ export function normalizeDiscoveryTrack(song) {
   const rawYear = Number(song.year);
   const year = Number.isFinite(rawYear) && rawYear >= 1940 && rawYear <= 2035 ? rawYear : undefined;
   const language = song.language ? String(song.language).trim().toLowerCase() : undefined;
-  return {
+  let normalized = {
     ...song,
     artist,
     singers,
     composer,
+    image: isValidSongArtworkUrl(song.image) ? song.image : null,
     ...(year !== undefined ? { year } : {}),
     ...(language ? { language } : {}),
   };
+  if (isCompilationAlbumName(normalized.album) || !normalized.image) {
+    const curatedOrig = CURATED_TAMIL_SONGS.find(
+      (o) => o.id !== normalized.id && releaseRank(o) === 0 && isSameSong(normalized, o) && isValidSongArtworkUrl(o.image)
+    );
+    if (curatedOrig) {
+      normalized = mergeMetadataFieldByField(normalized, curatedOrig, { confidence: 0.92 });
+    } else if (isCompilationAlbumName(normalized.album)) {
+      // Do not surface a compilation/collection cover as the song's album artwork
+      normalized = { ...normalized, image: null };
+    }
+  }
+  return normalized;
 }
 
 async function loadCatalogAndUserContext(userId, seedTrackId = null, { targetMood = null } = {}) {

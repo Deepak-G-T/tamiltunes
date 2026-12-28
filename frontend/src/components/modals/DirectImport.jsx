@@ -4,6 +4,8 @@ import { Check, ChevronDown, ChevronUp, ExternalLink, Search, X } from 'lucide-r
 import { provider } from '../../lib/playlistProvider';
 import api from '../../services/api';
 import CoverImage from '../common/CoverImage';
+import SafeImage from '../common/SafeImage';
+import { getVerifiedSongArtwork } from '../../lib/artworkResolver';
 import {
   dedupeCandidatesForDisplay,
   formatDuration,
@@ -36,6 +38,7 @@ export default function DirectImport({ onClose, url, setUrl, onFallback }) {
   const [auth, setAuth] = useState('');
   const [pin, setPin] = useState('');
   const [connected, setConnected] = useState(false);
+  const [tamilOnly, setTamilOnly] = useState(false);
 
   // Manual search modal state
   const [searchIdx, setSearchIdx] = useState(null);
@@ -345,6 +348,7 @@ export default function DirectImport({ onClose, url, setUrl, onFallback }) {
       const payload = {
         previewId: review.previewId,
         name: review.destination ? undefined : name.trim(),
+        tamilOnly,
         ...(overrides.length > 0 ? { overrides } : {}),
       };
       const data = await post('confirm', payload);
@@ -363,6 +367,7 @@ export default function DirectImport({ onClose, url, setUrl, onFallback }) {
         <p>
           {result.skipped ?? result.duplicates + result.unavailable + (result.manuallySkipped || 0)} skipped ·{' '}
           {result.duplicates} duplicates · {result.unavailable} unavailable
+          {result.rejectedLanguage ? ` · ${result.rejectedLanguage} non-Tamil rejected` : ''}
           {result.manuallySkipped ? ` · ${result.manuallySkipped} manually skipped` : ''}
         </p>
         {result.truncated && <p>Counts cover the first 500 tracks only.</p>}
@@ -544,6 +549,16 @@ export default function DirectImport({ onClose, url, setUrl, onFallback }) {
               />
             )}
 
+            <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={tamilOnly}
+                onChange={(e) => setTamilOnly(e.target.checked)}
+                className="rounded accent-brand-500 w-4 h-4"
+              />
+              <span>Tamil-only playlist (reject confirmed non-Tamil songs)</span>
+            </label>
+
             {/* Summary counts & filter bar */}
             <div className="sticky top-0 z-10 bg-[#09090B]/95 backdrop-blur py-2 space-y-2 border-y border-zinc-800">
               <p className="leading-5 text-zinc-300">
@@ -623,7 +638,11 @@ export default function DirectImport({ onClose, url, setUrl, onFallback }) {
                           />
                         )}
                         <div className="w-10 h-10 rounded-lg overflow-hidden bg-zinc-800 flex-shrink-0">
-                          <CoverImage src={displayImage} alt={displayTitle} className="w-full h-full object-cover" />
+                          <SafeImage
+                            src={getVerifiedSongArtwork({ ...row, image: displayImage, album: displayAlbum })}
+                            alt={displayTitle}
+                            className="w-full h-full object-cover"
+                          />
                         </div>
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <p className="font-semibold text-white break-words">{displayTitle}</p>

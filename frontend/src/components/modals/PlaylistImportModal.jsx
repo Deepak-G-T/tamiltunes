@@ -20,6 +20,8 @@ import { provider } from '../../lib/playlistProvider';
 import DirectImport from './DirectImport';
 import api from '../../services/api';
 import CoverImage from '../common/CoverImage';
+import SafeImage from '../common/SafeImage';
+import { getVerifiedSongArtwork } from '../../lib/artworkResolver';
 import {
   parseImportPayload,
   detectExternalPlaylistLink,
@@ -95,7 +97,11 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
   // Playlist metadata
   const [playlistName, setPlaylistName] = useState('Imported Playlist');
+  const [playlistDescription, setPlaylistDescription] = useState('');
   const [isPublic, setIsPublic] = useState(false);
+  const [tamilOnly, setTamilOnly] = useState(false);
+  const [preserveDuplicates, setPreserveDuplicates] = useState(false);
+  const [commitSummary, setCommitSummary] = useState(null);
 
   // Matching state
   const [matchProgress, setMatchProgress] = useState(0);
@@ -145,6 +151,8 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
     setReviewedItems([]);
     setReviewFilter('all');
     setCommitError('');
+    setPlaylistDescription('');
+    setCommitSummary(null);
     setShowAcceptAllModal(false);
     setShowConfirmCommitModal(false);
     onClose();
@@ -233,7 +241,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
       const batch = parsed.songs.slice(i, i + BATCH_SIZE);
       try {
-        const { data } = await api.post('/playlists/import/match', { items: batch });
+        const { data } = await api.post('/playlists/import/match', { items: batch, tamilOnly });
         if (data?.results) {
           allResults.push(...data.results);
         }
@@ -276,6 +284,49 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
     setReviewedItems(reviewRows);
     setReviewFilter('all');
     setStep('review');
+  };
+
+  // Retry only failed/error rows without losing already matched rows
+  const handleRetryFailed = async () => {
+    const failedRows = reviewedItems.filter((r) => r.status === 'error');
+    if (failedRows.length === 0) return;
+    setCommitError('');
+    const updates = new Map();
+    for (let i = 0; i < failedRows.length; i += BATCH_SIZE) {
+      const chunk = failedRows.slice(i, i + BATCH_SIZE);
+      try {
+        const { data } = await api.post('/playlists/import/match', {
+          items: chunk.map((r) => r.query),
+          tamilOnly,
+        });
+        const results = data?.results || [];
+        chunk.forEach((row, k) => {
+          if (results[k]) updates.set(row.index, results[k]);
+        });
+      } catch {
+        // Keep failed status so user can retry again
+      }
+    }
+    if (updates.size > 0) {
+      setReviewedItems((prev) =>
+        prev.map((row) => {
+          const r = updates.get(row.index);
+          if (!r) return row;
+          return {
+            ...row,
+            status: r.status,
+            confidence: r.confidence || r.selected?.confidence || null,
+            score: typeof r.score === 'number' ? r.score : (r.selected?.score ?? null),
+            ambiguous: typeof r.ambiguous === 'boolean' ? r.ambiguous : null,
+            reviewReason: r.reviewReason || null,
+            error: r.error,
+            selected: r.selected,
+            candidates: r.candidates || [],
+            skipped: r.status === 'not_found' || r.status === 'error' || r.status === 'rejected_language',
+          };
+        })
+      );
+    }
   };
 
   // Review calculations
@@ -461,9 +512,11 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
     const chosenSongIds = [];
     for (const r of reviewedItems) {
       if (r.skipped || !r.selected?.id) continue;
-      const canon = r.selected.canonicalId || r.selected.id;
-      if (seenCanonical.has(canon)) continue;
-      seenCanonical.add(canon);
+      if (!preserveDuplicates) {
+        const canon = r.selected.canonicalId || r.selected.id;
+        if (seenCanonical.has(canon)) continue;
+        seenCanonical.add(canon);
+      }
       chosenSongIds.push(r.selected.id);
     }
 
@@ -477,7 +530,10 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
     try {
       const { data } = await api.post('/playlists/import/commit', {
         name: playlistName.trim() || 'Imported Playlist',
+        description: playlistDescription.trim(),
         isPublic,
+        tamilOnly,
+        preserveDuplicates,
         source: sourceType === 'text' ? 'text' : fileType,
         songIds: chosenSongIds,
         counts: {
@@ -490,6 +546,13 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
 
       if (data?.success) {
         setCreatedPlaylist(data.playlist);
+        setCommitSummary({
+          added: data.added ?? chosenSongIds.length,
+          skipped: data.skipped ?? 0,
+          duplicateSkipped: data.duplicateSkipped ?? 0,
+          rejectedLanguage: data.rejectedLanguage ?? 0,
+          unavailable: data.unavailable ?? 0,
+        });
         setStep('success');
         onImported?.(data.playlist);
       } else {
@@ -710,6 +773,37 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                       <span>{isPublic ? 'Public' : 'Private'}</span>
                     </button>
                   </div>
+                  <div className="sm:col-span-3">
+                    <label className="text-[11px] text-zinc-400 font-medium block mb-1">Description (optional)</label>
+                    <input
+                      type="text"
+                      value={playlistDescription}
+                      maxLength={500}
+                      placeholder="Add notes about this playlist..."
+                      onChange={(e) => setPlaylistDescription(e.target.value)}
+                      className="w-full min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-white text-xs focus:outline-none focus:border-brand-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-3 flex flex-wrap items-center gap-4 pt-1">
+                    <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={tamilOnly}
+                        onChange={(e) => setTamilOnly(e.target.checked)}
+                        className="rounded accent-brand-500 w-4 h-4"
+                      />
+                      <span>Tamil-only playlist (reject confirmed non-Tamil songs)</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={preserveDuplicates}
+                        onChange={(e) => setPreserveDuplicates(e.target.checked)}
+                        className="rounded accent-brand-500 w-4 h-4"
+                      />
+                      <span>Keep repeated tracks</span>
+                    </label>
+                  </div>
                 </div>
               </div>
 
@@ -849,8 +943,8 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                               {item.selected ? (
                                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
                                   <div className="w-11 h-11 rounded-lg overflow-hidden flex-shrink-0 bg-zinc-800">
-                                    <CoverImage
-                                      src={item.selected.image}
+                                    <SafeImage
+                                      src={getVerifiedSongArtwork(item.selected)}
                                       alt={item.selected.title}
                                       className="w-full h-full object-cover"
                                     />
@@ -970,8 +1064,8 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                                         }`}
                                       >
                                         <div className="w-9 h-9 rounded-lg overflow-hidden flex-shrink-0 bg-zinc-800">
-                                          <CoverImage
-                                            src={cand.image}
+                                          <SafeImage
+                                            src={getVerifiedSongArtwork(cand)}
                                             alt={cand.title}
                                             className="w-full h-full object-cover"
                                           />
@@ -1011,8 +1105,33 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
               <div>
                 <h3 className="text-base font-bold text-white">Playlist Created!</h3>
                 <p className="text-xs text-zinc-400 mt-1">
-                  "{createdPlaylist.name}" with {stats.included} songs is ready in your Library.
+                  "{createdPlaylist.name}" is ready in your Library.
                 </p>
+                {commitSummary && (
+                  <div className="mt-3 flex flex-wrap justify-center gap-2 text-[11px]">
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 font-semibold">
+                      Imported: {commitSummary.added}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-zinc-800 text-zinc-300">
+                      Skipped: {commitSummary.skipped}
+                    </span>
+                    {commitSummary.duplicateSkipped > 0 && (
+                      <span className="px-2.5 py-1 rounded-full bg-zinc-800 text-zinc-300">
+                        Duplicates: {commitSummary.duplicateSkipped}
+                      </span>
+                    )}
+                    {commitSummary.rejectedLanguage > 0 && (
+                      <span className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300">
+                        Non-Tamil rejected: {commitSummary.rejectedLanguage}
+                      </span>
+                    )}
+                    {commitSummary.unavailable > 0 && (
+                      <span className="px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-300">
+                        Failed/Unavailable: {commitSummary.unavailable}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-center gap-3 pt-2">
@@ -1058,15 +1177,26 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
             >
               Back to Input
             </button>
-            <button
-              type="button"
-              onClick={() => setShowConfirmCommitModal(true)}
-              disabled={stats.included === 0 || isCommitting}
-              className="min-h-[44px] px-5 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-black font-bold text-xs transition-colors inline-flex items-center gap-1.5"
-            >
-              {isCommitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ListMusic className="w-3.5 h-3.5" />}
-              <span>Create playlist ({stats.included} {stats.included === 1 ? 'song' : 'songs'})</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {reviewedItems.some((r) => r.status === 'error') && (
+                <button
+                  type="button"
+                  onClick={handleRetryFailed}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 transition-colors"
+                >
+                  Retry failed
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowConfirmCommitModal(true)}
+                disabled={stats.included === 0 || isCommitting}
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-black font-bold text-xs transition-colors inline-flex items-center gap-1.5"
+              >
+                {isCommitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ListMusic className="w-3.5 h-3.5" />}
+                <span>Create playlist ({stats.included} {stats.included === 1 ? 'song' : 'songs'})</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -1130,7 +1260,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                     className="w-full text-left p-2 rounded-xl bg-zinc-900/70 hover:bg-zinc-800/80 border border-zinc-800 flex items-center gap-2.5 transition-colors"
                   >
                     <div className="w-8 h-8 rounded bg-zinc-800 overflow-hidden flex-shrink-0">
-                      <CoverImage src={song.image} alt={song.title} className="w-full h-full object-cover" />
+                      <SafeImage src={getVerifiedSongArtwork(song)} alt={song.title} className="w-full h-full object-cover" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold text-white truncate">{song.title}</p>

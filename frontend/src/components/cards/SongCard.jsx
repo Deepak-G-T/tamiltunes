@@ -7,6 +7,7 @@ import { useLongPress } from '../../hooks/useLongPress';
 import { haptic } from '../../lib/haptics';
 import { isCompilation } from '../../lib/songIdentity';
 import { normalizeSongMetadata } from '../../lib/songMetadata';
+import { getVerifiedSongArtwork } from '../../lib/artworkResolver';
 
 const OTHER_VERSIONS_LIMIT = 5;
 
@@ -98,7 +99,8 @@ const SongCard = ({ song, playlist, radio = false, showLanguage = false, onAddTo
       {/* Artwork */}
       <div className="relative aspect-square w-full rounded-md overflow-hidden mb-3 md:mb-4 bg-surface-3 shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
         <img
-          src={song.image || MUSIC_COVER_FALLBACK}
+          key={song.id}
+          src={getVerifiedSongArtwork(song) || MUSIC_COVER_FALLBACK}
           alt={song.title}
           loading="lazy"
           referrerPolicy="no-referrer"

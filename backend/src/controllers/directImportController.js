@@ -57,6 +57,8 @@ export function registerDirectImports(router) {
     {
       previewId: z.string().uuid(),
       name: z.string().trim().min(1).max(100).optional(),
+      description: z.string().trim().max(500).optional(),
+      tamilOnly: z.boolean().optional().default(false),
       overrides: z
         .array(
           z.object({

@@ -22,6 +22,7 @@ import { discoveryApi } from '../services/discoveryApi';
 import api from '../services/api';
 import { useAudio } from '../context/AudioContext';
 import SafeImage from '../components/common/SafeImage';
+import { getVerifiedSongArtwork } from '../lib/artworkResolver';
 
 const TABS = [
   { id: 'moods', label: 'Mood Universe', Icon: Sparkles },
@@ -44,7 +45,7 @@ const PRESET_MOODS = ['romantic', 'rainy-night', 'peaceful-morning', 'motivation
 
 const TrackRow = ({ song, onPlay, onQueue, subtitle, onFeedback, feedback, feedbackBusy }) => (
   <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-white/5 transition-colors">
-    <SafeImage src={song.image} alt="" className="w-12 h-12 rounded-lg object-cover bg-surface-4 flex-shrink-0" />
+    <SafeImage src={getVerifiedSongArtwork(song)} alt="" className="w-12 h-12 rounded-lg object-cover bg-surface-4 flex-shrink-0" />
     <div className="min-w-0 flex-1 basis-[calc(100%-4rem)] sm:basis-auto">
       <p dir="auto" className="text-sm font-semibold text-white truncate">{song.title}</p>
       <p dir="auto" className="text-xs text-zinc-400 truncate">{song.artist || (song.singers || []).join(', ')}</p>

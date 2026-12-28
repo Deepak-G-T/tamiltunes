@@ -6,6 +6,8 @@
  */
 
 import { titleSimilarity, isCompilation, primaryArtist, clusterSongs, compareVersions, movieOf } from '../related/identity.js';
+import { isCompilationAlbumName, isValidSongArtworkUrl } from '../music/songMetadata.js';
+import { detectLanguage } from '../music/searchHelpers.js';
 import { musicService } from '../music/providerManager.js';
 import { isYouTubeTrack, matchYouTubeTrack } from './youtubeMatching.js';
 
@@ -138,8 +140,8 @@ export function scoreCandidate(item, candidate) {
     rawScore += albumMatched ? 0.15 : -0.35;
   }
 
-  if (isCompilation(candidate) && !albumMatched) {
-    rawScore -= 0.20;
+  if ((isCompilation(candidate) || isCompilationAlbumName(candidate.album)) && !albumMatched) {
+    rawScore -= 0.25;
   }
 
   // Duration comparison when both have positive duration (seconds)
@@ -170,21 +172,34 @@ export function classifyConfidence(score) {
   return 'low';
 }
 
-/** Formats a candidate song for response */
+/** Formats a candidate song for response with verified song-specific artwork only */
 function formatCandidate(song, score) {
+  const verifiedImage = isValidSongArtworkUrl(song.image) && !isCompilationAlbumName(song.album)
+    ? song.image
+    : null;
+  const language = song.language ? String(song.language).trim().toLowerCase() : detectLanguage(song);
   return {
     id: song.id,
     title: song.title,
     artist: song.artist || (Array.isArray(song.singers) ? song.singers.join(', ') : ''),
+    singers: Array.isArray(song.singers) ? song.singers.join(', ') : (song.singers || null),
+    composer: song.composer || null,
     album: song.album || song.movie || '',
-    image: song.image || null,
+    image: verifiedImage,
     duration: song.duration || 0,
+    language: language || undefined,
     canonicalId: song.canonicalId || song.id,
     provider: song.provider || song.source || 'jiosaavn',
     videoId: song.videoId || song.youtubeId || null,
     score,
     confidence: classifyConfidence(score),
   };
+}
+
+function isConfirmedNonTamil(song) {
+  if (!song) return false;
+  const lang = String(song.language || detectLanguage(song) || '').trim().toLowerCase();
+  return Boolean(lang && lang !== 'tamil' && lang !== 'other' && lang !== 'unknown');
 }
 
 /** Matches a single item against the catalogue */
@@ -263,11 +278,20 @@ export async function matchOneSong(item, searchFn = (q) => musicService.search(q
     };
   }
 
-  // Score each candidate; tie-break equal scores by original release + playCount (compareVersions)
+  // Score each candidate; prefer original releases over compilations when both are viable matches
   const scored = foundSongs
-    .map((c) => ({ candidate: c, score: scoreCandidate(item, c) }))
+    .map((c) => ({
+      candidate: c,
+      score: scoreCandidate(item, c),
+      isComp: isCompilation(c) || isCompilationAlbumName(c?.album),
+    }))
     .filter((x) => x.score >= UNCERTAIN_THRESHOLD)
-    .sort((a, b) => (b.score - a.score) || compareVersions(a.candidate, b.candidate));
+    .sort((a, b) => {
+      if (a.isComp !== b.isComp && Math.abs(a.score - b.score) <= 0.25 && Math.max(a.score, b.score) >= UNCERTAIN_THRESHOLD) {
+        return a.isComp ? 1 : -1;
+      }
+      return (b.score - a.score) || compareVersions(a.candidate, b.candidate);
+    });
 
   if (scored.length === 0) {
     return {
@@ -313,7 +337,7 @@ export async function mapConcurrent(items, concurrency, fn) {
 }
 
 /** Batch matches an array of items */
-export async function matchBatch(items, { userId = 'guest', concurrency = DEFAULT_CONCURRENCY, searchFn, cache = new Map() } = {}) {
+export async function matchBatch(items, { userId = 'guest', concurrency = DEFAULT_CONCURRENCY, searchFn, cache = new Map(), tamilOnly = false } = {}) {
   if (!Array.isArray(items)) return [];
 
   // Enforce daily lookup limit per user
@@ -321,5 +345,18 @@ export async function matchBatch(items, { userId = 'guest', concurrency = DEFAUL
     checkAndIncrementLookups(userId, items.length);
   }
 
-  return mapConcurrent(items, concurrency, (item) => matchOneSong(item, searchFn, cache));
+  const results = await mapConcurrent(items, concurrency, (item) => matchOneSong(item, searchFn, cache));
+  if (!tamilOnly) return results;
+  return results.map((r) => {
+    if (!r || !r.selected) return r;
+    if (isConfirmedNonTamil(r.selected)) {
+      return {
+        ...r,
+        status: 'rejected_language',
+        reviewReason: `Non-Tamil track (${r.selected.language || 'other'}) excluded for Tamil-only playlist`,
+        selected: null,
+      };
+    }
+    return r;
+  });
 }
