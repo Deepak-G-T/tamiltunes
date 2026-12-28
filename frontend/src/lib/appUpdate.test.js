@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { UPDATE_REPO, UPDATE_HOSTS, AUTO_CHECK_MS, versionJsonUrl, apkUrl, isAllowedStartUrl, isAllowedHop, compareVersionCode, versionCodeFromTag, parseVersionInfo, updateErrorMessage, shouldAutoCheck, describeLastChecked, formatBytes } from './appUpdate';
+import { UPDATE_REPO, UPDATE_HOSTS, AUTO_CHECK_MS, versionJsonUrl, apkUrl, isAllowedStartUrl, isAllowedHop, isAllowedStagingDownloadUrl, compareVersionCode, versionCodeFromTag, parseVersionInfo, parseStagingVersionInfo, updateErrorMessage, shouldAutoCheck, describeLastChecked, formatBytes } from './appUpdate';
 import { extractChangelogForVersion } from '../../scripts/read-user-changelog.mjs';
 
 const OK = { versionName: '1.0.1', versionCode: 10001, sha256: 'a'.repeat(64), size: 8800000, changelog: ['Fix one', 'Fix two'] };
@@ -128,5 +128,28 @@ describe('user changelog extractor', () => {
     const sample = '# Release Notes\n\n## 1.0.37\n- First note\n- Second note\n\n## 1.0.36\n- Older note\n';
     expect(extractChangelogForVersion(sample, '1.0.37')).toBe('- First note\n- Second note\n');
     expect(() => extractChangelogForVersion(sample, '1.0.99')).toThrow(/No release notes found/);
+  });
+});
+
+describe('staging update discovery & safety', () => {
+  it('detects 1.0.78 (10078) as newer than 1.0.77 (10077)', () => {
+    expect(compareVersionCode(10077, 10078)).toBe(1);
+    const parsed = parseStagingVersionInfo({
+      channel: 'staging',
+      versionName: '1.0.78',
+      versionCode: 10078,
+      downloadUrl: 'https://github.com/Deepak-G-T/tamiltunes/actions/runs/52361619725',
+      changelog: ['Improved artwork', 'Improved playlist import'],
+    });
+    expect(parsed.ok).toBe(true);
+    expect(parsed.info.channel).toBe('staging');
+    expect(parsed.info.versionCode).toBe(10078);
+  });
+
+  it('rejects non-staging channels and disallowed download URLs', () => {
+    expect(parseStagingVersionInfo({ channel: 'production', versionName: '1.0.78', versionCode: 10078, downloadUrl: 'https://github.com/Deepak-G-T/tamiltunes/actions/runs/1' }).ok).toBe(false);
+    expect(parseStagingVersionInfo({ channel: 'staging', versionName: '1.0.78', versionCode: 10078, downloadUrl: 'https://evil.example/app.apk' }).reason).toBe('not_allowed');
+    expect(isAllowedStagingDownloadUrl('https://github.com/Deepak-G-T/tamiltunes/actions/runs/52361619725')).toBe(true);
+    expect(isAllowedStagingDownloadUrl('https://github.com/other/repo/actions/runs/1')).toBe(false);
   });
 });

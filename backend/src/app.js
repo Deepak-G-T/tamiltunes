@@ -30,6 +30,7 @@ import adminRoutes from './routes/adminRoutes.js';
 import themeRoutes from './routes/themeRoutes.js';
 import songReportRoutes from './routes/songReportRoutes.js';
 import discoveryRoutes from './routes/discoveryRoutes.js';
+import appUpdateRoutes from './routes/appUpdateRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -110,6 +111,7 @@ app.get('/api/health', healthHandler);
 
 // Public Auth Routes & Health
 app.get('/api/playlists/import/spotify/callback', spotifyCallback);
+app.use('/api/app', appUpdateRoutes);
 app.use('/api/auth', authRoutes);
 // Protected resource routes gated by loginGate (enforces 401 when REQUIRE_LOGIN=true)
 app.use('/api/music', loginGate, musicRoutes);

@@ -24,6 +24,13 @@ export function isAllowedHop(url) {
   return Boolean(u && u.protocol === 'https:' && UPDATE_HOSTS.includes(u.hostname) && !u.port && !u.username && !u.password);
 }
 
+/** Staging APK artifact / action run pages on github.com for this repository only. */
+export function isAllowedStagingDownloadUrl(url, repo = UPDATE_REPO) {
+  const u = parse(url);
+  if (!u || u.protocol !== 'https:' || u.hostname !== 'github.com' || u.port || u.username || u.password) return false;
+  return u.pathname.startsWith(`/${repo}/actions/`) || u.pathname.startsWith(`/${repo}/releases/`);
+}
+
 /** 1 when `latest` is newer than `installed`, 0 when equal, -1 when older. Only whole numbers count (versionCode). */
 const whole = (v) => (v === null || v === undefined || v === '' || typeof v === 'boolean' ? NaN : Number(v));
 export function compareVersionCode(installed, latest) {
@@ -56,6 +63,36 @@ export function parseVersionInfo(raw) {
   if (!Number.isFinite(size) || size < 0 || size > 200 * 1024 * 1024) return { ok: false, reason: 'bad_size' };
   const lines = (Array.isArray(j.changelog) ? j.changelog : String(j.changelog || '').split('\n')).map((l) => String(l).trim()).filter(Boolean).slice(0, 12).map((l) => l.slice(0, 200));
   return { ok: true, info: { versionName: j.versionName, versionCode: code, sha256: sha, size, changelog: lines } };
+}
+
+/** Validates staging update metadata returned by GET /api/app/staging-version. */
+export function parseStagingVersionInfo(raw) {
+  let j = raw;
+  if (typeof raw === 'string') { try { j = JSON.parse(raw); } catch { return { ok: false, reason: 'bad_json' }; } }
+  if (!j || typeof j !== 'object' || j.channel !== 'staging') return { ok: false, reason: 'bad_json' };
+  const code = Number(j.versionCode);
+  if (!Number.isInteger(code) || code <= 0 || code > 2100000000) return { ok: false, reason: 'bad_version_code' };
+  if (typeof j.versionName !== 'string' || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(j.versionName)) return { ok: false, reason: 'bad_version_name' };
+  const sha = j.sha256 ? String(j.sha256).toLowerCase() : '';
+  if (sha && !/^[0-9a-f]{64}$/.test(sha)) return { ok: false, reason: 'bad_hash' };
+  const size = j.size === undefined ? 0 : Number(j.size);
+  if (!Number.isFinite(size) || size < 0 || size > 200 * 1024 * 1024) return { ok: false, reason: 'bad_size' };
+  const downloadUrl = typeof j.downloadUrl === 'string' && isAllowedStagingDownloadUrl(j.downloadUrl) ? j.downloadUrl : '';
+  if (!downloadUrl) return { ok: false, reason: 'not_allowed' };
+  const lines = (Array.isArray(j.changelog) ? j.changelog : String(j.changelog || '').split('\n')).map((l) => String(l).trim()).filter(Boolean).slice(0, 12).map((l) => l.slice(0, 200));
+  return {
+    ok: true,
+    info: {
+      channel: 'staging',
+      versionName: j.versionName,
+      versionCode: code,
+      sha256: sha,
+      size,
+      downloadUrl,
+      artifactName: typeof j.artifactName === 'string' ? j.artifactName : '',
+      changelog: lines,
+    },
+  };
 }
 
 /** Messages for the error codes the Java side (and our own checks) produce. */

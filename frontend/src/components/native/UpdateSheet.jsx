@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Download, Loader2 } from 'lucide-react';
 import BottomSheet from '../common/BottomSheet';
-import { cancelDownload, cleanupDownloads, downloadUpdate, installUpdate } from '../../lib/updater';
+import { cancelDownload, cleanupDownloads, downloadUpdate, installUpdate, openStagingDownload } from '../../lib/updater';
 import { formatBytes, updateErrorMessage } from '../../lib/appUpdate';
 
 /** The "new version" sheet: changelog, Update now / Later, a progress bar while the APK downloads, then Android's installer opens. */
@@ -40,6 +40,11 @@ const UpdateSheetInner = ({ open, onClose, info, installedName }) => {
     busy.current = true;
     setError(''); setNote('');
     try {
+      if (info?.channel === 'staging') {
+        openStagingDownload(info);
+        setNote('Opened the staging APK download page. Download and install the signed staging APK artifact.');
+        return;
+      }
       if (phase !== 'downloaded') {
         setPhase('downloading');
         await downloadUpdate(info, setProgress);

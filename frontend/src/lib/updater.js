@@ -1,6 +1,15 @@
 /** Talks to the Android AppUpdater plugin. Native app only. Errors carry a `code` (see updateErrorMessage in appUpdate.js). */
 import { AppUpdater } from '@tamiltunes/app-updater';
-import { apkUrl, compareVersionCode, parseVersionInfo, versionJsonUrl } from './appUpdate';
+import {
+  apkUrl,
+  compareVersionCode,
+  isAllowedStagingDownloadUrl,
+  parseStagingVersionInfo,
+  parseVersionInfo,
+  versionJsonUrl,
+} from './appUpdate';
+import { IS_STAGING_BUILD } from '../config/app';
+import api from '../services/api';
 import { saveUpdateState } from './updateState';
 
 const err = (code) => Object.assign(new Error(code), { code });
@@ -11,14 +20,43 @@ export const getInstalled = async () => {
   return { versionName: String(r?.versionName || ''), versionCode: Number(r?.versionCode) || 0 };
 };
 
-/** Looks for a newer release. Returns { state: 'available' | 'latest', installed, latest } or throws an Error with a code. */
-export async function checkForUpdate() {
+/** Looks for a newer release. Staging builds check /app/staging-version; production reads public GitHub Releases. */
+export async function checkForUpdate({ staging = IS_STAGING_BUILD } = {}) {
+  if (staging) {
+    let data;
+    try {
+      const res = await api.get('/app/staging-version');
+      data = res?.data;
+    } catch (e) {
+      if (e?.response?.status === 404) throw err('no_release');
+      if (e?.response?.status === 429) throw err('rate_limited');
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw err('offline');
+      throw err('failed');
+    }
+    const parsed = parseStagingVersionInfo(data);
+    if (!parsed.ok) throw err(parsed.reason);
+    const installed = await getInstalled();
+    return {
+      state: compareVersionCode(installed.versionCode, parsed.info.versionCode) === 1 ? 'available' : 'latest',
+      installed,
+      latest: parsed.info,
+    };
+  }
+
   let text;
   try { text = (await AppUpdater.fetchText({ url: versionJsonUrl() })).text; } catch (e) { throw err(codeOf(e)); }
   const parsed = parseVersionInfo(text);
   if (!parsed.ok) throw err(parsed.reason);
   const installed = await getInstalled();
   return { state: compareVersionCode(installed.versionCode, parsed.info.versionCode) === 1 ? 'available' : 'latest', installed, latest: parsed.info };
+}
+
+/** Opens the validated staging APK download page in the system browser without altering production APK installs. */
+export function openStagingDownload(info) {
+  const url = info?.downloadUrl;
+  if (!isAllowedStagingDownloadUrl(url)) throw err('not_allowed');
+  if (typeof window === 'undefined' || typeof window.open !== 'function') throw err('failed');
+  window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 /** Downloads and verifies the APK (progress: { received, total }). Throws an Error with a code. */
