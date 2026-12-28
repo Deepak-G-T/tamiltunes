@@ -328,6 +328,48 @@ const catalog = [
 
     const coldRec = await getPersonalizedRecommendations({ userId: null, catalog: tasteCatalog, limit: 3 });
     assert.equal(coldRec.items.length, 3);
+
+    // 12. Phase 35: 5 consecutive Refresh Mix calls with accumulating excludeIds + empty/insufficient catalog
+    const refreshPool = Array.from({ length: 15 }, (_, idx) => ({
+      id: `ref_${idx + 1}`,
+      title: `Romantic Melody ${idx + 1}`,
+      artist: `Singer ${idx + 1}`,
+      composer: idx % 2 === 0 ? 'A. R. Rahman' : 'Harris Jayaraj',
+      language: 'tamil',
+      mood: 'romantic',
+    }));
+    const seenAcrossRefreshes = new Set();
+    let accExclude = [];
+    for (let step = 0; step < 5; step += 1) {
+      const r = await getPersonalizedRecommendations({
+        userId: null,
+        catalog: refreshPool,
+        targetMood: 'romantic',
+        intensity: 0.7,
+        excludeIds: accExclude,
+        limit: 3,
+      });
+      assert.equal(r.items.length, 3);
+      for (const it of r.items) {
+        assert.ok(!seenAcrossRefreshes.has(it.id), `Refresh step ${step + 1} repeated track ${it.id}`);
+        seenAcrossRefreshes.add(it.id);
+      }
+      accExclude = [...accExclude, ...r.items.map((it) => it.id)];
+    }
+    assert.equal(seenAcrossRefreshes.size, 15, '5 consecutive refreshes yielded 15 distinct tracks');
+
+    // Empty and insufficient catalog handling
+    const emptyRec = await getPersonalizedRecommendations({ userId: null, catalog: [], targetMood: 'romantic', limit: 5 });
+    assert.equal(emptyRec.items.length, 0);
+    const smallRec = await getPersonalizedRecommendations({
+      userId: null,
+      catalog: refreshPool.slice(0, 2),
+      targetMood: 'romantic',
+      excludeIds: ['ref_1'],
+      limit: 5,
+    });
+    assert.equal(smallRec.items.length, 2);
+    assert.equal(smallRec.items[0].id, 'ref_2', 'Fresh track ranked before excluded track when pool is small');
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

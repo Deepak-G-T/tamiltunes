@@ -274,18 +274,22 @@ def hybrid_rank(
         )
         scored.append((total, {**c, "score": round(total, 4), "explanation": explanation, "algorithmVersion": "hybrid-v4"}))
 
-    # Diversity-aware greedy re-ranking (cap same-artist & same-composer density)
+    # Partition fresh (non-excluded) items ahead of excluded items for Refresh Mix
     scored.sort(key=lambda x: x[0], reverse=True)
+    fresh_scored = [(s, it) for s, it in scored if it["id"] not in excluded] if excluded else scored
+    excluded_scored = [(s, it) for s, it in scored if it["id"] in excluded] if excluded else []
+    ordered_scored = fresh_scored + excluded_scored
+
     artist_counts: Counter[str] = Counter()
     composer_counts: Counter[str] = Counter()
     final: list[dict[str, Any]] = []
     deferred: list[dict[str, Any]] = []
-    for _, item in scored:
+    for _, item in ordered_scored:
         singers_val = item.get("singers")
         first_singer = singers_val[0] if isinstance(singers_val, list) and singers_val else (singers_val if isinstance(singers_val, str) else item.get("artist") or "")
         key = str(first_singer).strip().lower()
         comp_k = str(item.get("composer") or "").strip().lower()
-        if (key and artist_counts[key] >= 2) or (comp_k and len(scored) >= 6 and composer_counts[comp_k] >= 3):
+        if (key and artist_counts[key] >= 2) or (comp_k and len(ordered_scored) >= 6 and composer_counts[comp_k] >= 3):
             deferred.append(item)
             continue
         if key:

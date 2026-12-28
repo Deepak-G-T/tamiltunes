@@ -152,3 +152,27 @@ def test_personalization_weights_and_repetition_fatigue():
     )
     assert ranked[0]["id"] == "p2"
     assert "A. R. Rahman" in ranked[0]["explanation"]
+
+
+def test_five_consecutive_refreshes_and_insufficient_catalog():
+    pool = [
+        {"id": f"m_{i}", "title": f"Romantic Song {i}", "artist": f"Artist {i}", "composer": "A. R. Rahman", "mood": "romantic", "language": "tamil"}
+        for i in range(15)
+    ]
+    seen = set()
+    excluded = set()
+    for step in range(5):
+        batch = hybrid_rank(pool, target_mood="romantic", exclude_ids=excluded, limit=3)
+        assert len(batch) == 3
+        for item in batch:
+            assert item["id"] not in seen, f"Repeated {item['id']} on refresh {step + 1}"
+            seen.add(item["id"])
+        excluded.update(item["id"] for item in batch)
+    assert len(seen) == 15
+
+    # Insufficient catalog: fresh tracks still come before excluded tracks
+    small = hybrid_rank(pool[:2], target_mood="romantic", exclude_ids={"m_0"}, limit=5)
+    assert [x["id"] for x in small] == ["m_1", "m_0"]
+
+    # Empty catalog
+    assert hybrid_rank([], target_mood="romantic", limit=5) == []

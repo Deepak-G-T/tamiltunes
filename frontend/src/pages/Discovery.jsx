@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Sparkles,
@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { discoveryApi } from '../services/discoveryApi';
+import api from '../services/api';
 import { useAudio } from '../context/AudioContext';
 import SafeImage from '../components/common/SafeImage';
 
@@ -108,7 +109,7 @@ const Discovery = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = searchParams.get('tab') || 'moods';
   const [tab, setTab] = useState(TABS.some((t) => t.id === initialTab) ? initialTab : 'moods');
-  const { currentSong, playSong, addToQueue, showToast } = useAudio();
+  const { currentSong, playSong, addToQueue, showToast, playbackError } = useAudio();
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -121,6 +122,8 @@ const Discovery = () => {
   const [selectedMood, setSelectedMood] = useState('romantic');
   const [intensity, setIntensity] = useState(0.7);
   const [moodResult, setMoodResult] = useState(null);
+  const excludedByMoodRef = useRef({});
+  const moodReqSeqRef = useRef(0);
 
   // Song DNA
   const [dnaData, setDnaData] = useState(null);
@@ -193,20 +196,26 @@ const Discovery = () => {
   }, [feedbackPending, feedbackState, showToast]);
 
   const loadMood = useCallback(async (moodId, nextIntensity, excludeIds = []) => {
+    const seq = ++moodReqSeqRef.current;
     setLoading(true);
     setError('');
     try {
       const res = await discoveryApi.startMoodSession(moodId, nextIntensity, null, excludeIds);
+      if (seq !== moodReqSeqRef.current) return;
       setMoodResult(res);
     } catch (e) {
+      if (seq !== moodReqSeqRef.current) return;
       setError(e?.response?.data?.message || 'Could not load mood recommendations.');
     } finally {
-      setLoading(false);
+      if (seq === moodReqSeqRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (tab === 'moods') loadMood(selectedMood, intensity);
+    if (tab === 'moods') {
+      excludedByMoodRef.current[selectedMood] = [];
+      loadMood(selectedMood, intensity, []);
+    }
   }, [tab, selectedMood, intensity, loadMood]);
 
   useEffect(() => {
@@ -340,9 +349,52 @@ const Discovery = () => {
     }
   };
 
-  const playList = (tracks) => {
+  const hasPlayableSource = (s) => Boolean(s && (s.streamUrl || s.videoId || s.youtubeId) && s.isPlayable !== false);
+
+  const playRecommendedTrack = useCallback(async (song, list = [], label = 'AI Discovery') => {
+    if (!song?.id) {
+      const msg = 'Cannot play this recommendation: missing track ID.';
+      setError(msg);
+      showToast(msg);
+      return;
+    }
+    setError('');
+    let playable = song;
+    if (!hasPlayableSource(playable)) {
+      try {
+        const { data } = await api.get(`/music/song/${encodeURIComponent(song.id)}?fresh=1`);
+        const resolved = data?.data || data;
+        if (resolved?.id && hasPlayableSource(resolved)) {
+          playable = { ...song, ...resolved };
+        }
+      } catch {
+        // Handled cleanly below without inventing stream URLs
+      }
+    }
+    if (!hasPlayableSource(playable)) {
+      const msg = `Could not play "${song.title || 'this track'}": no playable audio or video source available.`;
+      setError(msg);
+      showToast(msg);
+      return;
+    }
+    const updatedList = Array.isArray(list) && list.length
+      ? list.map((item) => (item?.id === playable.id ? playable : item))
+      : [playable];
+    return playSong(playable, updatedList, { type: 'discovery', label });
+  }, [playSong, showToast]);
+
+  const playList = (tracks, label = 'AI Discovery') => {
     if (!tracks?.length) return;
-    playSong(tracks[0], tracks, { type: 'discovery', label: 'AI Discovery' });
+    const firstPlayable = tracks.find(hasPlayableSource) || tracks[0];
+    return playRecommendedTrack(firstPlayable, tracks, label);
+  };
+
+  const handleRefreshMoodMix = () => {
+    const prevList = excludedByMoodRef.current[selectedMood] || [];
+    const currentIds = (moodResult?.tracks || []).map((t) => t.id).filter(Boolean);
+    const merged = [...new Set([...prevList, ...currentIds])].slice(-100);
+    excludedByMoodRef.current[selectedMood] = merged;
+    loadMood(selectedMood, intensity, merged);
   };
 
   return (
@@ -393,9 +445,9 @@ const Discovery = () => {
         </div>
       )}
 
-      {error && (
+      {(error || playbackError) && (
         <div role="alert" className="rounded-xl bg-rose-950/60 border border-rose-500/30 px-4 py-3 text-sm text-rose-200">
-          {error}
+          {error || playbackError}
         </div>
       )}
 
@@ -442,7 +494,7 @@ const Discovery = () => {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => loadMood(selectedMood, intensity, (moodResult?.tracks || []).slice(0, 10).map((t) => t.id))}
+                  onClick={handleRefreshMoodMix}
                   data-testid="refresh-mood-mix"
                   className="press min-h-11 px-3.5 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 text-xs font-bold inline-flex items-center gap-1.5"
                 >
@@ -451,7 +503,7 @@ const Discovery = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => playList(moodResult.tracks)}
+                  onClick={() => playList(moodResult.tracks, `${moodResult?.mood?.label || 'Mood'} Mix`)}
                   className="press min-h-11 px-4 rounded-full bg-brand-500 text-black text-xs font-bold"
                 >
                   Play Mood Mix
@@ -464,7 +516,7 @@ const Discovery = () => {
               <TrackRow
                 key={t.id}
                 song={t}
-                onPlay={(s) => playSong(s, moodResult.tracks)}
+                onPlay={(s) => playRecommendedTrack(s, moodResult.tracks, `${moodResult?.mood?.label || 'Mood'} Mix`)}
                 onQueue={addToQueue}
                 onFeedback={handleFeedback}
                 feedback={feedbackState[t.id]}
@@ -499,7 +551,7 @@ const Discovery = () => {
                       key={rel.id || i}
                       song={rel}
                       subtitle={`${badge} · ${edge?.label || rel.explanation}`}
-                      onPlay={(s) => playSong(s, dnaData.relatedTracks)}
+                      onPlay={(s) => playRecommendedTrack(s, dnaData.relatedTracks, 'Song DNA')}
                       onQueue={addToQueue}
                       onFeedback={handleFeedback}
                       feedback={feedbackState[rel.id]}
@@ -691,7 +743,7 @@ const Discovery = () => {
                         key={s.id}
                         song={s}
                         subtitle={`Played ${s.playCount} times`}
-                        onPlay={(x) => playSong(x, memoryData.mostReplayed)}
+                        onPlay={(x) => playRecommendedTrack(x, memoryData.mostReplayed, 'Most Replayed')}
                         onQueue={addToQueue}
                         onFeedback={handleFeedback}
                         feedback={feedbackState[s.id]}
@@ -735,7 +787,7 @@ const Discovery = () => {
               <TrackRow
                 key={t.id}
                 song={t}
-                onPlay={(s) => playSong(s, timeData.tracks)}
+                onPlay={(s) => playRecommendedTrack(s, timeData.tracks, `${decade} Time Machine`)}
                 onQueue={addToQueue}
                 onFeedback={handleFeedback}
                 feedback={feedbackState[t.id]}
@@ -768,7 +820,7 @@ const Discovery = () => {
               <TrackRow
                 key={t.id}
                 song={t}
-                onPlay={(s) => playSong(s, livingData.tracks)}
+                onPlay={(s) => playRecommendedTrack(s, livingData.tracks, livingData?.name || 'Living Mix')}
                 onQueue={addToQueue}
                 onFeedback={handleFeedback}
                 feedback={feedbackState[t.id]}
@@ -821,7 +873,7 @@ const Discovery = () => {
                   <TrackRow
                     key={t.id}
                     song={t}
-                    onPlay={(s) => playSong(s, assistantRes.tracks)}
+                    onPlay={(s) => playRecommendedTrack(s, assistantRes.tracks, 'AI Assistant')}
                     onQueue={addToQueue}
                     onFeedback={handleFeedback}
                     feedback={feedbackState[t.id]}

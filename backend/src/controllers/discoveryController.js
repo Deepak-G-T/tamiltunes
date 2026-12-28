@@ -61,7 +61,7 @@ async function loadCatalogAndUserContext(userId, seedTrackId = null, { targetMoo
   // Enrich with mood-specific provider tracks when a Mood Universe category is requested
   if (moodDef?.query) {
     try {
-      const moodRes = await musicService.searchTracks(moodDef.query, { limit: 20 });
+      const moodRes = await musicService.searchTracks(moodDef.query, { limit: 30 });
       const moodTracks = (moodRes?.results || moodRes?.songs || []).map((t) => ({
         ...t,
         _moodQueryMatch: moodDef.id,

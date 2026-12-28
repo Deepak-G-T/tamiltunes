@@ -208,17 +208,22 @@ export function rankInNode({
   }
 
   scored.sort((a, b) => b.score - a.score);
+  // Partition fresh (non-excluded) items ahead of excluded items so Refresh Mix avoids repeats whenever possible
+  const freshItems = excludeIds.size ? scored.filter((item) => !excludeIds.has(item.id)) : scored;
+  const excludedItems = excludeIds.size ? scored.filter((item) => excludeIds.has(item.id)) : [];
+  const ordered = [...freshItems, ...excludedItems];
+
   // Artist & composer diversity cap
   const counts = new Map();
   const compCounts = new Map();
   const out = [];
   const deferred = [];
-  for (const item of scored) {
+  for (const item of ordered) {
     const key = String((item.singers?.[0] || item.artist || '')).trim().toLowerCase();
     const compKey = String(item.composer || '').trim().toLowerCase();
     const n = counts.get(key) || 0;
     const cn = compCounts.get(compKey) || 0;
-    if ((key && n >= 2) || (compKey && scored.length >= 6 && cn >= 3)) {
+    if ((key && n >= 2) || (compKey && ordered.length >= 6 && cn >= 3)) {
       deferred.push(item);
       continue;
     }
