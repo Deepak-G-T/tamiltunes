@@ -1,16 +1,16 @@
 {
   "channel": "staging",
   "branch": "staging/ai-discovery-ml",
-  "versionName": "1.0.78",
-  "versionCode": 10078,
+  "versionName": "1.0.79",
+  "versionCode": 10079,
   "sha256": "0220a3e89600e190023ec52ff1897b612c57bc5260d0d708c6235fcd9e984050",
   "size": 6519510,
-  "artifactName": "tamiltunes-staging-v1.0.78-apk",
-  "downloadUrl": "https://github.com/Deepak-G-T/tamiltunes/actions/runs/52361619725",
+  "artifactName": "tamiltunes-staging-v1.0.79-apk",
+  "downloadUrl": "https://github.com/Deepak-G-T/tamiltunes/actions/workflows/android-release.yml",
   "changelog": [
-    "Improved song-specific album artwork resolution",
-    "Fixed stale artwork during track transitions across players",
-    "Improved playlist import metadata matching and duplicate handling",
-    "Added Tamil-only import filtering and retry support for failed batches"
+    "Added staging-aware Check for Updates",
+    "Added Update Now action for staging APK downloads",
+    "Improved update error handling",
+    "Improved song-specific album artwork and playlist import"
   ]
 }

@@ -1,5 +1,14 @@
 # TamilTunes Release Notes
 
+## 1.0.79
+
+### Staging Updates, Artwork & Playlist Import
+- Added staging-aware Check for Updates
+- Added Update Now action for staging APK downloads
+- Improved update error handling
+- Included song-specific album artwork resolution and stale artwork transition fixes
+- Included playlist import metadata matching, duplicate handling, Tamil-only filtering, and batch retry improvements
+
 ## 1.0.78
 
 ### Artwork & Playlist Import Improvements

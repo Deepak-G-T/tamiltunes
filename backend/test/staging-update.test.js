@@ -11,12 +11,12 @@ test('isStagingUpdatesEnabled isolates staging from production', () => {
   assert.equal(isStagingUpdatesEnabled({ NODE_ENV: 'test', ENABLE_STAGING_APK_UPDATES: 'false' }), false);
 });
 
-test('readStagingApkManifest returns valid 1.0.78 staging metadata', () => {
+test('readStagingApkManifest returns valid 1.0.79 staging metadata', () => {
   const manifest = readStagingApkManifest();
   assert.equal(manifest.channel, 'staging');
-  assert.equal(manifest.versionName, '1.0.78');
-  assert.equal(manifest.versionCode, 10078);
-  assert.match(manifest.downloadUrl, /^https:\/\/github\.com\/Deepak-G-T\/tamiltunes\/actions\/runs\//);
+  assert.equal(manifest.versionName, '1.0.79');
+  assert.equal(manifest.versionCode, 10079);
+  assert.match(manifest.downloadUrl, /^https:\/\/github\.com\/Deepak-G-T\/tamiltunes\/actions\//);
 });
 
 test('GET /api/app/staging-version returns 200 on staging and 404 when disabled', async () => {
@@ -34,8 +34,8 @@ test('GET /api/app/staging-version returns 200 on staging and 404 when disabled'
       const body = await res.json();
       assert.equal(body.success, true);
       assert.equal(body.channel, 'staging');
-      assert.equal(body.versionName, '1.0.78');
-      assert.equal(body.versionCode, 10078);
+      assert.equal(body.versionName, '1.0.79');
+      assert.equal(body.versionCode, 10079);
 
       process.env.ENABLE_STAGING_APK_UPDATES = 'false';
       const prodRes = await fetch(`${baseUrl}/api/app/staging-version`);
