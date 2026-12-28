@@ -1,5 +1,14 @@
 # TamilTunes Release Notes
 
+## 1.0.78
+
+### Artwork & Playlist Import Improvements
+- Improved song-specific album artwork resolution and prevented compilation, radio, playlist, or artist covers from appearing as track artwork
+- Fixed stale artwork during track transitions across the mini-player, desktop player, full-screen player, and queue restoration
+- Improved playlist import metadata matching, preferring original soundtrack releases over compilation albums
+- Added duplicate track handling options, optional playlist description, and Tamil-only import filtering to reject confirmed non-Tamil songs
+- Added retry support for failed import batches and detailed imported, skipped, duplicate, and unavailable counts
+
 ## 1.0.77
 
 ### Playback Queue & YouTube Improvements
