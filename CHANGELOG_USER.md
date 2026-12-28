@@ -1,5 +1,17 @@
 # TamilTunes Release Notes
 
+## 1.0.81
+
+### Session & Connection Recovery
+- Fixed authentication session startup timeout
+- Added Retry and Continue to Login recovery
+- Fixed persistent server connection banner
+- Bounded cold-start retry duration
+- Added duplicate GET request prevention
+- Added automatic Home Feed refresh after recovery
+- Added Speed Dial refresh after recovery
+- Preserved cached content during backend outages
+
 ## 1.0.80
 
 ### Dual-Channel App Update System
