@@ -101,14 +101,23 @@ jobs:
           TAMILTUNES_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           TAMILTUNES_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           TAMILTUNES_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease -PtamiltunesVersionCode=$VERSION_CODE -PtamiltunesVersionName=$VERSION_NAME
+        run: ./gradlew assembleRelease -PtamiltunesVersionCode="$VERSION_CODE" -PtamiltunesVersionName="$VERSION_NAME"
 
-      - name: Verify the APK is signed (an unsigned file is named app-release-unsigned.apk and fails here)
+      - name: Verify the APK is signed and matches requested version
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
           test -f "$APK"
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/36.0.0/apksigner)
           "$APKSIGNER" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          AAPT2=$(ls -d "$ANDROID_HOME"/build-tools/36.0.0/aapt2)
+          BADGING=$("$AAPT2" dump badging "$APK" | head -n 1)
+          echo "APK badging: $BADGING"
+          ACTUAL_CODE=$(echo "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")
+          ACTUAL_NAME=$(echo "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+          if [ "$ACTUAL_CODE" != "$VERSION_CODE" ] || [ "$ACTUAL_NAME" != "$VERSION_NAME" ]; then
+            echo "::error::APK version mismatch! Expected $VERSION_NAME ($VERSION_CODE), got $ACTUAL_NAME ($ACTUAL_CODE)."
+            exit 1
+          fi
 
       - name: Write version.json and the release notes
         run: |
