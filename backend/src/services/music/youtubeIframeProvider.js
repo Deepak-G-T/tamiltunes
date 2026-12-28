@@ -15,6 +15,12 @@ const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const OFFICIAL_CHANNEL_RE = /\b(topic|vevo|official|sony\s*music|saregama|think\s*music|divo|t-?series|sun\s*tv|sun\s*pictures|aditya\s*music|zee\s*music|lahari|tips|yrf|eros)\b/i;
 const DERIVATIVE_YT_RE = /\b(remix|lo-?fi|slowed|reverb|karaoke|instrumental|8d|mashup|cover|reaction|shorts|status|ringtone)\b/i;
 const inflightFallback = new Map();
+const QUOTA_COOLDOWN_MS = Math.max(1000, Number(process.env.YOUTUBE_QUOTA_COOLDOWN_MS || 30 * 60 * 1000));
+const YT_SEARCH_CACHE_TTL_SEC = Math.max(60, Number(process.env.YOUTUBE_SEARCH_CACHE_TTL_SEC || 1800));
+let quotaExhaustedUntil = 0;
+
+export const isYouTubeQuotaExhausted = (now = Date.now()) => now < quotaExhaustedUntil;
+export const resetYouTubeQuotaState = () => { quotaExhaustedUntil = 0; };
 
 export function parseIsoDuration(iso) {
   const m = String(iso || '').match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
@@ -82,6 +88,9 @@ export async function searchYouTubeFallbackDetailed(
   const q = String(query || '').trim();
   if (!q) return { songs: [], quotaExhausted: false, reason: 'empty_query' };
   if (!apiKey) return { songs: [], quotaExhausted: false, reason: 'missing_api_key' };
+  if (isYouTubeQuotaExhausted()) {
+    return { songs: [], quotaExhausted: true, reason: 'quota_exceeded_cached' };
+  }
 
   const directVideoId = extractYouTubeVideoId(q);
   const searchTerms = directVideoId ? directVideoId : [q, album, artist, composer].filter(Boolean).join(' ').trim();
@@ -117,7 +126,10 @@ export async function searchYouTubeFallbackDetailed(
         const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10&maxResults=${Math.min(10, Math.max(1, limit))}&q=${encodeURIComponent(hint)}&key=${encodeURIComponent(apiKey)}`;
         const res = await fetchWithTimeout(searchUrl);
         if (res?.status === 403 || res?.status === 429) {
-          return { songs: [], quotaExhausted: true, reason: 'quota_exceeded' };
+          quotaExhaustedUntil = Date.now() + QUOTA_COOLDOWN_MS;
+          const qPayload = { songs: [], quotaExhausted: true, reason: 'quota_exceeded' };
+          if (cache?.set) cache.set(cacheKey, qPayload, 120);
+          return qPayload;
         }
         if (!res?.ok) return { songs: [], quotaExhausted: false, reason: 'upstream_error' };
         const json = await res.json();
@@ -133,7 +145,10 @@ export async function searchYouTubeFallbackDetailed(
         const detailsUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,status&id=${ids.join(',')}&key=${encodeURIComponent(apiKey)}`;
         const dRes = await fetchWithTimeout(detailsUrl);
         if (dRes?.status === 403 || dRes?.status === 429) {
-          return { songs: [], quotaExhausted: true, reason: 'quota_exceeded' };
+          quotaExhaustedUntil = Date.now() + QUOTA_COOLDOWN_MS;
+          const qPayload = { songs: [], quotaExhausted: true, reason: 'quota_exceeded' };
+          if (cache?.set) cache.set(cacheKey, qPayload, 120);
+          return qPayload;
         }
         if (dRes?.ok) {
           const dJson = await dRes.json();

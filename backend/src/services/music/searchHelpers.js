@@ -17,6 +17,8 @@ const KANNADA_SCRIPT_RE = /[\u0c80-\u0cff]/;
 const MALAYALAM_SCRIPT_RE = /[\u0d00-\u0d7f]/;
 const INDIC_SCRIPT_RE = /[\u0b80-\u0bff\u0900-\u097f\u0c00-\u0c7f\u0c80-\u0cff\u0d00-\u0d7f]/;
 const FILLER_SUFFIX_RE = /\s+\b(?:song|songs|mp3|audio|video|lyrics)\b$/i;
+const FROM_MOVIE_PAREN_RE = /\s*[\[(]\s*(?:from\s+["“']?([^"”'\])]+)["”']?|([^)\]]+))\s*[\])]/gi;
+const FROM_MOVIE_DASH_RE = /\s*[-–—]\s*from\s+["“']?([^"”']+?)["”']?\s*$/i;
 const DROP_LANGS = new Set(['telugu', 'hindi', 'kannada', 'malayalam']);
 const DROP_TITLE_TAG_RE = /\[(telugu|hindi|kannada|malayalam)\]/i;
 
@@ -67,11 +69,31 @@ export function detectLanguage(song) {
   return 'other';
 }
 
+/** Extracts a movie hint from "(From \"Movie\")" or "- From \"Movie\"" if present. */
+export function extractSearchMovieHint(query) {
+  const raw = String(query || '').trim();
+  const paren = raw.match(/\(\s*from\s+["“']?([^"”')]+)["”']?\s*\)|\[\s*from\s+["“']?([^"”'\]]+)["”']?\s*\]/i);
+  const dash = raw.match(FROM_MOVIE_DASH_RE);
+  const hint = paren?.[1] || paren?.[2] || dash?.[1] || '';
+  return hint.replace(/[^\p{L}\p{N}\s.]/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** Removes "(From \"...\")", "[...]", trailing "- From ...", and extra punctuation for cleaner catalogue search. */
+export function cleanSearchTitle(query) {
+  return String(query || '')
+    .replace(FROM_MOVIE_PAREN_RE, ' ')
+    .replace(FROM_MOVIE_DASH_RE, ' ')
+    .replace(FILLER_SUFFIX_RE, '')
+    .replace(/["“”'‘’`!?:;]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
  * Generates up to 3 search query variants:
  *  1) Original trimmed query
- *  2) Indic->Latin transliteration (Tamil, Devanagari, Telugu, Kannada, Malayalam) or filler-stripped form
- *  3) Phonetic / alternate spelling
+ *  2) Clean title (brackets / "(From ...)" / punctuation / filler stripped) or Indic->Latin transliteration
+ *  3) Title + movie hint, phonetic spelling, or compound form
  */
 export function buildSearchQueryVariants(query) {
   const raw = String(query || '').trim();
@@ -90,6 +112,15 @@ export function buildSearchQueryVariants(query) {
   const stripped = raw.replace(FILLER_SUFFIX_RE, '').trim();
   if (stripped && stripped.toLowerCase() !== raw.toLowerCase()) {
     push(stripped);
+  }
+
+  const cleanTitle = cleanSearchTitle(raw);
+  const movieHint = extractSearchMovieHint(raw);
+  if (cleanTitle && cleanTitle.toLowerCase() !== raw.toLowerCase()) {
+    push(cleanTitle);
+    if (movieHint) {
+      push(`${cleanTitle} ${movieHint}`);
+    }
   }
 
   if (TAMIL_SCRIPT_RE.test(raw)) {

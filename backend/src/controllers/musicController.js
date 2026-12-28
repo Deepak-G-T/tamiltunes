@@ -92,10 +92,16 @@ export const searchMusic = async (req, res, next) => {
         message: 'Search temporarily unavailable. Please try again.'
       });
     }
-    const data = { ...found, songs: videoLookup.attach(groupSearchResults(found.songs || [], query.trim(), { lang })), playlists };
+    const data = {
+      songs: videoLookup.attach(groupSearchResults(found.songs || [], query.trim(), { lang })),
+      albums: found.albums || [],
+      artists: found.artists || [],
+      playlists,
+    };
     res.json({
       success: true,
-      data
+      data,
+      meta: found.providerStatus || { primaryFailed: false, usedFallback: false, quotaExhausted: false, providersUsed: [] },
     });
   } catch (err) {
     next(err);
