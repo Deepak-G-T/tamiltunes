@@ -6,8 +6,9 @@ import {
 import { SortableContext, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { restrictToVerticalAxis, restrictToFirstScrollableAncestor } from '@dnd-kit/modifiers';
 import {
-  X, Ban, Trash2, ListPlus, ListStart, MoreHorizontal, RefreshCw, Radio, ListMusic, CheckSquare, Timer, Square, Play, ChevronsDown, Save, Loader2,
+  X, Ban, Trash2, ListPlus, ListStart, MoreHorizontal, RefreshCw, Radio, ListMusic, CheckSquare, Timer, Square, Play, ChevronsDown, Save, Loader2, ArrowUp, ArrowDown, Disc, User,
 } from 'lucide-react';
+import { normalizeSongMetadata } from '../../../lib/songMetadata';
 import BottomSheet from '../../common/BottomSheet';
 import SafeImage from '../../common/SafeImage';
 import Equalizer from '../../common/Equalizer';
@@ -201,10 +202,17 @@ const QueueContent = ({ onClose, embedded = false }) => {
     const row = byUid.get(uid);
     if (!row) return [];
     const isSource = row.section === 'source';
+    const meta = normalizeSongMetadata(row.entry.song);
+    const albumQuery = meta.movie || meta.album;
+    const artistQuery = meta.singersList?.[0] || meta.artist;
     return [
       { label: 'Play now', icon: Play, onSelect: () => jumpToUid(uid) },
       { label: 'Play next', icon: ListStart, onSelect: () => { moveUidsToQueue([uid], 'next'); setLive(`${row.entry.song.title} will play next.`); } },
       ...(isSource ? [{ label: 'Move to my queue', icon: ListPlus, onSelect: () => moveUidsToQueue([uid], 'end') }] : []),
+      { label: 'Move up', icon: ArrowUp, disabled: row.index <= 0, onSelect: () => move(uid, -1) },
+      { label: 'Move down', icon: ArrowDown, disabled: row.index >= total - 1, onSelect: () => move(uid, 1) },
+      ...(albumQuery ? [{ label: 'View album', icon: Disc, onSelect: () => { onClose?.(); navigate(`/search?q=${encodeURIComponent(albumQuery)}`); } }] : []),
+      ...(artistQuery ? [{ label: 'View artist', icon: User, onSelect: () => { onClose?.(); navigate(`/search?q=${encodeURIComponent(artistQuery)}`); } }] : []),
       { label: 'Select', icon: CheckSquare, onSelect: () => { setSelectMode(true); setSelected(new Set([uid])); } },
       { label: "Don't recommend this", icon: Ban, onSelect: () => blockSong(uid) },
       { label: 'Remove from queue', icon: X, danger: true, onSelect: () => remove(uid) },
@@ -250,6 +258,7 @@ const QueueContent = ({ onClose, embedded = false }) => {
             </div>
             <div className="flex items-center justify-between gap-3 text-xs text-zinc-400">
               <span data-testid="queue-remaining" aria-live="off">
+                {total > 0 && <span className="font-semibold text-zinc-200 mr-1.5" data-testid="queue-count">{total} {total === 1 ? 'song' : 'songs'} ·</span>}
                 {currentSong ? <TimeLeft current={currentSong} upcoming={upcomingSongs} /> : 'Nothing queued'}
                 {sleepTimer && <span className="ml-2" style={{ color: 'var(--theme-accent-2)' }}>· Sleep: {sleepLabel(sleepTimer)}</span>}
                 {queueSections.stopAfter && sleepTimer?.id !== 'song' && <span className="ml-2" style={{ color: 'var(--theme-accent-2)' }}>· Stops after this song</span>}

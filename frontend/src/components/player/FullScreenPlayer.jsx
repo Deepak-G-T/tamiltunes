@@ -88,6 +88,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
     cyclePlaybackRate,
     videoAspect = 'fit',
     cycleVideoAspect,
+    externalPlaybackInfo,
+    reopenExternalPlayer,
   } = useAudio();
 
   // The full source name: the playlist or album being played, or the radio and what it started from
@@ -600,6 +602,29 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         )}
         {showVideoSettings && (canToggleVideo || videoBlocked) && (
           <div className="w-full mb-2 sm:mb-4 rounded-xl bg-black/40 border border-white/10 px-4"><VideoSettings /></div>
+        )}
+        {externalPlaybackInfo && (
+          <div
+            className="w-full mb-2 sm:mb-4 rounded-xl bg-white/[0.06] border border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-3"
+            data-testid="external-playback-banner"
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-white truncate">
+                Opened in {externalPlaybackInfo.playerLabel || 'External Player'}
+              </p>
+              <p className="text-[11px] text-zinc-400 truncate">
+                Queue stays synced here — tap Next or Previous anytime
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => reopenExternalPlayer?.()}
+              style={{ backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' }}
+              className="press min-h-11 px-3.5 rounded-full text-xs font-semibold flex-shrink-0"
+            >
+              Open
+            </button>
+          </div>
         )}
         <ScreenLockNotice song={currentSong} engine={activeEngine} className="mb-2 sm:mb-4 px-1" />
         </div>

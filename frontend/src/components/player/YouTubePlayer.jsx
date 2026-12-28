@@ -474,7 +474,7 @@ const YouTubePlayer = forwardRef(({
                 type="button"
                 onClick={() => { revealHud(); cycleQuality(); }}
                 aria-label={`Video quality ${qualityLabel}`}
-                className="hidden sm:inline-flex min-h-9 px-2 items-center justify-center rounded-full text-[11px] font-semibold hover:bg-white/15 flex-shrink-0"
+                className="inline-flex min-h-9 px-2 items-center justify-center rounded-full text-[11px] font-semibold hover:bg-white/15 flex-shrink-0"
               >
                 {qualityLabel}
               </button>

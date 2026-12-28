@@ -15,6 +15,15 @@ import { LANGUAGE_CHOICES, PLAYER_STYLE_CHOICES, getPreferredLanguages, setPrefe
 import { MOOD_THEMES } from '../../lib/themeMoodEngine';
 import { CROSSFADE_OPTIONS } from '../../lib/crossfade';
 import { QUALITY_OPTIONS, isRequestedQualityAvailable } from '../../lib/streamQuality';
+import {
+  EMBEDDED_PLAYER_ID,
+  EXTERNAL_PREFS_EVENT,
+  detectInstalledExternalPlayers,
+  getSelectedYouTubeProvider,
+  readExternalPlayerPrefs,
+  setSelectedYouTubeProvider,
+  writeExternalPlayerPrefs,
+} from '../../lib/externalPlayer';
 import { loadTaste, saveTaste } from '../../lib/tasteApi';
 
 const Toggle = ({ label, hint, checked, onChange, disabled }) => {
@@ -51,7 +60,36 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
   const [languages, setLanguages] = useState(() => getPreferredLanguages());
   const [tasteSnapshot, setTasteSnapshot] = useState(null);
   const [savingLangs, setSavingLangs] = useState(false);
+  const [extPrefs, setExtPrefs] = useState(() => readExternalPlayerPrefs(typeof window !== 'undefined' ? window.localStorage : null));
+  const [installedExtPlayers, setInstalledExtPlayers] = useState([]);
+  const [detectingPlayers, setDetectingPlayers] = useState(false);
   const pid = useId();
+
+  useEffect(() => {
+    if (!open || !isNativeApp()) return undefined;
+    let active = true;
+    setDetectingPlayers(true);
+    detectInstalledExternalPlayers()
+      .then((list) => {
+        if (!active) return;
+        setInstalledExtPlayers(list);
+      })
+      .finally(() => {
+        if (active) setDetectingPlayers(false);
+      });
+    return () => { active = false; };
+  }, [open]);
+
+  useEffect(() => {
+    const onExt = (e) => { if (e?.detail) setExtPrefs(e.detail); };
+    window.addEventListener(EXTERNAL_PREFS_EVENT, onExt);
+    return () => window.removeEventListener(EXTERNAL_PREFS_EVENT, onExt);
+  }, []);
+
+  const updateExtPrefs = (patch) => {
+    const next = writeExternalPlayerPrefs(typeof window !== 'undefined' ? window.localStorage : null, patch);
+    setExtPrefs(next);
+  };
 
   useEffect(() => {
     if (!open || !user) return;
@@ -345,6 +383,109 @@ const SettingsSheet = ({ profile, open, onClose, onChange }) => {
               </button>
             ))}
           </div>
+        </div>
+        <div className="py-3 border-t border-white/5" data-testid="settings-external-player">
+          <div className="mb-2">
+            <span className="block text-sm font-semibold text-white">YouTube playback provider</span>
+            <p className="text-xs text-zinc-400">
+              Play YouTube inside TamilTune by default, or hand off to an installed external app
+            </p>
+          </div>
+          {isNativeApp() && (
+            <div className="flex flex-wrap gap-2 mb-2.5" role="group" aria-label="YouTube playback provider">
+              <button
+                type="button"
+                onClick={() => setExtPrefs(setSelectedYouTubeProvider(typeof window !== 'undefined' ? window.localStorage : null, EMBEDDED_PLAYER_ID))}
+                aria-pressed={getSelectedYouTubeProvider(extPrefs) === EMBEDDED_PLAYER_ID}
+                data-testid="external-player-embedded"
+                className={`min-h-11 px-3 rounded-full text-xs font-semibold transition-colors ${
+                  getSelectedYouTubeProvider(extPrefs) === EMBEDDED_PLAYER_ID
+                    ? 'bg-brand-500 text-black'
+                    : 'bg-white/10 text-zinc-200 hover:bg-white/15 hover:text-white'
+                }`}
+              >
+                TamilTune Embedded
+              </button>
+              {installedExtPlayers.map((player) => {
+                const selected = getSelectedYouTubeProvider(extPrefs) === player.id;
+                return (
+                  <button
+                    key={player.id}
+                    type="button"
+                    onClick={() => setExtPrefs(setSelectedYouTubeProvider(typeof window !== 'undefined' ? window.localStorage : null, player.id))}
+                    aria-pressed={selected}
+                    data-testid={`external-player-${player.id}`}
+                    className={`min-h-11 px-3 rounded-full text-xs font-semibold transition-colors ${
+                      selected
+                        ? 'bg-brand-500 text-black'
+                        : 'bg-white/10 text-zinc-200 hover:bg-white/15 hover:text-white'
+                    }`}
+                  >
+                    {player.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <Toggle
+            label="External YouTube playback"
+            hint="Open verified YouTube songs in ReVanced YouTube, ReVanced Music, or YouTube while keeping your TamilTune queue"
+            checked={Boolean(extPrefs.enabled)}
+            onChange={(v) => updateExtPrefs({ enabled: v })}
+          />
+          {extPrefs.enabled && (
+            <div className="mt-2 space-y-2.5 pl-1">
+              {!isNativeApp() ? (
+                <p className="text-xs text-zinc-400">
+                  External app selection is available in the TamilTune Android app.
+                </p>
+              ) : detectingPlayers ? (
+                <p className="text-xs text-zinc-400">Checking installed playback apps...</p>
+              ) : installedExtPlayers.length === 0 ? (
+                <p className="text-xs text-amber-300" data-testid="external-players-empty">
+                  No supported YouTube or ReVanced app is installed on this device.
+                </p>
+              ) : (
+                <>
+                  <div>
+                    <span className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                      Installed playback app
+                    </span>
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Preferred external player">
+                      {installedExtPlayers.map((player) => {
+                        const activeId = installedExtPlayers.some((p) => p.id === extPrefs.preferredPlayer)
+                          ? extPrefs.preferredPlayer
+                          : installedExtPlayers[0]?.id;
+                        const selected = activeId === player.id;
+                        return (
+                          <button
+                            key={player.id}
+                            type="button"
+                            onClick={() => updateExtPrefs({ preferredPlayer: player.id })}
+                            aria-pressed={selected}
+                            data-testid={`external-player-${player.id}`}
+                            className={`min-h-11 px-3 rounded-full text-xs font-semibold transition-colors ${
+                              selected
+                                ? 'bg-brand-500 text-black'
+                                : 'bg-white/10 text-zinc-200 hover:bg-white/15 hover:text-white'
+                            }`}
+                          >
+                            {player.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <Toggle
+                    label="Fallback to standard YouTube"
+                    hint="Use standard YouTube if the preferred ReVanced app is unavailable"
+                    checked={extPrefs.allowFallback !== false}
+                    onChange={(v) => updateExtPrefs({ allowFallback: v })}
+                  />
+                </>
+              )}
+            </div>
+          )}
         </div>
         {isNativeApp() && (
           <>

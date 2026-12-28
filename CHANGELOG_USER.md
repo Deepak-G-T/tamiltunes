@@ -1,5 +1,13 @@
 # TamilTunes Release Notes
 
+## 1.0.77
+
+### Playback Queue & YouTube Improvements
+- Fixed repeated upcoming song playback during track transitions and crossfade
+- Added Spotify-style queue management with unique queue entry tracking, Play Next priority, Shuffle, and Repeat fixes
+- Improved queue persistence, schema migration, and unavailable track skipping
+- Added YouTube playback provider selection in Settings with TamilTune Embedded YouTube by default and optional ReVanced/YouTube handover
+
 ## 1.0.76
 
 ### Playlist Import Fixes

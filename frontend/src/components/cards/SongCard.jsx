@@ -45,6 +45,7 @@ const formatSourceLabel = (song, meta) => {
   const raw = String(meta?.provider || song?.provider || '').toLowerCase().trim();
   const id = String(song?.id || '').toLowerCase();
   if (raw === 'jiosaavn' || id.startsWith('saavn_')) return 'JioSaavn';
+  if (raw === 'itunes' || id.startsWith('itunes_')) return 'iTunes Preview';
   if (raw === 'youtube' || song?.source === 'youtube' || id.startsWith('yt_')) return 'YouTube';
   if (raw === 'local' || song?.source === 'local' || id.startsWith('local_')) return 'Local';
   return null;

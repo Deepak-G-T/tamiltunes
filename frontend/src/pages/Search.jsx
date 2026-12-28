@@ -42,6 +42,7 @@ const Search = () => {
   const [retryTick, setRetryTick] = useState(0);
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState({ songs: [], albums: [], artists: [], playlists: [] });
+  const [searchMeta, setSearchMeta] = useState(null);
   const [missingReportedFor, setMissingReportedFor] = useState('');
   const [missingBusy, setMissingBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -121,6 +122,7 @@ const Search = () => {
         if (isMounted) {
           if (data.success) {
             setResults(data.data || { songs: [], albums: [], artists: [], playlists: [] });
+            setSearchMeta(data.meta || null);
           } else {
             setError(data.message || 'Search failed. Please try again.');
           }
@@ -448,11 +450,24 @@ const Search = () => {
       {/* Empty State when searched but nothing returned */}
       {!loading && debouncedTerm && !hasResults && !error && (
         <div className="py-12 text-center text-zinc-400 space-y-3">
-          <p className="text-base font-semibold text-white">No results found for "{debouncedTerm}"</p>
+          <p className="text-base font-semibold text-white">
+            {searchMeta?.primaryFailed
+              ? `Could not reach the primary music catalogue for "${debouncedTerm}"`
+              : `No results found for "${debouncedTerm}"`}
+          </p>
           <p className="text-xs max-w-md mx-auto">
-            Try searching for a different song name, movie, singer, or Tamil composer like "Anirudh", "AR Rahman", or "Ilaiyaraaja".
+            {searchMeta?.quotaExhausted
+              ? 'YouTube fallback search quota is reached for today. Try retrying the audio catalogue or simplifying the song title.'
+              : 'Try searching for a different song name, movie, singer, or Tamil composer like "Anirudh", "AR Rahman", or "Ilaiyaraaja".'}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setRetryTick((n) => n + 1)}
+              className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors"
+            >
+              Retry search
+            </button>
             {(activeFilter !== 'all' || activeLang !== 'all') && (
               <button
                 type="button"
