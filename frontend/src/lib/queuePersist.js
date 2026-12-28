@@ -3,10 +3,25 @@
 import { createQueueState, cleanRadioDuplicates, newUid, MAX_HISTORY, MAX_QUEUE } from './radioQueue';
 
 export const GUEST_QUEUE_KEY = 'tamiltunes_queue_v1';
+export const QUEUE_SCHEMA_VERSION = 2;
 export const DEVICE_KEY = 'tamiltunes_device';
 export const SAVE_DEBOUNCE_MS = 2000;
 const ID_OK = /^[\w.:\-~]{1,128}$/;
 const ORIGIN_CODE = { user: 'u', radio: 'r', context: 'c' };
+
+/** Migrate v1 saved payloads (no version field) to v2 cleanly. */
+export function migrateSavedQueue(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.items) || !raw.items.length) return null;
+  const items = raw.items.filter((it) => it && typeof it.id === 'string' && ID_OK.test(it.id));
+  if (!items.length) return null;
+  return {
+    ...raw,
+    version: QUEUE_SCHEMA_VERSION,
+    sessionId: typeof raw.sessionId === 'string' && raw.sessionId ? raw.sessionId : null,
+    items,
+    currentIndex: Number.isFinite(Number(raw.currentIndex)) ? Number(raw.currentIndex) : 0,
+  };
+}
 
 /** What gets saved for the current queue state, or null when nothing has played yet. */
 export function toSaved(state, { positionSec = 0, deviceId = null } = {}) {
@@ -19,6 +34,8 @@ export function toSaved(state, { positionSec = 0, deviceId = null } = {}) {
     ...upcoming.map((e) => ({ id: e.song.id, o: ORIGIN_CODE[e.origin] || 'r' })),
   ];
   return {
+    version: QUEUE_SCHEMA_VERSION,
+    sessionId: state.sessionId || null,
     items,
     currentIndex: history.length,
     positionSec: Math.max(0, Math.min(86400, Math.floor(Number(positionSec) || 0))),
@@ -41,8 +58,9 @@ export const savedIds = (saved) => [...new Set((saved?.items || []).map((i) => i
  * Songs that are gone are dropped. If the song that was playing is gone, the next one takes its place from 0:00.
  * @returns {{ state: object, currentSong: object, positionSec: number, dropped: number } | null}  null when nothing is left
  */
-export function fromSaved(saved, songsById, { autoplay = true } = {}) {
-  if (!saved || !Array.isArray(saved.items) || !saved.items.length) return null;
+export function fromSaved(rawSaved, songsById, { autoplay = true } = {}) {
+  const saved = migrateSavedQueue(rawSaved);
+  if (!saved) return null;
   const idx = Math.min(Math.max(saved.currentIndex, 0), saved.items.length - 1);
   const known = (it) => Boolean(songsById[it.id]);
   const before = saved.items.slice(0, idx).filter(known).slice(-MAX_HISTORY); // History keeps the last 50
@@ -89,8 +107,8 @@ export function fromSaved(saved, songsById, { autoplay = true } = {}) {
 
 export function readGuestQueue(storage) {
   try {
-    const saved = JSON.parse(storage?.getItem(GUEST_QUEUE_KEY) || 'null');
-    return saved && Array.isArray(saved.items) && saved.items.length ? saved : null;
+    const raw = JSON.parse(storage?.getItem(GUEST_QUEUE_KEY) || 'null');
+    return migrateSavedQueue(raw);
   } catch {
     return null;
   }

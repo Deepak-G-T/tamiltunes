@@ -19,7 +19,8 @@ const MiniPlayer = () => {
     previousTrack,
     setIsFullScreen,
     setIsQueueOpen,
-    isBuffering
+    isBuffering,
+    externalPlaybackInfo,
   } = useAudio();
 
   // swipe up = open the player, swipe left/right = next/previous song (hooks stay above the early return)
@@ -101,7 +102,7 @@ const MiniPlayer = () => {
               {meta.title}
             </h4>
             <p dir="auto" className="text-[11px] truncate" style={{ color: 'var(--theme-text-muted)' }}>
-              {meta.artist}
+              {externalPlaybackInfo ? `${meta.artist} · ${externalPlaybackInfo.playerLabel || 'External'}` : meta.artist}
             </p>
           </div>
         </div>

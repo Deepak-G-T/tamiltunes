@@ -14,6 +14,8 @@ import {
 import { startSleep } from '../lib/sleepTimer';
 import { haptic } from '../lib/haptics';
 import { peekNext } from '../lib/radioQueue';
+import { advanceToEligible } from '../services/queue/queueManager';
+import { createTransitionController } from '../services/queue/transitionController';
 import { fetchRelated } from '../lib/radioApi';
 import { blockSongById, unblockSongById } from '../lib/blocksApi';
 import { sameVariant } from '../lib/songIdentity';
@@ -37,6 +39,14 @@ import { loadPlaybackRate, savePlaybackRate, nextPlaybackRate } from '../lib/pla
 import { nextAspectMode, seekByDelta } from '../lib/vlcVideo';
 import { exitVideoFullscreen } from '../lib/videoFullscreen';
 import {
+  EXTERNAL_PREFS_EVENT,
+  readExternalPlayerPrefs,
+  extractValidVideoId,
+  openInExternalPlayer,
+  explainExternalPlayerError,
+} from '../lib/externalPlayer';
+import { isNativeApp } from '../lib/platform';
+import {
   getStoredStreamQuality,
   setStoredStreamQuality,
   getStoredDataSaver,
@@ -58,6 +68,15 @@ export const AudioProvider = ({ children }) => {
   const preloadRef = useRef(null);
   const ytPlayerRef = useRef(null);
   const [crossfadeSec, setCrossfadeSecState] = useState(() => loadCrossfadeSec(typeof window !== 'undefined' ? window.localStorage : null));
+  const [extPrefs, setExtPrefs] = useState(() => readExternalPlayerPrefs(typeof window !== 'undefined' ? window.localStorage : null));
+  const [externalPlaybackInfo, setExternalPlaybackInfo] = useState(null);
+  const extPrefsRef = useRef(extPrefs);
+  useEffect(() => { extPrefsRef.current = extPrefs; }, [extPrefs]);
+  useEffect(() => {
+    const onExt = (e) => { if (e?.detail) setExtPrefs(e.detail); };
+    window.addEventListener(EXTERNAL_PREFS_EVENT, onExt);
+    return () => window.removeEventListener(EXTERNAL_PREFS_EVENT, onExt);
+  }, []);
   const [playbackRate, setPlaybackRateState] = useState(() => loadPlaybackRate(typeof window !== 'undefined' ? window.localStorage : null));
   const [videoAspect, setVideoAspect] = useState('fit');
   const cycleVideoAspect = useCallback(() => setVideoAspect((m) => nextAspectMode(m)), []);
@@ -160,6 +179,8 @@ export const AudioProvider = ({ children }) => {
   const finishSongRef = useRef(() => {});
   const goNextRef = useRef(() => {});
   const loadingRequestIdRef = useRef(-1);
+  const transitionCtrlRef = useRef(null);
+  if (!transitionCtrlRef.current) transitionCtrlRef.current = createTransitionController();
   const prefetchedUrlsRef = useRef(new Map()); // itemId -> verified streamUrl
   const activeCandidatesRef = useRef([]);
   const candidateIndexRef = useRef(0);
@@ -488,7 +509,9 @@ export const AudioProvider = ({ children }) => {
           return;
         }
         showToast(currentSongRef.current?.title ? `Couldn't play "${currentSongRef.current.title}", skipped.` : "Couldn't play that song, skipped.");
-        setTimeout(() => nextTrack(), 500);
+        transitionCtrlRef.current.logFailure({ song: currentSongRef.current, reason: retryErr?.message || 'play_retry_failed' });
+        const failedReqId = playRequestIdRef.current;
+        setTimeout(() => { if (failedReqId === playRequestIdRef.current) nextTrack('error-skip'); }, 500);
       }
     }
   };
@@ -526,8 +549,10 @@ export const AudioProvider = ({ children }) => {
       setPlaybackError('Stream unavailable or expired. Skipping to next track...');
       showToast(song?.title ? `Couldn't play "${song.title}", skipped.` : "Couldn't play that song, skipped.");
       logEvent('skip', { trigger: 'error-skip', songId: song?.id, detail: 'expired_retry_exhausted' });
+      transitionCtrlRef.current.logFailure({ song, reason: 'expired_retry_exhausted' });
+      const failedReqId = playRequestIdRef.current;
       setTimeout(() => {
-        nextTrack('error-skip');
+        if (failedReqId === playRequestIdRef.current) nextTrack('error-skip');
       }, 1500);
       return;
     }
@@ -564,8 +589,10 @@ export const AudioProvider = ({ children }) => {
     setPlaybackError('Stream expired. Skipping to next track...');
     showToast(song?.title ? `Couldn't play "${song.title}", skipped.` : "Couldn't play that song, skipped.");
     logEvent('skip', { trigger: 'error-skip', songId: song?.id, detail: 'url_refresh_failed' });
+    transitionCtrlRef.current.logFailure({ song, reason: 'url_refresh_failed' });
+    const failedReqId = playRequestIdRef.current;
     setTimeout(() => {
-      nextTrack('error-skip');
+      if (failedReqId === playRequestIdRef.current) nextTrack('error-skip');
     }, 1500);
   };
 
@@ -588,16 +615,19 @@ export const AudioProvider = ({ children }) => {
   /** The song is over: 'ended', or the stream stopped / stalled / broke close to the end. Runs once per play request. */
   const finishSong = (reason) => {
     const rid = playRequestIdRef.current;
+    const instanceId = transitionCtrlRef.current.getPlaybackInstanceId();
     if (finishedRequestRef.current === rid) return;
+    const tx = transitionCtrlRef.current.beginTransition({ reason, instanceId, currentSong: currentSongRef.current });
+    if (!tx.ok) return;
     finishedRequestRef.current = rid;
     isTransitioningRef.current = true;
     transitionStartAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
     clearEndTimers({ keepTransition: true });
-    logEvent(reason === 'ended' ? 'ended' : 'near_end_finish', { trigger: reason, requestId: rid });
+    logEvent(reason === 'ended' ? 'ended' : 'near_end_finish', { trigger: reason, requestId: rid, transitionId: tx.transitionId });
     if (reason !== 'ended') console.info(`Song finished early (${reason}); going on to the next one.`);
     beginTransition();
     window.dispatchEvent(new CustomEvent('tamiltunes:track-transition-start', { detail: { repeatOne: qsRef.current?.repeat === 'one' } }));
-    goNextRef.current('ended');
+    goNextRef.current('ended', tx.transitionId);
   };
   finishSongRef.current = finishSong;
 
@@ -648,6 +678,7 @@ export const AudioProvider = ({ children }) => {
             const nextUrl = prefetchedUrlsRef.current.get(qsRef.current?.upcoming?.[0]?.uid) || nextSong?.streamUrl;
             if (nextSong && standby && !isYouTubeSong(nextSong) && nextUrl) {
               crossfadeActiveRef.current = true;
+              const outInstanceId = transitionCtrlRef.current.getPlaybackInstanceId();
               attachDeck(standby);
               const cfMs = crossfadeSecRef.current * 1000;
               if (!standby.src || standby.src !== nextUrl) standby.src = nextUrl;
@@ -673,20 +704,43 @@ export const AudioProvider = ({ children }) => {
                     clearInterval(crossfadeTimerRef.current);
                     crossfadeTimerRef.current = null;
                     crossfadeActiveRef.current = false;
+                    const tx = transitionCtrlRef.current.beginTransition({
+                      reason: 'ended',
+                      instanceId: outInstanceId,
+                      currentSong: currentSongRef.current,
+                    });
+                    if (!tx.ok) {
+                      standby.pause();
+                      return;
+                    }
                     audio.pause();
                     audio.removeAttribute('src');
                     audio.load();
                     audioRef.current = standby;
                     preloadRef.current = audio;
                     window.__tamiltunes_audio = standby;
-                    const r = advance(qsRef.current, { reason: 'ended' });
+                    const prevSong = currentSongRef.current;
+                    const nextEntryUid = qsRef.current?.upcoming?.[0]?.uid || null;
+                    const r = advanceToEligible(qsRef.current, { reason: 'ended' });
                     if (r.status === 'playing' && r.song) {
+                      playRequestIdRef.current += 1;
+                      finishedRequestRef.current = -1;
+                      isTransitioningRef.current = false;
+                      transitionCtrlRef.current.logConsumed({
+                        prevSong,
+                        consumedEntry: { uid: nextEntryUid, song: r.song },
+                        upcoming: r.state.upcoming,
+                      });
+                      transitionCtrlRef.current.finishTransition(tx.transitionId);
+                      transitionCtrlRef.current.beginPlayback({ song: r.song, upcoming: r.state.upcoming });
                       updateQs(() => r.state);
                       setCurrentSong(r.song);
                       currentSongRef.current = r.song;
                       setDuration(resolveDuration({ audioDuration: standby.duration, catalogDuration: r.song.duration }));
                       setIsPlaying(true);
                       logEvent('playing', { songId: r.song.id, trigger: 'crossfade', url: standby.currentSrc || standby.src });
+                    } else {
+                      transitionCtrlRef.current.finishTransition(tx.transitionId);
                     }
                   }
                 }, 50);
@@ -976,6 +1030,7 @@ export const AudioProvider = ({ children }) => {
     isTransitioningRef.current = true;
     // Increment request ID to invalidate in-flight play attempts
     const requestId = ++playRequestIdRef.current;
+    transitionCtrlRef.current.beginPlayback({ song, upcoming: qsRef.current?.upcoming });
     playStartAtRef.current = { requestId, at: typeof performance !== 'undefined' ? performance.now() : Date.now() };
     restoredRef.current = null; // a real play replaces any restored-but-paused song
     userPausedRef.current = false;
@@ -984,12 +1039,40 @@ export const AudioProvider = ({ children }) => {
     song._hasRetriedFreshFetch = false; // a song that was refreshed once earlier may be refreshed again
 
     setPlaybackError(null);
+    setExternalPlaybackInfo(null);
     playbackModeRef.current = 'audio'; // every new song starts in audio mode
     setPlaybackModeState('audio');
     setCurrentSong(song);
     currentSongRef.current = song;
     setCurrentTime(0);
     logEvent('track_start', { songId: song.id, requestId, trigger: 'startPlayback' });
+
+    const extVid = extractValidVideoId(song);
+    if (extPrefsRef.current?.enabled && isNativeApp() && extVid) {
+      const audio = audioRef.current;
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      ytPlayerRef.current?.pause();
+      setIsBuffering(false);
+      setIsPlaying(false);
+      setDuration(song.duration || 0);
+      try {
+        const res = await openInExternalPlayer(song, extPrefsRef.current);
+        setExternalPlaybackInfo({
+          active: true,
+          playerId: res?.playerId || extPrefsRef.current.preferredPlayer,
+          playerLabel: res?.label || 'External YouTube',
+          videoId: extVid,
+          url: res?.url || '',
+        });
+        isTransitioningRef.current = false;
+        return;
+      } catch (err) {
+        setExternalPlaybackInfo(null);
+        showToast(`${explainExternalPlayerError(err)} Playing inside TamilTune instead.`);
+      }
+    }
 
     const isYT = isYouTubeSong(song);
 
@@ -1248,7 +1331,9 @@ export const AudioProvider = ({ children }) => {
       msg = 'Invalid video ID parameter. Auto-skipping to next track...';
     }
     setPlaybackError(msg);
-    setTimeout(() => nextTrack(), 1500);
+    transitionCtrlRef.current.logFailure({ song, reason: `yt_error_${errCode ?? 'unknown'}` });
+    const failedReqId = playRequestIdRef.current;
+    setTimeout(() => { if (failedReqId === playRequestIdRef.current) nextTrack('error-skip'); }, 1500);
   };
 
   // A queue restored from a save is shown paused. The first Play starts it at the saved position.
@@ -1263,10 +1348,31 @@ export const AudioProvider = ({ children }) => {
     return true;
   };
 
+  const reopenExternalPlayer = async () => {
+    const song = currentSongRef.current;
+    if (!song) return;
+    try {
+      const res = await openInExternalPlayer(song, extPrefsRef.current);
+      setExternalPlaybackInfo((prev) => ({
+        ...(prev || {}),
+        active: true,
+        playerId: res?.playerId || extPrefsRef.current.preferredPlayer,
+        playerLabel: res?.label || 'External YouTube',
+        url: res?.url || '',
+      }));
+    } catch (err) {
+      showToast(explainExternalPlayerError(err));
+    }
+  };
+
   const togglePlay = async () => {
     if (!currentSong) return;
     if (!isPlaying && !getOnlineStatus()) {
       showToast("You're offline. Connect to the internet to play.");
+      return;
+    }
+    if (externalPlaybackInfo?.active && extPrefsRef.current?.enabled && isNativeApp()) {
+      await reopenExternalPlayer();
       return;
     }
     if (!isPlaying && (await startRestored())) return;
@@ -1447,9 +1553,11 @@ export const AudioProvider = ({ children }) => {
     else { playSong(song, list); setIsFullScreen(true); }
   };
 
-  const goNext = async (reason = 'skip') => {
+  const goNext = async (reason = 'skip', transitionId = null) => {
     if (reason === 'ended' && qsRef.current.stopAfter) {
       // "Stop after this song" (or the sleep timer's "end of song"): stay on this song, paused at the start
+      transitionCtrlRef.current.finishTransition(transitionId);
+      isTransitioningRef.current = false;
       updateQs((q) => setStopAfter(q, false));
       setSleepTimer((t) => (t?.id === 'song' ? null : t));
       pause();
@@ -1457,21 +1565,40 @@ export const AudioProvider = ({ children }) => {
       showToast('Stopped after this song.');
       return;
     }
-    let r = advance(qsRef.current, { reason });
+    const prevSong = qsRef.current?.current;
+    const nextEntryUid = qsRef.current?.upcoming?.[0]?.uid || null;
+    let r = advanceToEligible(qsRef.current, { reason });
     if (r.status === 'repeat-one') {
+      playRequestIdRef.current += 1;
+      finishedRequestRef.current = -1;
+      isTransitioningRef.current = false;
+      transitionCtrlRef.current.beginPlayback({ song: r.song, upcoming: qsRef.current?.upcoming });
       seek(0);
       resume();
       return;
     }
     if (r.status === 'waiting') {
+      const waitingInstance = transitionCtrlRef.current.getPlaybackInstanceId();
       // radio queue ran dry: fetch more, then try again
       await runRefill({ get: () => qsRef.current, update: updateQs, fetchRelated, onAdded: announceAdded });
-      r = advance(qsRef.current, { reason });
+      if (waitingInstance !== transitionCtrlRef.current.getPlaybackInstanceId()) {
+        transitionCtrlRef.current.finishTransition(transitionId);
+        return;
+      }
+      r = advanceToEligible(qsRef.current, { reason });
     }
     if (r.status === 'playing') {
+      transitionCtrlRef.current.logConsumed({
+        prevSong,
+        consumedEntry: { uid: nextEntryUid, song: r.song },
+        upcoming: r.state.upcoming,
+      });
+      transitionCtrlRef.current.finishTransition(transitionId);
       updateQs(() => r.state);
       return startPlayback(r.song);
     }
+    transitionCtrlRef.current.finishTransition(transitionId);
+    isTransitioningRef.current = false;
     if (r.status === 'ended') {
       updateQs(() => r.state);
       pause();
@@ -1513,6 +1640,7 @@ export const AudioProvider = ({ children }) => {
 
   const nextTrack = (trigger = 'skip') => {
     const rid = playRequestIdRef.current;
+    const instanceId = transitionCtrlRef.current.getPlaybackInstanceId();
     if (trigger === 'native-synthetic-next' && loadingRequestIdRef.current === rid) {
       logEvent('synthetic_next_ignored', { trigger, requestId: rid, detail: 'track_already_loading' });
       return undefined;
@@ -1521,16 +1649,29 @@ export const AudioProvider = ({ children }) => {
       logEvent('double_advance_prevented', { trigger, requestId: rid });
       return undefined;
     }
+    const tx = transitionCtrlRef.current.beginTransition({
+      reason: trigger,
+      instanceId: instanceId > 0 ? instanceId : null,
+      currentSong: currentSongRef.current,
+    });
+    if (!tx.ok) {
+      logEvent('double_advance_prevented', { trigger, requestId: rid, detail: tx.reason });
+      return undefined;
+    }
     finishedRequestRef.current = rid;
     isTransitioningRef.current = true;
     transitionStartAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    logEvent('next_track', { trigger, requestId: rid });
-    return goNext(trigger);
+    logEvent('next_track', { trigger, requestId: rid, transitionId: tx.transitionId });
+    return goNext(trigger, tx.transitionId);
   };
 
   const previousTrack = () => {
     const r = previous(qsRef.current, { currentTime, restartThreshold: 3 });
     if (r.status === 'restart') {
+      playRequestIdRef.current += 1;
+      finishedRequestRef.current = -1;
+      isTransitioningRef.current = false;
+      transitionCtrlRef.current.beginPlayback({ song: r.song, upcoming: qsRef.current?.upcoming });
       seek(0);
       resume();
       return;
@@ -1971,7 +2112,9 @@ export const AudioProvider = ({ children }) => {
         isUserPaused: () => userPausedRef.current,
         isTransitioning: () => isTransitioningRef.current,
         duck,
-        unduck
+        unduck,
+        externalPlaybackInfo,
+        reopenExternalPlayer,
       }}
     >
       {/* YouTube IFrame Engine (visible floating player, min 200x200) */}

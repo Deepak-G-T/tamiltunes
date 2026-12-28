@@ -58,6 +58,10 @@ model User {
   videoReports VideoReport[]
   songBlocks UserSongBlock[]
   taste UserTaste?
+  musicPreference UserMusicPreference?
+  recommendationLogs RecommendationLog[]
+  discoveryFeedback DiscoveryFeedback[]
+  moodSessions MoodSession[]
 }
 
 model Song {
@@ -456,4 +460,93 @@ model PlaylistMetadata {
   playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
 
   @@map("playlist_metadata")
+}
+
+// ==================================================
+// AI Music Discovery Platform Models (Additive)
+// ==================================================
+
+model UserMusicPreference {
+  id                    String   @id @default(uuid())
+  userId                String   @unique @map("user_id")
+  preferredGenres       String[] @default([]) @map("preferred_genres")
+  preferredArtists      String[] @default([]) @map("preferred_artists")
+  preferredMoods        String[] @default([]) @map("preferred_moods")
+  personalizationConsent Boolean @default(true) @map("personalization_consent")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_music_preferences")
+}
+
+model TrackFeature {
+  id            String   @id @default(uuid())
+  trackId       String   @unique @map("track_id")
+  mood          String?
+  tempo         Float?
+  energy        Float?
+  featureVector Json     @default("{}") @map("feature_vector")
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([mood])
+  @@map("track_features")
+}
+
+model TrackRelationship {
+  id               String   @id @default(uuid())
+  sourceTrackId    String   @map("source_track_id")
+  targetTrackId    String   @map("target_track_id")
+  relationshipType String   @map("relationship_type") // same_composer | same_movie | same_singer | similar_mood | co_occurrence
+  confidence       Float    @default(0.5)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@unique([sourceTrackId, targetTrackId, relationshipType])
+  @@index([sourceTrackId])
+  @@index([targetTrackId])
+  @@map("track_relationships")
+}
+
+model RecommendationLog {
+  id               String   @id @default(uuid())
+  userId           String   @map("user_id")
+  trackId          String   @map("track_id")
+  algorithmVersion String   @map("algorithm_version")
+  score            Float    @default(0)
+  explanation      String
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([trackId])
+  @@map("recommendation_logs")
+}
+
+model DiscoveryFeedback {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  trackId      String   @map("track_id")
+  feedbackType String   @map("feedback_type") // like | skip | hide | replay | queue
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, trackId])
+  @@map("discovery_feedback")
+}
+
+model MoodSession {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  mood      String
+  intensity Float    @default(0.7)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("mood_sessions")
 }

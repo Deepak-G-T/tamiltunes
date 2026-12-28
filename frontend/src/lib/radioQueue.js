@@ -32,11 +32,15 @@ export const MAX_EXCLUDE = 200; // the related-songs endpoint accepts at most th
 const cap = (list, max) => (list.length > max ? list.slice(list.length - max) : list);
 const unique = (list) => [...new Set(list)];
 
+export const newSessionId = () => `qs_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
 export function createQueueState(overrides = {}) {
   return {
+    sessionId: null,
     current: null,
     upcoming: [],
     userCount: 0,
+    originalQueueOrder: null, // recoverable source order when shuffle is toggled in radio mode
     history: [],
     played: [],
     mode: 'radio',
@@ -59,7 +63,13 @@ const sourceOrigin = (state) => (state.mode === 'context' ? 'context' : 'radio')
 let uidSeq = 0;
 /** A fresh id for one queue slot. Unique per slot, not per song. */
 export const newUid = () => `qi_${Date.now().toString(36)}${(++uidSeq).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const entry = (song, origin, uid) => ({ uid: uid || newUid(), song, origin });
+const entry = (song, origin, uid, addedAt = Date.now()) => ({
+  uid: uid || newUid(),
+  song,
+  origin,
+  addedAt,
+  addedBy: origin,
+});
 const withPlayed = (played, ...ids) => cap(unique([...played, ...ids.filter(Boolean)]), MAX_PLAYED);
 const pushHistory = (history, song) => (song ? cap([...history, song], MAX_HISTORY) : history);
 
@@ -86,6 +96,7 @@ export function playFromSearch(state, song, { fallback = [] } = {}) {
   if (!song) return state;
   return cleanRadioDuplicates({
     ...state,
+    sessionId: state.sessionId || newSessionId(),
     history: pushHistory(state.history, state.current && state.current.id !== song.id ? state.current : null),
     played: withPlayed(state.played, song.id),
     current: song,
@@ -115,6 +126,7 @@ export function playFromContext(state, { songs, index = 0, type = 'playlist', id
   if (!state.shuffle) for (const s of songs.slice(0, i)) history = pushHistory(history, s);
   return {
     ...state,
+    sessionId: state.sessionId || newSessionId(),
     history,
     fallback: [],
     played: withPlayed(state.played, song.id),
@@ -389,6 +401,11 @@ export function clearUserQueue(state) {
   return { ...state, upcoming: sourceEntries(state), userCount: 0 };
 }
 
+/** Clear all upcoming songs without stopping the currently playing track. */
+export function clearUpcoming(state) {
+  return { ...state, upcoming: [], userCount: 0, originalQueueOrder: null };
+}
+
 /** Remove a song from the history list (index into `history`). */
 export function removeFromHistory(state, index) {
   if (index < 0 || index >= state.history.length) return state;
@@ -476,18 +493,35 @@ export function toFlatQueue(state) {
 
 // ---------------------------------------------------------------- settings
 
-/** Shuffle reorders the REMAINING playlist / album songs; turning it off restores their original order. */
+/** Shuffle reorders the REMAINING source songs (never current, never Play Next user block); turning it off restores original order. */
 export function setShuffle(state, on, { rng = Math.random } = {}) {
   if (state.shuffle === on) return state;
-  if (state.mode !== 'context' || !state.context) return { ...state, shuffle: on }; // radio order is already algorithmic
-  const remaining = sourceEntries(state).map((e) => e.song);
-  let ordered;
-  if (on) ordered = shuffled(remaining, rng);
-  else {
-    const ids = new Set(remaining.map((s) => s.id));
-    ordered = state.context.songs.filter((s) => ids.has(s.id));
+  if (state.mode === 'context' && state.context) {
+    const remaining = sourceEntries(state).map((e) => e.song);
+    let ordered;
+    if (on) ordered = shuffled(remaining, rng);
+    else {
+      const ids = new Set(remaining.map((s) => s.id));
+      ordered = state.context.songs.filter((s) => ids.has(s.id));
+    }
+    return { ...state, shuffle: on, originalQueueOrder: null, upcoming: [...userEntries(state), ...ordered.map((s) => entry(s, 'context'))] };
   }
-  return { ...state, shuffle: on, upcoming: [...userEntries(state), ...ordered.map((s) => entry(s, 'context'))] };
+
+  // Radio mode: preserve recoverable order of source entries while keeping user-added songs at the front
+  const src = sourceEntries(state);
+  if (on) {
+    return {
+      ...state,
+      shuffle: true,
+      originalQueueOrder: src.map((e) => e.uid),
+      upcoming: [...userEntries(state), ...shuffled(src, rng)],
+    };
+  }
+  const order = Array.isArray(state.originalQueueOrder) ? state.originalQueueOrder : null;
+  if (!order || !src.length) return { ...state, shuffle: false, originalQueueOrder: null };
+  const rank = new Map(order.map((uid, idx) => [uid, idx]));
+  const restored = [...src].sort((a, b) => (rank.get(a.uid) ?? Infinity) - (rank.get(b.uid) ?? Infinity));
+  return { ...state, shuffle: false, originalQueueOrder: null, upcoming: [...userEntries(state), ...restored] };
 }
 
 export const setRepeat = (state, repeat) => (['off', 'all', 'one'].includes(repeat) ? { ...state, repeat } : state);

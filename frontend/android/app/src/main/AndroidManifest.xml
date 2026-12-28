@@ -56,4 +56,21 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- In-app update (Profile > Check for updates): lets the person allow TamilTunes to open Android's installer for the new APK -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Android 11+ package visibility for ReVanced, YouTube & YouTube Music external playback -->
+    <queries>
+        <package android:name="app.revanced.android.youtube" />
+        <package android:name="app.rvx.android.youtube" />
+        <package android:name="app.morphe.android.youtube" />
+        <package android:name="com.vanced.android.youtube" />
+        <package android:name="app.revanced.android.apps.youtube.music" />
+        <package android:name="app.rvx.android.apps.youtube.music" />
+        <package android:name="app.morphe.android.apps.youtube.music" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.google.android.apps.youtube.music" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
 </manifest>
