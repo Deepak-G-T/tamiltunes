@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Download, Loader2 } from 'lucide-react';
 import BottomSheet from '../common/BottomSheet';
-import { cancelDownload, cleanupDownloads, downloadUpdate, installUpdate, openStagingDownload } from '../../lib/updater';
+import { canDownloadDirectly, cancelDownload, cleanupDownloads, downloadUpdate, installUpdate, openStagingDownload } from '../../lib/updater';
 import { formatBytes, updateErrorMessage } from '../../lib/appUpdate';
 
 /** The "new version" sheet: changelog, Update now / Later, a progress bar while the APK downloads, then Android's installer opens. */
@@ -40,9 +40,9 @@ const UpdateSheetInner = ({ open, onClose, info, installedName }) => {
     busy.current = true;
     setError(''); setNote('');
     try {
-      if (info?.channel === 'staging') {
+      if (info?.channel === 'staging' && !canDownloadDirectly(info)) {
         openStagingDownload(info);
-        setNote('Opened the staging APK download page. Download and install the signed staging APK artifact.');
+        setNote('Opened GitHub Actions. Sign in to GitHub, download the artifact ZIP, extract app-release.apk, and install it.');
         return;
       }
       if (phase !== 'downloaded') {
@@ -83,9 +83,9 @@ const UpdateSheetInner = ({ open, onClose, info, installedName }) => {
             <ul className="list-disc pl-5 space-y-1 text-sm text-zinc-200" data-testid="update-changelog">{info.changelog.map((l, i) => <li key={i}>{l.replace(/^[-*]\s*/, '')}</li>)}</ul>
           </div>
         )}
-        {info.channel === 'staging' ? (
+        {info.channel === 'staging' && !canDownloadDirectly(info) ? (
           <p className="text-xs text-amber-300/90 leading-relaxed" data-testid="staging-artifact-note">
-            Staging builds are distributed as GitHub Actions artifacts{info.artifactName ? ` (${info.artifactName})` : ''}. Signing in to GitHub may be required on the workflow page to download the APK ZIP.
+            Staging builds are currently distributed as GitHub Actions artifacts{info.artifactName ? ` (${info.artifactName})` : ''}. Sign in to GitHub on the workflow page, download the artifact ZIP, extract app-release.apk, and install it.
           </p>
         ) : (
           info.size > 0 && phase === 'idle' && <p className="text-xs text-zinc-400">Download size: {formatBytes(info.size)}. Your login and data stay on the phone.</p>

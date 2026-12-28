@@ -24,11 +24,17 @@ export function isAllowedHop(url) {
   return Boolean(u && u.protocol === 'https:' && UPDATE_HOSTS.includes(u.hostname) && !u.port && !u.username && !u.password);
 }
 
-/** Staging APK artifact / action run pages on github.com for this repository only. */
+/** Staging APK artifact / action run pages or release APK assets on github.com for this repository only. */
 export function isAllowedStagingDownloadUrl(url, repo = UPDATE_REPO) {
   const u = parse(url);
   if (!u || u.protocol !== 'https:' || u.hostname !== 'github.com' || u.port || u.username || u.password) return false;
   return u.pathname.startsWith(`/${repo}/actions/`) || u.pathname.startsWith(`/${repo}/releases/`);
+}
+
+/** True only for a direct signed APK asset on GitHub Releases for this repository (no ZIP or auth required). */
+export function isDirectApkDownloadUrl(url, repo = UPDATE_REPO) {
+  const u = parse(url);
+  return Boolean(isAllowedStartUrl(url, repo) && u?.pathname.toLowerCase().endsWith('.apk'));
 }
 
 /** 1 when `latest` is newer than `installed`, 0 when equal, -1 when older. Only whole numbers count (versionCode). */

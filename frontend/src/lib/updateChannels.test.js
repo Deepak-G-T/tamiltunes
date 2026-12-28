@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { resolveReleaseChannel } from '../config/app';
-import { apkUrl, updateErrorMessage } from './appUpdate';
-import { checkForUpdate, openStagingDownload } from './updater';
+import { apkUrl, isDirectApkDownloadUrl, updateErrorMessage } from './appUpdate';
+import { canDownloadDirectly, checkForUpdate, downloadUpdate, openStagingDownload } from './updater';
 
 const PROD_1077 = JSON.stringify({
   versionName: '1.0.77',
@@ -167,5 +167,33 @@ describe('Release channel separation and update detection (Tests 1-12)', () => {
       },
     });
     expect(prodCheck.state).toBe('latest');
+  });
+
+  it('TEST 13: Direct staging .apk release URL supports in-app downloadUpdate while /actions/ falls back to browser', async () => {
+    const directStaging = {
+      ...STAGING_1079,
+      versionName: '1.0.81',
+      versionCode: 10081,
+      sha256: 'd'.repeat(64),
+      size: 6519510,
+      downloadUrl: 'https://github.com/Deepak-G-T/tamiltunes/releases/download/staging-v1.0.81/app-release.apk',
+    };
+
+    expect(isDirectApkDownloadUrl(directStaging.downloadUrl)).toBe(true);
+    expect(isDirectApkDownloadUrl(STAGING_1079.downloadUrl)).toBe(false);
+    expect(isDirectApkDownloadUrl('https://evil.example/app-release.apk')).toBe(false);
+
+    expect(canDownloadDirectly(directStaging)).toBe(true);
+    expect(canDownloadDirectly(STAGING_1079)).toBe(false);
+    expect(canDownloadDirectly({ ...directStaging, sha256: '' })).toBe(false);
+
+    const download = vi.fn(async () => {});
+    const addListener = vi.fn(async () => ({ remove: vi.fn() }));
+    await downloadUpdate(directStaging, vi.fn(), { download, addListener });
+    expect(download).toHaveBeenCalledWith({
+      url: directStaging.downloadUrl,
+      sha256: directStaging.sha256,
+      size: directStaging.size,
+    });
   });
 });

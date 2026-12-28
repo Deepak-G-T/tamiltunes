@@ -4,6 +4,7 @@ import {
   apkUrl,
   compareVersionCode,
   isAllowedStagingDownloadUrl,
+  isDirectApkDownloadUrl,
   parseStagingVersionInfo,
   parseVersionInfo,
   versionJsonUrl,
@@ -95,12 +96,21 @@ export function openStagingDownload(info, openFn = typeof window !== 'undefined'
   openFn(url, '_blank', 'noopener,noreferrer');
 }
 
+/** True when the update has a direct signed .apk URL and SHA-256 hash for in-app download + verification. */
+export function canDownloadDirectly(info) {
+  if (!info || !/^[0-9a-f]{64}$/i.test(String(info.sha256 || ''))) return false;
+  const targetUrl = info.channel === 'staging' ? info.downloadUrl : apkUrl();
+  return isDirectApkDownloadUrl(targetUrl);
+}
+
 /** Downloads and verifies the APK (progress: { received, total }). Throws an Error with a code. */
-export async function downloadUpdate(info, onProgress) {
+export async function downloadUpdate(info, onProgress, plugin = AppUpdater) {
+  const targetUrl = info?.channel === 'staging' ? info.downloadUrl : apkUrl();
+  if (!isDirectApkDownloadUrl(targetUrl)) throw err('not_allowed');
   let handle = null;
   try {
-    handle = await AppUpdater.addListener('progress', (p) => onProgress?.({ received: Number(p?.received) || 0, total: Number(p?.total) || info.size || 0 }));
-    await AppUpdater.download({ url: apkUrl(), sha256: info.sha256, size: info.size });
+    handle = await plugin.addListener('progress', (p) => onProgress?.({ received: Number(p?.received) || 0, total: Number(p?.total) || info.size || 0 }));
+    await plugin.download({ url: targetUrl, sha256: info.sha256, size: info.size });
   } catch (e) {
     throw err(codeOf(e));
   } finally {
