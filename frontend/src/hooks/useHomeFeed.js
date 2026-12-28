@@ -96,9 +96,9 @@ export function useHomeFeed({ tab, ready, excludeIds, artists = [], userId = 'gu
     return () => { gen.current += 1; };
   }, [tab, ready, retryTick, userId]);
 
-  // Refresh stale content safely when app resumes without interrupting playback
+  // Refresh stale content safely when app resumes or when server recovers / user retries
   useEffect(() => {
-    if (typeof document === 'undefined') return undefined;
+    if (typeof document === 'undefined' && typeof window === 'undefined') return undefined;
     const onVis = () => {
       if (document.visibilityState !== 'visible') return;
       const ts = latest.current.generatedAt ? Date.parse(latest.current.generatedAt) : 0;
@@ -106,8 +106,17 @@ export function useHomeFeed({ tab, ready, excludeIds, artists = [], userId = 'gu
         setRetryTick((n) => n + 1);
       }
     };
-    document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
+    const onRetryOrRecover = () => {
+      setRetryTick((n) => n + 1);
+    };
+    document?.addEventListener?.('visibilitychange', onVis);
+    window?.addEventListener?.('tamiltunes:server-retry', onRetryOrRecover);
+    window?.addEventListener?.('tamiltunes:server-recovered', onRetryOrRecover);
+    return () => {
+      document?.removeEventListener?.('visibilitychange', onVis);
+      window?.removeEventListener?.('tamiltunes:server-retry', onRetryOrRecover);
+      window?.removeEventListener?.('tamiltunes:server-recovered', onRetryOrRecover);
+    };
   }, []);
 
   const retry = useCallback(() => setRetryTick((n) => n + 1), []);

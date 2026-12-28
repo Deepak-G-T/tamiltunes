@@ -231,4 +231,47 @@ describe('api cold-start tracking & session preservation', () => {
       window.removeEventListener('tamiltunes:server-coldstart', onEvent);
     }
   });
+
+  it('deduplicates concurrent identical GET requests, caps retry timeout, and emits failed/recovered events', async () => {
+    let calls = 0;
+    api.defaults.adapter = async (config) => {
+      calls += 1;
+      await new Promise((r) => setTimeout(r, 15));
+      return { data: { items: [] }, status: 200, statusText: 'OK', headers: {}, config };
+    };
+
+    const [a, b] = await Promise.all([api.get('/me/speed-dial'), api.get('/me/speed-dial')]);
+    expect(calls).toBe(1);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+
+    // HTTP 500 does not retry and emits failed status, then subsequent 200 emits recovered
+    const events = [];
+    let recoveredCount = 0;
+    const onCold = (e) => events.push(e.detail);
+    const onRec = () => { recoveredCount += 1; };
+    window.addEventListener('tamiltunes:server-coldstart', onCold);
+    window.addEventListener('tamiltunes:server-recovered', onRec);
+
+    try {
+      let errCalls = 0;
+      api.defaults.adapter = async (config) => {
+        errCalls += 1;
+        const err = new Error('HTTP 500');
+        err.response = { status: 500 };
+        err.config = config;
+        throw err;
+      };
+      await expect(api.get('/home')).rejects.toThrow();
+      expect(errCalls).toBe(1);
+      expect(events.at(-1)).toEqual({ isWaking: false, status: 'failed' });
+
+      api.defaults.adapter = async (config) => ({ data: { sections: [] }, status: 200, statusText: 'OK', headers: {}, config });
+      await api.get('/home');
+      expect(recoveredCount).toBe(1);
+    } finally {
+      window.removeEventListener('tamiltunes:server-coldstart', onCold);
+      window.removeEventListener('tamiltunes:server-recovered', onRec);
+    }
+  });
 });

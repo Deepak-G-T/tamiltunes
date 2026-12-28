@@ -43,6 +43,18 @@ export function useSpeedDial({ trending = [] } = {}) {
     if (isAuthenticated) load();
   }, [authLoading, isAuthenticated, load]);
 
+  // Refresh Speed Dial when server recovers or user taps Retry on the connection banner
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    const onRetryOrRecover = () => { load(); };
+    window.addEventListener('tamiltunes:server-retry', onRetryOrRecover);
+    window.addEventListener('tamiltunes:server-recovered', onRetryOrRecover);
+    return () => {
+      window.removeEventListener('tamiltunes:server-retry', onRetryOrRecover);
+      window.removeEventListener('tamiltunes:server-recovered', onRetryOrRecover);
+    };
+  }, [isAuthenticated, load]);
+
   // guests: refresh when their local plays change
   useEffect(() => {
     const bump = () => setGuestTick((t) => t + 1);

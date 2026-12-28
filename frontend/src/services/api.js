@@ -28,7 +28,9 @@ const api = axios.create({
 let nextRequestId = 1;
 const activeRequestIds = new Set();
 const wakingRequestIds = new Set();
+const inFlightGets = new Map();
 let coldStartActive = false;
+let wasServerDisconnected = false;
 
 const notifySlowStatus = (isWaking, status = isWaking ? 'waking' : 'ready') => {
   if (typeof window !== 'undefined') {
@@ -37,6 +39,12 @@ const notifySlowStatus = (isWaking, status = isWaking ? 'waking' : 'ready') => {
         detail: { isWaking, status },
       })
     );
+  }
+};
+
+const notifyRecovered = () => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('tamiltunes:server-recovered'));
   }
 };
 
@@ -50,7 +58,7 @@ const startWakingCycle = (requestId, status = 'waking') => {
   }
 };
 
-const finishRequestTracking = (config) => {
+const finishRequestTracking = (config, endStatus = 'ready') => {
   if (!config) return;
   if (config._slowTimer) {
     clearTimeout(config._slowTimer);
@@ -61,10 +69,13 @@ const finishRequestTracking = (config) => {
     activeRequestIds.delete(reqId);
     wakingRequestIds.delete(reqId);
   }
+  if (endStatus === 'failed') {
+    wasServerDisconnected = true;
+  }
   if (coldStartActive && (wakingRequestIds.size === 0 || activeRequestIds.size === 0)) {
     coldStartActive = false;
     wakingRequestIds.clear();
-    notifySlowStatus(false, 'ready');
+    notifySlowStatus(false, endStatus);
   }
 };
 
@@ -84,7 +95,9 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 export const resetApiColdStartStateForTests = () => {
   activeRequestIds.clear();
   wakingRequestIds.clear();
+  inFlightGets.clear();
   coldStartActive = false;
+  wasServerDisconnected = false;
   nextRequestId = 1;
 };
 
@@ -123,8 +136,11 @@ api.interceptors.request.use(
 // Response interceptor to handle completion, bounded retries, and auth errors
 api.interceptors.response.use(
   (response) => {
+    const recovering = wasServerDisconnected;
+    wasServerDisconnected = false;
     markServerHealthy();
-    finishRequestTracking(response.config);
+    finishRequestTracking(response.config, 'ready');
+    if (recovering) notifyRecovered();
     return response;
   },
   async (error) => {
@@ -135,7 +151,7 @@ api.interceptors.response.use(
     }
 
     if (isCancelledError(error, config)) {
-      finishRequestTracking(config);
+      finishRequestTracking(config, 'cancelled');
       return Promise.reject(error);
     }
 
@@ -200,13 +216,20 @@ api.interceptors.response.use(
           return Promise.reject(error);
         }
 
-        if (Date.now() - config._coldStartStartedAt < COLD_START_DEADLINE_MS) {
+        const afterWaitRemaining = Math.max(0, COLD_START_DEADLINE_MS - (Date.now() - config._coldStartStartedAt));
+        if (afterWaitRemaining > 0) {
+          config.timeout = Math.max(1000, Math.min(config.timeout || API_TIMEOUT_MS, afterWaitRemaining));
           return api(config);
         }
       }
     }
 
-    finishRequestTracking(config);
+    const endStatus = isOffline ? 'offline' : (looksLikeWaking(error) || status >= 500 ? 'failed' : 'ready');
+    finishRequestTracking(config, endStatus);
+    if (!isOffline && (endStatus === 'failed' || status >= 500)) {
+      wasServerDisconnected = true;
+      notifySlowStatus(false, 'failed');
+    }
 
     if (status === 401) {
       clearToken();
@@ -225,5 +248,24 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+// Deduplicate concurrent identical GET requests (when no caller signal is attached)
+const rawGet = api.get.bind(api);
+api.get = (url, config = {}) => {
+  if (config?.signal || config?.skipDedupe) {
+    return rawGet(url, config);
+  }
+  const key = `${url}::${JSON.stringify(config?.params || {})}`;
+  if (inFlightGets.has(key)) {
+    return inFlightGets.get(key);
+  }
+  const promise = rawGet(url, config).finally(() => {
+    if (inFlightGets.get(key) === promise) {
+      inFlightGets.delete(key);
+    }
+  });
+  inFlightGets.set(key, promise);
+  return promise;
+};
 
 export default api;
