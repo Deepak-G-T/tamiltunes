@@ -91,6 +91,8 @@ jobs:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}   # public Web client id (GitHub variable), see docs/GOOGLE_SIGNIN.md
           VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}   # optional: error reports from the app (docs/MONITORING.md); empty = off
           VITE_API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && 'https://tamiltune-ai-backend-staging.onrender.com/api' || '' }}
+          VITE_RELEASE_CHANNEL: ${{ github.event_name == 'workflow_dispatch' && 'staging' || 'production' }}
+          VITE_STAGING_UPDATES: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
         run: npm run build:android
 
       - uses: gradle/actions/setup-gradle@v4

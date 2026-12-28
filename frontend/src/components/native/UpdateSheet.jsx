@@ -83,7 +83,13 @@ const UpdateSheetInner = ({ open, onClose, info, installedName }) => {
             <ul className="list-disc pl-5 space-y-1 text-sm text-zinc-200" data-testid="update-changelog">{info.changelog.map((l, i) => <li key={i}>{l.replace(/^[-*]\s*/, '')}</li>)}</ul>
           </div>
         )}
-        {info.size > 0 && phase === 'idle' && <p className="text-xs text-zinc-400">Download size: {formatBytes(info.size)}. Your login and data stay on the phone.</p>}
+        {info.channel === 'staging' ? (
+          <p className="text-xs text-amber-300/90 leading-relaxed" data-testid="staging-artifact-note">
+            Staging builds are distributed as GitHub Actions artifacts{info.artifactName ? ` (${info.artifactName})` : ''}. Signing in to GitHub may be required on the workflow page to download the APK ZIP.
+          </p>
+        ) : (
+          info.size > 0 && phase === 'idle' && <p className="text-xs text-zinc-400">Download size: {formatBytes(info.size)}. Your login and data stay on the phone.</p>
+        )}
         {phase === 'downloading' && (
           <div>
             <div role="progressbar" aria-label="Downloading the update" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} data-testid="update-progress" className="h-2 rounded-full bg-white/10 overflow-hidden">

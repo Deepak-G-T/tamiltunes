@@ -19,7 +19,22 @@ export function isStagingUpdatesEnabled(env = process.env) {
 export function readStagingApkManifest() {
   const raw = fs.readFileSync(MANIFEST_PATH, 'utf8');
   const parsed = JSON.parse(raw);
-  if (!parsed || parsed.channel !== 'staging') {
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    parsed.channel !== 'staging' ||
+    typeof parsed.branch !== 'string' ||
+    !parsed.branch.trim() ||
+    typeof parsed.versionName !== 'string' ||
+    !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(parsed.versionName) ||
+    !Number.isInteger(Number(parsed.versionCode)) ||
+    Number(parsed.versionCode) <= 0 ||
+    typeof parsed.artifactName !== 'string' ||
+    !parsed.artifactName.trim() ||
+    typeof parsed.downloadUrl !== 'string' ||
+    !parsed.downloadUrl.startsWith('https://github.com/Deepak-G-T/tamiltunes/') ||
+    !Array.isArray(parsed.changelog)
+  ) {
     throw new Error('Invalid staging APK manifest');
   }
   return parsed;

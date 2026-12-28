@@ -3,6 +3,7 @@ import { Loader2, RefreshCw } from 'lucide-react';
 import { useAudio } from '../../context/AudioContext';
 import { isNativeApp } from '../../lib/platform';
 import { describeLastChecked, updateErrorMessage } from '../../lib/appUpdate';
+import { RELEASE_CHANNEL } from '../../config/app';
 import { getInstalled, runUpdateCheck } from '../../lib/updater';
 import { useUpdateState } from '../../lib/updateState';
 import UpdateSheet from './UpdateSheet';
@@ -13,21 +14,31 @@ const AppUpdateCardInner = () => {
   const saved = useUpdateState();
   const [installed, setInstalled] = useState(null);
   const [checking, setChecking] = useState(false);
+  const [checkedStatus, setCheckedStatus] = useState(''); // '' | 'latest' | 'available' | 'error'
   const [error, setError] = useState('');
   const [sheet, setSheet] = useState(false);
 
   useEffect(() => { getInstalled().then(setInstalled).catch(() => {}); }, []);
 
   const installedCode = installed?.versionCode ?? saved.installedCode ?? 0;
-  const latest = saved.latest && saved.latest.versionCode > installedCode ? saved.latest : null;
+  const sameChannel = !saved.channel || saved.channel === RELEASE_CHANNEL;
+  const latest = sameChannel && saved.latest && saved.latest.versionCode > installedCode ? saved.latest : null;
 
   const check = async () => {
+    if (checking) return;
     setChecking(true); setError('');
     try {
       const r = await runUpdateCheck();
       setInstalled(r.installed);
-      if (r.state === 'available') setSheet(true); else showToast?.("You're on the latest version");
+      if (r.state === 'available') {
+        setCheckedStatus('available');
+        setSheet(true);
+      } else {
+        setCheckedStatus('latest');
+        showToast?.("You're on the latest version");
+      }
     } catch (e) {
+      setCheckedStatus('error');
       setError(updateErrorMessage(e.code));
     } finally {
       setChecking(false);
@@ -44,13 +55,35 @@ const AppUpdateCardInner = () => {
         <button type="button" onClick={check} disabled={checking} data-testid="check-updates"
           className="press inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex-shrink-0 disabled:opacity-60">
           {checking ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="w-4 h-4" aria-hidden="true" />}
-          Check for updates
+          {checking ? 'Checking…' : 'Check for updates'}
         </button>
       </div>
       {latest && !checking && (
-        <button type="button" onClick={() => setSheet(true)} className="mt-2 text-xs font-semibold text-brand-300 underline" data-testid="update-available">Version {latest.versionName} is available</button>
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-brand-500/10 border border-brand-500/30 px-3 py-2">
+          <div className="text-xs text-zinc-200 space-y-0.5">
+            <p className="font-semibold text-brand-300" data-testid="update-available">Update available</p>
+            <p className="text-zinc-400">
+              Installed version: {installed?.versionName || saved.installedName || '…'} · Latest version: {latest.versionName}
+            </p>
+          </div>
+          <button type="button" onClick={() => setSheet(true)} data-testid="open-update-sheet"
+            className="press px-3 py-1.5 rounded-full bg-brand-500 text-black text-xs font-bold">
+            Update now
+          </button>
+        </div>
       )}
-      {error && <p role="alert" data-testid="update-check-error" className="mt-2 text-xs text-rose-400">{error}</p>}
+      {checkedStatus === 'latest' && !latest && !error && !checking && (
+        <p data-testid="update-up-to-date" className="mt-2 text-xs text-emerald-400">You&apos;re on the latest version</p>
+      )}
+      {error && (
+        <div role="alert" data-testid="update-check-error" className="mt-2 flex items-center justify-between gap-2 text-xs text-rose-400">
+          <span>{error}</span>
+          <button type="button" onClick={check} disabled={checking} data-testid="retry-update-check"
+            className="underline font-semibold text-rose-300 hover:text-white flex-shrink-0">
+            Retry
+          </button>
+        </div>
+      )}
       <UpdateSheet open={sheet} onClose={() => setSheet(false)} info={latest} installedName={installed?.versionName} />
     </section>
   );

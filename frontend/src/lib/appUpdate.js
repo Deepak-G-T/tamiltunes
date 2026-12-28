@@ -54,6 +54,7 @@ export function parseVersionInfo(raw) {
   let j = raw;
   if (typeof raw === 'string') { try { j = JSON.parse(raw); } catch { return { ok: false, reason: 'bad_json' }; } }
   if (!j || typeof j !== 'object') return { ok: false, reason: 'bad_json' };
+  if (j.channel && j.channel !== 'production') return { ok: false, reason: 'bad_channel' };
   const code = Number(j.versionCode);
   if (!Number.isInteger(code) || code <= 0 || code > 2100000000) return { ok: false, reason: 'bad_version_code' };
   if (typeof j.versionName !== 'string' || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(j.versionName)) return { ok: false, reason: 'bad_version_name' };
@@ -69,7 +70,8 @@ export function parseVersionInfo(raw) {
 export function parseStagingVersionInfo(raw) {
   let j = raw;
   if (typeof raw === 'string') { try { j = JSON.parse(raw); } catch { return { ok: false, reason: 'bad_json' }; } }
-  if (!j || typeof j !== 'object' || j.channel !== 'staging') return { ok: false, reason: 'bad_json' };
+  if (!j || typeof j !== 'object') return { ok: false, reason: 'bad_json' };
+  if (j.channel !== 'staging') return { ok: false, reason: j.channel ? 'bad_channel' : 'bad_json' };
   const code = Number(j.versionCode);
   if (!Number.isInteger(code) || code <= 0 || code > 2100000000) return { ok: false, reason: 'bad_version_code' };
   if (typeof j.versionName !== 'string' || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(j.versionName)) return { ok: false, reason: 'bad_version_name' };
@@ -106,7 +108,9 @@ export function updateErrorMessage(code) {
     case 'not_allowed': return 'The update address is not allowed.';
     case 'cancelled': return 'Update cancelled.';
     case 'need_permission': return 'Allow TamilTunes to install apps, then tap Update now again.';
-    case 'bad_json': case 'bad_version_code': case 'bad_version_name': case 'bad_hash': case 'bad_size': return 'The update information is not valid. Try again later.';
+    case 'bad_channel': return 'Update metadata did not match this release channel.';
+    case 'bad_json': case 'bad_version_code': case 'bad_version_name': case 'bad_hash': case 'bad_size': return 'Unable to check for updates. The update information is not valid.';
+    case 'timeout': case 'network_error': case 'failed': return 'Unable to check for updates. Please try again.';
     default: return 'The update could not be completed. Try again.';
   }
 }

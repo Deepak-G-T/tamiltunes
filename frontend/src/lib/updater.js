@@ -8,55 +8,91 @@ import {
   parseVersionInfo,
   versionJsonUrl,
 } from './appUpdate';
-import { IS_STAGING_BUILD } from '../config/app';
+import { RELEASE_CHANNEL } from '../config/app';
 import api from '../services/api';
 import { saveUpdateState } from './updateState';
 
 const err = (code) => Object.assign(new Error(code), { code });
 const codeOf = (e) => e?.code || (typeof e?.message === 'string' && /^[a-z_]+$/.test(e.message) ? e.message : 'failed');
 
+let inFlightUpdateCheck = null;
+let inFlightChannel = null;
+
 export const getInstalled = async () => {
   const r = await AppUpdater.getInstalled();
   return { versionName: String(r?.versionName || ''), versionCode: Number(r?.versionCode) || 0 };
 };
 
-/** Looks for a newer release. Staging builds check /app/staging-version; production reads public GitHub Releases. */
-export async function checkForUpdate({ staging = IS_STAGING_BUILD } = {}) {
-  if (staging) {
-    let data;
-    try {
-      const res = await api.get('/app/staging-version');
-      data = res?.data;
-    } catch (e) {
-      if (e?.response?.status === 404) throw err('no_release');
-      if (e?.response?.status === 429) throw err('rate_limited');
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw err('offline');
-      throw err('failed');
+/**
+ * Looks for a newer release strictly on the build's release channel ('staging' or 'production').
+ * Concurrent taps reuse the active in-flight check so duplicate API requests are never sent.
+ */
+export async function checkForUpdate({
+  channel = RELEASE_CHANNEL,
+  staging,
+  apiClient = api,
+  plugin = AppUpdater,
+} = {}) {
+  const targetChannel = typeof staging === 'boolean' ? (staging ? 'staging' : 'production') : channel;
+  if (inFlightUpdateCheck && inFlightChannel === targetChannel) {
+    return inFlightUpdateCheck;
+  }
+
+  const run = (async () => {
+    if (targetChannel === 'staging') {
+      let data;
+      try {
+        const res = await apiClient.get('/app/staging-version');
+        data = res?.data;
+      } catch (e) {
+        if (e?.response?.status === 404) throw err('no_release');
+        if (e?.response?.status === 429) throw err('rate_limited');
+        if (e?.code === 'ECONNABORTED' || String(e?.message || '').toLowerCase().includes('timeout')) throw err('timeout');
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) throw err('offline');
+        throw err('network_error');
+      }
+      const parsed = parseStagingVersionInfo(data);
+      if (!parsed.ok) throw err(parsed.reason);
+      const installed = await (plugin === AppUpdater ? getInstalled() : plugin.getInstalled().then((r) => ({ versionName: String(r?.versionName || ''), versionCode: Number(r?.versionCode) || 0 })));
+      return {
+        channel: 'staging',
+        state: compareVersionCode(installed.versionCode, parsed.info.versionCode) === 1 ? 'available' : 'latest',
+        installed,
+        latest: parsed.info,
+      };
     }
-    const parsed = parseStagingVersionInfo(data);
+
+    let text;
+    try { text = (await plugin.fetchText({ url: versionJsonUrl() })).text; } catch (e) { throw err(codeOf(e)); }
+    const parsed = parseVersionInfo(text);
     if (!parsed.ok) throw err(parsed.reason);
-    const installed = await getInstalled();
+    const installed = await (plugin === AppUpdater ? getInstalled() : plugin.getInstalled().then((r) => ({ versionName: String(r?.versionName || ''), versionCode: Number(r?.versionCode) || 0 })));
     return {
+      channel: 'production',
       state: compareVersionCode(installed.versionCode, parsed.info.versionCode) === 1 ? 'available' : 'latest',
       installed,
       latest: parsed.info,
     };
-  }
+  })();
 
-  let text;
-  try { text = (await AppUpdater.fetchText({ url: versionJsonUrl() })).text; } catch (e) { throw err(codeOf(e)); }
-  const parsed = parseVersionInfo(text);
-  if (!parsed.ok) throw err(parsed.reason);
-  const installed = await getInstalled();
-  return { state: compareVersionCode(installed.versionCode, parsed.info.versionCode) === 1 ? 'available' : 'latest', installed, latest: parsed.info };
+  inFlightChannel = targetChannel;
+  inFlightUpdateCheck = run;
+  try {
+    return await run;
+  } finally {
+    if (inFlightUpdateCheck === run) {
+      inFlightUpdateCheck = null;
+      inFlightChannel = null;
+    }
+  }
 }
 
 /** Opens the validated staging APK download page in the system browser without altering production APK installs. */
-export function openStagingDownload(info) {
+export function openStagingDownload(info, openFn = typeof window !== 'undefined' ? window.open : null) {
   const url = info?.downloadUrl;
   if (!isAllowedStagingDownloadUrl(url)) throw err('not_allowed');
-  if (typeof window === 'undefined' || typeof window.open !== 'function') throw err('failed');
-  window.open(url, '_blank', 'noopener,noreferrer');
+  if (typeof openFn !== 'function') throw err('failed');
+  openFn(url, '_blank', 'noopener,noreferrer');
 }
 
 /** Downloads and verifies the APK (progress: { received, total }). Throws an Error with a code. */
@@ -82,9 +118,15 @@ export async function installUpdate() {
   try { await AppUpdater.install(); } catch (e) { throw err(codeOf(e)); }
 }
 
-/** A check that also remembers the result (time, newest version) for the Profile card and the dot. A failed check does not count as checked. */
-export async function runUpdateCheck() {
-  const r = await checkForUpdate();
-  saveUpdateState({ lastChecked: Date.now(), installedCode: r.installed.versionCode, installedName: r.installed.versionName, latest: r.state === 'available' ? r.latest : null });
+/** A check that also remembers the result (time, channel, newest version) for the Profile card and the dot. A failed check does not count as checked. */
+export async function runUpdateCheck(opts) {
+  const r = await checkForUpdate(opts);
+  saveUpdateState({
+    lastChecked: Date.now(),
+    channel: r.channel,
+    installedCode: r.installed.versionCode,
+    installedName: r.installed.versionName,
+    latest: r.state === 'available' ? r.latest : null,
+  });
   return r;
 }
