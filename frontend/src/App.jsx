@@ -31,6 +31,7 @@ const Install = lazy(() => import('./pages/Install'));
 const Privacy = lazy(() => import('./pages/Privacy'));
 const Wrapped = lazy(() => import('./pages/Wrapped'));
 const Welcome = lazy(() => import('./pages/Welcome'));
+const Discovery = lazy(() => import('./pages/Discovery'));
 
 // Lazy-loaded Admin Section (non-admins never download this code)
 const AdminRoute = lazy(() => import('./components/auth/AdminRoute'));
@@ -101,6 +102,7 @@ function App() {
                   <Route path="profile" element={<Profile />} />
                   <Route path="wrapped" element={<Wrapped />} />
                   <Route path="welcome" element={<Welcome />} />
+                  <Route path="discover" element={<Discovery />} />
                   <Route path="u/:username" element={<UserProfile />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Route>

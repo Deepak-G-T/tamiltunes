@@ -8,6 +8,7 @@ import {
   ListMusic,
   History,
   Plus,
+  Sparkles,
   Library,
   Music2,
   ShieldAlert,
@@ -84,6 +85,10 @@ const Sidebar = ({ onOpenCreatePlaylist, onOpenImportPlaylist }) => {
           <NavLink to="/explore" className={navLinkClass}>
             <Compass className="w-6 h-6" />
             <span>Explore</span>
+          </NavLink>
+          <NavLink to="/discover" className={navLinkClass}>
+            <Sparkles className="w-6 h-6 text-brand-400" />
+            <span>AI Discovery</span>
           </NavLink>
           <NavLink to="/search" className={navLinkClass}>
             <Search className="w-6 h-6" />

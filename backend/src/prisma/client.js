@@ -42,6 +42,12 @@ class InMemoryDb {
       ['home_category_chips', { chips: ['All', 'Romance', 'Mass', 'Melody', '90s Hits', 'Anirudh', 'AR Rahman', 'Yuvan', 'Harris'] }]
     ]);
     this._playEvents = [];
+    this._userMusicPreferences = new Map();
+    this._trackFeatures = new Map();
+    this._trackRelationships = [];
+    this._recommendationLogs = [];
+    this._discoveryFeedback = [];
+    this._moodSessions = [];
   }
 
   user = {
@@ -479,6 +485,132 @@ class InMemoryDb {
       this.missingSongQueries.clear();
       return { count };
     }
+  };
+
+  userMusicPreference = {
+    findUnique: async ({ where }) => {
+      const row = this._userMusicPreferences.get(where.userId);
+      return row ? { ...row } : null;
+    },
+    upsert: async ({ where, update, create }) => {
+      const existing = this._userMusicPreferences.get(where.userId);
+      if (existing) {
+        const next = { ...existing, ...update, updatedAt: new Date() };
+        this._userMusicPreferences.set(where.userId, next);
+        return { ...next };
+      }
+      const row = {
+        id: 'ump_' + Math.random().toString(36).slice(2, 10),
+        preferredGenres: [],
+        preferredArtists: [],
+        preferredMoods: [],
+        personalizationConsent: true,
+        ...create,
+        userId: where.userId,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+      this._userMusicPreferences.set(where.userId, row);
+      return { ...row };
+    },
+    deleteMany: async ({ where }) => {
+      if (where?.userId && this._userMusicPreferences.has(where.userId)) {
+        this._userMusicPreferences.delete(where.userId);
+        return { count: 1 };
+      }
+      return { count: 0 };
+    },
+  };
+
+  trackFeature = {
+    findUnique: async ({ where }) => {
+      const row = this._trackFeatures.get(where.trackId);
+      return row ? { ...row } : null;
+    },
+    findMany: async ({ where } = {}) => {
+      let list = [...this._trackFeatures.values()];
+      if (where?.mood) list = list.filter((r) => r.mood === where.mood);
+      return list.map((r) => ({ ...r }));
+    },
+    upsert: async ({ where, update, create }) => {
+      const existing = this._trackFeatures.get(where.trackId);
+      const next = existing
+        ? { ...existing, ...update, updatedAt: new Date() }
+        : { id: 'tf_' + Math.random().toString(36).slice(2, 10), ...create, trackId: where.trackId, updatedAt: new Date() };
+      this._trackFeatures.set(where.trackId, next);
+      return { ...next };
+    },
+  };
+
+  trackRelationship = {
+    findMany: async ({ where } = {}) => {
+      let list = this._trackRelationships;
+      if (where?.sourceTrackId) list = list.filter((r) => r.sourceTrackId === where.sourceTrackId);
+      return list.map((r) => ({ ...r }));
+    },
+    create: async ({ data }) => {
+      const row = { id: 'tr_' + Math.random().toString(36).slice(2, 10), ...data, createdAt: new Date() };
+      this._trackRelationships.push(row);
+      return { ...row };
+    },
+  };
+
+  recommendationLog = {
+    create: async ({ data }) => {
+      const row = { id: 'rl_' + Math.random().toString(36).slice(2, 10), ...data, createdAt: new Date() };
+      this._recommendationLogs.push(row);
+      return { ...row };
+    },
+    findMany: async ({ where, take = 50 } = {}) => {
+      let list = this._recommendationLogs;
+      if (where?.userId) list = list.filter((r) => r.userId === where.userId);
+      return list.slice(-take).reverse().map((r) => ({ ...r }));
+    },
+    deleteMany: async ({ where } = {}) => {
+      if (!where?.userId) return { count: 0 };
+      const before = this._recommendationLogs.length;
+      this._recommendationLogs = this._recommendationLogs.filter((r) => r.userId !== where.userId);
+      return { count: before - this._recommendationLogs.length };
+    },
+  };
+
+  discoveryFeedback = {
+    create: async ({ data }) => {
+      const row = { id: 'df_' + Math.random().toString(36).slice(2, 10), ...data, createdAt: new Date() };
+      this._discoveryFeedback.push(row);
+      return { ...row };
+    },
+    findMany: async ({ where, take = 200 } = {}) => {
+      let list = this._discoveryFeedback;
+      if (where?.userId) list = list.filter((r) => r.userId === where.userId);
+      if (where?.feedbackType) list = list.filter((r) => r.feedbackType === where.feedbackType);
+      return list.slice(-take).reverse().map((r) => ({ ...r }));
+    },
+    deleteMany: async ({ where } = {}) => {
+      if (!where?.userId) return { count: 0 };
+      const before = this._discoveryFeedback.length;
+      this._discoveryFeedback = this._discoveryFeedback.filter((r) => r.userId !== where.userId);
+      return { count: before - this._discoveryFeedback.length };
+    },
+  };
+
+  moodSession = {
+    create: async ({ data }) => {
+      const row = { id: 'ms_' + Math.random().toString(36).slice(2, 10), ...data, createdAt: new Date() };
+      this._moodSessions.push(row);
+      return { ...row };
+    },
+    findMany: async ({ where, take = 20 } = {}) => {
+      let list = this._moodSessions;
+      if (where?.userId) list = list.filter((r) => r.userId === where.userId);
+      return list.slice(-take).reverse().map((r) => ({ ...r }));
+    },
+    deleteMany: async ({ where } = {}) => {
+      if (!where?.userId) return { count: 0 };
+      const before = this._moodSessions.length;
+      this._moodSessions = this._moodSessions.filter((r) => r.userId !== where.userId);
+      return { count: before - this._moodSessions.length };
+    },
   };
 }
 
