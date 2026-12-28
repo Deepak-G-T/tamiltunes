@@ -12,6 +12,9 @@ import {
   X
 } from 'lucide-react';
 import CoverImage from '../components/common/CoverImage';
+import SafeImage from '../components/common/SafeImage';
+import { getVerifiedSongArtwork } from '../lib/artworkResolver';
+import { normalizeSongMetadata } from '../lib/songMetadata';
 import Equalizer from '../components/common/Equalizer';
 import { useAudio } from '../context/AudioContext';
 import useCoverColor from '../hooks/useCoverColor';
@@ -327,6 +330,8 @@ const PlaylistDetail = () => {
         ) : (
           songsList.map((song, idx) => {
             const isThisSong = currentSong?.id === song.id;
+            const meta = normalizeSongMetadata(song);
+            const verifiedArt = getVerifiedSongArtwork(song);
 
             return (
               <div
@@ -344,19 +349,19 @@ const PlaylistDetail = () => {
                 </div>
 
                 <div className="col-span-6 sm:col-span-7 min-w-0 pr-2 flex items-center gap-3">
-                  <CoverImage src={song.image} alt="" className="w-9 h-9 rounded object-cover flex-shrink-0" />
+                  <SafeImage src={verifiedArt} alt="" className="w-9 h-9 rounded object-cover flex-shrink-0 bg-surface-3" />
                   <div className="min-w-0">
                     <p className={`text-sm font-semibold truncate ${isThisSong ? 'text-brand-400' : 'text-white'}`}>
-                      {song.title}
+                      {meta.title || song.title}
                     </p>
                     <p className="text-xs text-zinc-400 truncate mt-0.5">
-                      {song.artist || song.singers}
+                      {meta.artist}
                     </p>
                   </div>
                 </div>
 
                 <div className="col-span-3 sm:col-span-2 hidden sm:block text-xs text-zinc-400 truncate">
-                  {song.album || 'Tamil Single'}
+                  {meta.album || 'Tamil Single'}
                 </div>
 
                 <div className="col-span-5 sm:col-span-2 flex items-center justify-end gap-3 text-xs text-zinc-400">

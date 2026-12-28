@@ -29,8 +29,9 @@ const CassetteDeck = ({
     const targetUrl = song?.image || fallbackImage;
     reqIdRef.current += 1;
     const reqId = reqIdRef.current;
+    // Reset immediately so previous song's artwork is never shown during transitions
+    setShownImage(targetUrl || fallbackImage);
     if (!targetUrl || targetUrl === fallbackImage || typeof Image === 'undefined') {
-      setShownImage(targetUrl || fallbackImage);
       return;
     }
     const img = new Image();

@@ -1,12 +1,16 @@
 import { JioSaavnProvider } from './jiosaavnProvider.js';
-import { YouTubeIframeProvider, searchYouTubeFallback } from './youtubeIframeProvider.js';
+import { YouTubeIframeProvider, searchYouTubeFallbackDetailed, isYouTubeQuotaExhausted } from './youtubeIframeProvider.js';
+import { searchItunesFallback } from './itunesProvider.js';
 import { LocalAudioProvider, CURATED_TAMIL_SONGS, CURATED_ALBUMS, CURATED_ARTISTS } from './localAudioProvider.js';
 import { musicCache } from '../cacheService.js';
 import { config } from '../../config/env.js';
-import { detectLanguage, normalizeSearchLang } from './searchHelpers.js';
+import { db, usingPostgres } from '../../prisma/client.js';
+import { cleanSearchTitle, detectLanguage, normalizeSearchLang } from './searchHelpers.js';
 import { ProviderError } from './providerResilience.js';
-import { isCompilationAlbumName, mergeMetadataFieldByField } from './songMetadata.js';
+import { isCompilationAlbumName, isValidSongArtworkUrl, mergeMetadataFieldByField } from './songMetadata.js';
 import { isSameSong, releaseRank } from '../related/identity.js';
+
+const inflightSearchRequests = new Map();
 
 // Recognized official Tamil cinema distributors, indie channels, and devotional labels
 const OFFICIAL_LABELS = [
@@ -233,70 +237,124 @@ export class MusicProviderManager {
    */
   async searchTracks(query, options = {}) {
     const q = (query || '').toLowerCase().trim();
+    const cleanQ = cleanSearchTitle(query);
+    const qCleanLower = cleanQ.toLowerCase();
     const type = options.type || 'all';
     const lang = normalizeSearchLang(options.lang);
     const cacheKey = `search_${this.providerName}_${q}_${type}_${lang}`;
 
     const cached = musicCache.get(cacheKey);
     if (cached) return cached;
+    if (inflightSearchRequests.has(cacheKey)) return inflightSearchRequests.get(cacheKey);
 
+    const runSearch = (async () => {
+    try {
     if (this.providerName === 'youtube') {
       const ytData = await this.providers.youtube.searchTracks(query, options);
       musicCache.set(cacheKey, ytData, 600);
       return ytData;
     }
 
-    let result = { songs: [], albums: [], artists: [] };
+    let result = {
+      songs: [],
+      albums: [],
+      artists: [],
+      providerStatus: { primaryFailed: false, usedFallback: false, quotaExhausted: false, providersUsed: [] },
+    };
     let providerFailed = false;
 
-    // 1. Query active provider
+    const normTitle = (str) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const pushUniqueSongs = (incoming, { front = false } = {}) => {
+      const existingTitles = new Set(result.songs.map((s) => normTitle(s.title)));
+      for (const s of incoming || []) {
+        if (!s?.id || !s.title) continue;
+        if (result.songs.some((ex) => ex.id === s.id)) continue;
+        const norm = normTitle(s.title);
+        if (norm && existingTitles.has(norm)) continue;
+        if (front) result.songs.unshift(s);
+        else result.songs.push(s);
+        if (norm) existingTitles.add(norm);
+      }
+    };
+
+    // 1. Primary existing audio catalogue (persisted Song table + curated Tamil tracks)
+    if ((type === 'all' || type === 'songs') && qCleanLower.length >= 2) {
+      try {
+        const catalogRows = usingPostgres()
+          ? await db.song.findMany({
+              where: {
+                isPlayable: true,
+                OR: [
+                  { title: { contains: cleanQ, mode: 'insensitive' } },
+                  { artist: { contains: cleanQ, mode: 'insensitive' } },
+                  { album: { contains: cleanQ, mode: 'insensitive' } },
+                ],
+              },
+              take: 8,
+            }).catch(() => [])
+          : [...(db.songs?.values?.() || [])].filter((s) => {
+              const t = `${s.title || ''} ${s.artist || ''} ${s.album || ''}`.toLowerCase();
+              return s.isPlayable !== false && (t.includes(q) || t.includes(qCleanLower));
+            }).slice(0, 8);
+        if (catalogRows.length > 0) {
+          pushUniqueSongs(catalogRows.map((s) => ({ ...s, provider: s.provider || 'catalog', source: 'audio' })));
+          result.providerStatus.providersUsed.push('catalog');
+        }
+      } catch { /* ignore catalog lookup errors */ }
+    }
+
+    // 2. Query active provider (JioSaavn); retry with clean title if bracketed/movie query returned 0 songs
     try {
-      const liveData = await this.activeProvider.search(query, type, { ...options, lang });
+      let liveData = await this.activeProvider.search(query, type, { ...options, lang });
+      if ((!liveData?.songs?.length) && cleanQ && qCleanLower !== q && (type === 'all' || type === 'songs')) {
+        const cleanData = await this.activeProvider.search(cleanQ, type, { ...options, lang }).catch(() => null);
+        if (cleanData?.songs?.length) {
+          liveData = {
+            songs: cleanData.songs,
+            albums: liveData?.albums?.length ? liveData.albums : (cleanData.albums || []),
+            artists: liveData?.artists?.length ? liveData.artists : (cleanData.artists || []),
+          };
+        }
+      }
       if (liveData) {
         const filtered = (liveData.songs || []).filter((s) => {
           if (!s) return false;
           const combined = `${s.title || ''} ${s.artist || ''} ${s.album || ''} ${s.singers || ''}`.toLowerCase();
           return !SPAM_PATTERNS.some((pattern) => pattern.test(combined));
         });
-        // Resolve compilation-only artwork/album fields using any verified original release in the pool or curated catalog
         const originals = [...CURATED_TAMIL_SONGS, ...filtered].filter((c) => c && releaseRank(c) === 0);
-        result.songs = filtered.map((s) => {
+        const mergedLive = filtered.map((s) => {
           if (!isCompilationAlbumName(s.album)) return s;
           const orig = originals.find((o) => o.id !== s.id && isSameSong(s, o));
           return orig ? mergeMetadataFieldByField(s, orig, { confidence: 0.90 }) : s;
         });
+        pushUniqueSongs(mergedLive);
+        if (mergedLive.length > 0) result.providerStatus.providersUsed.push(this.providerName);
         result.albums = liveData.albums || [];
         result.artists = liveData.artists || [];
       }
     } catch (err) {
       providerFailed = true;
+      result.providerStatus.primaryFailed = true;
       console.warn(`Provider [${this.providerName}] search query error:`, err.message);
     }
 
-    // 2. Augment with curated authentic Tamil tracks if matched (only for All or Tamil)
+    // Augment with curated authentic Tamil tracks if matched (only for All or Tamil)
     const curatedMatches = (lang === 'all' || lang === 'tamil')
       ? CURATED_TAMIL_SONGS.filter(
         (s) =>
           s.title.toLowerCase().includes(q) ||
+          s.title.toLowerCase().includes(qCleanLower) ||
           s.artist.toLowerCase().includes(q) ||
           (s.album && s.album.toLowerCase().includes(q))
       )
       : [];
-
-    const normTitle = (str) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const existingTitles = new Set(result.songs.map((s) => normTitle(s.title)));
-    for (const s of curatedMatches) {
-      const norm = normTitle(s.title);
-      if (!existingTitles.has(norm)) {
-        result.songs.unshift(s);
-        existingTitles.add(norm);
-      }
-    }
+    pushUniqueSongs(curatedMatches, { front: true });
 
     // Curated albums match
     if (type === 'all' || type === 'albums') {
       const matchedAlbums = CURATED_ALBUMS.filter(
-        (a) => a.name.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
+        (a) => a.name.toLowerCase().includes(q) || a.name.toLowerCase().includes(qCleanLower) || a.artist.toLowerCase().includes(q)
       );
       for (const a of matchedAlbums) {
         if (!result.albums.some((al) => al.name.toLowerCase() === a.name.toLowerCase())) {
@@ -307,7 +365,7 @@ export class MusicProviderManager {
 
     // Curated artists match
     if (type === 'all' || type === 'artists') {
-      const matchedArtists = CURATED_ARTISTS.filter((a) => a.name.toLowerCase().includes(q));
+      const matchedArtists = CURATED_ARTISTS.filter((a) => a.name.toLowerCase().includes(q) || a.name.toLowerCase().includes(qCleanLower));
       for (const a of matchedArtists) {
         if (!result.artists.some((ar) => ar.name.toLowerCase() === a.name.toLowerCase())) {
           result.artists.unshift(a);
@@ -315,13 +373,30 @@ export class MusicProviderManager {
       }
     }
 
-    // 3. YouTube fallback when JioSaavn has 0 Tamil matches or is experiencing an outage, and YOUTUBE_API_KEY is configured
+    // 3. Free legal alternative catalogue fallback (Official Apple iTunes Search API) when primary has 0 playable matches
+    const hasPlayableMatch = result.songs.some((s) => s.isPlayable !== false && s.streamUrl);
+    if ((type === 'all' || type === 'songs') && !hasPlayableMatch && qCleanLower.length >= 2) {
+      const itunesSongs = await searchItunesFallback(cleanQ || query, { lang, limit: 8 }).catch(() => []);
+      if (itunesSongs.length > 0) {
+        pushUniqueSongs(itunesSongs);
+        result.providerStatus.usedFallback = true;
+        result.providerStatus.providersUsed.push('itunes');
+      }
+    }
+
+    // 4. YouTube Data API as final optional fallback only when still no playable matches and quota is not exhausted
     const activeProviderDown = Boolean(providerFailed || this.activeProvider?.isCircuitOpen?.() || this.activeProvider?._lastError);
-    if ((type === 'all' || type === 'songs') && (activeProviderDown || ((lang === 'all' || lang === 'tamil') && !result.songs.some((s) => s.language === 'tamil'))) && config.youtubeApiKey) {
-      const ytFallback = await searchYouTubeFallback(query, { lang: lang === 'all' ? 'tamil' : lang, limit: 6 }).catch(() => []);
-      for (const s of ytFallback) {
-        if (!result.songs.some((ex) => ex.id === s.id)) {
-          result.songs.push(s);
+    const stillNoPlayable = !result.songs.some((s) => s.isPlayable !== false && (s.streamUrl || s.videoId));
+    if ((type === 'all' || type === 'songs') && stillNoPlayable && config.youtubeApiKey) {
+      if (isYouTubeQuotaExhausted()) {
+        result.providerStatus.quotaExhausted = true;
+      } else {
+        const ytRes = await searchYouTubeFallbackDetailed(cleanQ || query, { lang: lang === 'all' ? 'tamil' : lang, limit: 6 }).catch(() => ({ songs: [], quotaExhausted: false }));
+        if (ytRes.quotaExhausted) result.providerStatus.quotaExhausted = true;
+        if (ytRes.songs?.length) {
+          pushUniqueSongs(ytRes.songs);
+          result.providerStatus.usedFallback = true;
+          result.providerStatus.providersUsed.push('youtube');
         }
       }
     }
@@ -335,13 +410,67 @@ export class MusicProviderManager {
       });
     }
 
-    musicCache.set(cacheKey, result, 180); // 3 minute TTL
+    musicCache.set(cacheKey, result, 180);
     return result;
+    } finally {
+      inflightSearchRequests.delete(cacheKey);
+    }
+    })();
+
+    inflightSearchRequests.set(cacheKey, runSearch);
+    return runSearch;
   }
 
   // Compatibility alias
   async search(query, type = 'all', options = {}) {
     return this.searchTracks(query, { ...options, type });
+  }
+
+  /**
+   * Resolve canonical song-specific metadata and album artwork when a track comes from a
+   * compilation/collection album (e.g. "Anirudh Certified Bangers") or has missing/invalid artwork.
+   * Matches strictly by song identity (title, duration, artist/composer) and never invents fields.
+   */
+  async resolveCanonicalSong(song) {
+    if (!song || !song.title) return song;
+    const needsArt = !isValidSongArtworkUrl(song.image);
+    const isComp = isCompilationAlbumName(song.album);
+    const genericArtist = !song.artist || song.artist === 'Tamil Artist' || song.artist === 'Unknown artist';
+    if (!needsArt && !isComp && !genericArtist) return song;
+
+    const curatedOrig = CURATED_TAMIL_SONGS.find(
+      (o) => o.id !== song.id && releaseRank(o) === 0 && isSameSong(song, o) && isValidSongArtworkUrl(o.image)
+    );
+    if (curatedOrig) {
+      return mergeMetadataFieldByField(song, curatedOrig, { confidence: 0.92 });
+    }
+
+    if (typeof this.activeProvider?.searchSongs === 'function' && (isComp || needsArt)) {
+      const cleanTitle = cleanSearchTitle(song.title) || song.title;
+      const artistHint = !genericArtist ? String(song.artist).split(',')[0].trim() : '';
+      const q = artistHint ? `${cleanTitle} ${artistHint}` : cleanTitle;
+      try {
+        const candidates = await this.activeProvider.searchSongs(q, 10, { fast: true, lang: song.language || 'all' });
+        const orig = (candidates || []).find(
+          (c) =>
+            c &&
+            c.id !== song.id &&
+            !isCompilationAlbumName(c.album) &&
+            isValidSongArtworkUrl(c.image) &&
+            isSameSong(song, c)
+        );
+        if (orig) {
+          return mergeMetadataFieldByField(song, orig, { confidence: 0.9 });
+        }
+      } catch {
+        // Provider unavailable: keep song as-is (without fabricating artwork)
+      }
+    }
+
+    if (needsArt && song.image) {
+      return { ...song, image: null };
+    }
+    return song;
   }
 
   /**
@@ -374,10 +503,7 @@ export class MusicProviderManager {
     try {
       let song = await this.activeProvider.getSong(id);
       if (song) {
-        if (isCompilationAlbumName(song.album)) {
-          const orig = CURATED_TAMIL_SONGS.find((o) => o.id !== song.id && releaseRank(o) === 0 && isSameSong(song, o));
-          if (orig) song = mergeMetadataFieldByField(song, orig, { confidence: 0.90 });
-        }
+        song = await this.resolveCanonicalSong(song);
         musicCache.set(cacheKey, song, 600);
         return song;
       }

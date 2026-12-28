@@ -1,5 +1,10 @@
 import { mediaArtwork } from '../lib/mediaSession';
 import { normalizeSongMetadata } from '../lib/songMetadata';
+import {
+  sanitizeSongForImmediateDisplay,
+  needsCanonicalArtworkResolution,
+  resolveCanonicalSong,
+} from '../lib/artworkResolver';
 import React, { createContext, useContext, useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import api from '../services/api';
 import YouTubePlayer from '../components/player/YouTubePlayer';
@@ -17,6 +22,7 @@ import { peekNext } from '../lib/radioQueue';
 import { advanceToEligible } from '../services/queue/queueManager';
 import { createTransitionController } from '../services/queue/transitionController';
 import { fetchRelated } from '../lib/radioApi';
+import { isStrictTamilTrack, filterStrictTamilQueue } from '../lib/tamilLanguage';
 import { blockSongById, unblockSongById } from '../lib/blocksApi';
 import { sameVariant } from '../lib/songIdentity';
 import { useAuth } from './AuthContext';
@@ -319,18 +325,54 @@ export const AudioProvider = ({ children }) => {
 
   // Show a restored queue: paused at the saved position, never auto-playing
   const applyRestored = useCallback((restored) => {
-    const song = restored.currentSong;
+    const isStrictTamil = restored?.state?.context?.type === 'discovery'
+      || restored?.state?.context?.strictLanguage === 'tamil'
+      || restored?.state?.source?.type === 'discovery'
+      || restored?.state?.source?.strictLanguage === 'tamil';
+    let nextState = restored.state;
+    let song = restored.currentSong;
+    if (isStrictTamil) {
+      const filteredUpcoming = (nextState?.upcoming || []).filter((e) => isStrictTamilTrack(e?.song));
+      const filteredHistory = (nextState?.history || []).filter((e) => isStrictTamilTrack(e?.song));
+      if (!isStrictTamilTrack(song)) {
+        const promoted = filteredUpcoming.shift();
+        if (!promoted?.song) return;
+        song = promoted.song;
+      }
+      nextState = {
+        ...nextState,
+        current: song,
+        upcoming: filteredUpcoming,
+        history: filteredHistory,
+      };
+    }
     playRequestIdRef.current += 1; // cancel any in-flight play attempt
+    const restoreRequestId = playRequestIdRef.current;
+    const displayRestored = sanitizeSongForImmediateDisplay(song);
+    if (nextState?.current?.id === song.id) {
+      nextState = { ...nextState, current: displayRestored };
+    }
     audioRef.current?.pause();
     ytPlayerRef.current?.pause?.();
-    updateQs(() => restored.state);
-    setCurrentSong(song);
-    currentSongRef.current = song;
+    updateQs(() => nextState);
+    setCurrentSong(displayRestored);
+    currentSongRef.current = displayRestored;
     setCurrentTime(restored.positionSec);
-    setDuration(song.duration || 0);
+    setDuration(displayRestored.duration || 0);
     setIsPlaying(false);
-    restoredRef.current = { id: song.id, positionSec: restored.positionSec };
-    lastSavedRef.current = toSaved(restored.state, { positionSec: restored.positionSec, deviceId: deviceIdRef.current });
+    restoredRef.current = { id: displayRestored.id, positionSec: restored.positionSec };
+    lastSavedRef.current = toSaved(nextState, { positionSec: restored.positionSec, deviceId: deviceIdRef.current });
+    if (needsCanonicalArtworkResolution(displayRestored)) {
+      resolveCanonicalSong(song)
+        .then(({ song: resolved, resolved: ok }) => {
+          if (!ok || !resolved) return;
+          if (playRequestIdRef.current !== restoreRequestId || currentSongRef.current?.id !== song.id) return;
+          setCurrentSong(resolved);
+          currentSongRef.current = resolved;
+          updateQs((q) => (q?.current?.id === song.id ? { ...q, current: resolved } : q));
+        })
+        .catch(() => {});
+    }
   }, [updateQs]);
 
   // Another device changed the queue? Looked at when the tab comes back into view (and at most every 30 s): no polling.
@@ -1038,14 +1080,27 @@ export const AudioProvider = ({ children }) => {
     clearEndTimers({ keepTransition: true });
     song._hasRetriedFreshFetch = false; // a song that was refreshed once earlier may be refreshed again
 
+    const displaySong = sanitizeSongForImmediateDisplay(song);
     setPlaybackError(null);
     setExternalPlaybackInfo(null);
     playbackModeRef.current = 'audio'; // every new song starts in audio mode
     setPlaybackModeState('audio');
-    setCurrentSong(song);
-    currentSongRef.current = song;
+    setCurrentSong(displaySong);
+    currentSongRef.current = displaySong;
     setCurrentTime(0);
     logEvent('track_start', { songId: song.id, requestId, trigger: 'startPlayback' });
+
+    if (needsCanonicalArtworkResolution(displaySong)) {
+      resolveCanonicalSong(song)
+        .then(({ song: resolved, resolved: ok }) => {
+          if (!ok || !resolved) return;
+          if (playRequestIdRef.current !== requestId || currentSongRef.current?.id !== song.id) return;
+          setCurrentSong(resolved);
+          currentSongRef.current = resolved;
+          updateQs((q) => (q?.current?.id === song.id ? { ...q, current: resolved } : q));
+        })
+        .catch(() => {});
+    }
 
     const extVid = extractValidVideoId(song);
     if (extPrefsRef.current?.enabled && isNativeApp() && extVid) {
@@ -1534,17 +1589,49 @@ export const AudioProvider = ({ children }) => {
       showToast("You're offline. Connect to the internet to play.");
       return;
     }
-    if (Array.isArray(newQueue) && newQueue.length > 1) {
-      const index = Math.max(0, newQueue.findIndex((item) => item.id === song.id));
-      updateQs((q) => playFromContext(q, { songs: newQueue, index, type: opts.type || 'list', id: opts.id ?? null, label: opts.label || '' }));
+    const isStrictTamil = opts?.type === 'discovery' || opts?.strictLanguage === 'tamil';
+    if (isStrictTamil && !isStrictTamilTrack(song)) {
+      showToast('Only verified Tamil songs can play in a Tamil-only Discovery queue.');
+      return;
+    }
+    const safeQueue = isStrictTamil && Array.isArray(newQueue) ? filterStrictTamilQueue(newQueue) : newQueue;
+    const safeOpts = isStrictTamil ? { ...opts, strictLanguage: 'tamil' } : opts;
+    if (Array.isArray(safeQueue) && safeQueue.length > 1) {
+      const index = Math.max(0, safeQueue.findIndex((item) => item.id === song.id));
+      updateQs((q) => playFromContext(q, { songs: safeQueue, index, type: safeOpts.type || 'list', id: safeOpts.id ?? null, label: safeOpts.label || '', strictLanguage: safeOpts.strictLanguage }));
     } else {
-      updateQs((q) => playFromSearch(q, song, { fallback: opts.fallback || [] }));
+      updateQs((q) => playFromSearch(q, song, { fallback: safeOpts.fallback || [] }));
+      if (safeOpts.strictLanguage === 'tamil') {
+        updateQs((q) => ({ ...q, context: { ...(q.context || {}), type: safeOpts.type || 'discovery', strictLanguage: 'tamil', label: safeOpts.label || 'AI Discovery' } }));
+      }
     }
     return startPlayback(song);
   };
 
   /** Play a song and let the radio fill the queue after it. `fallback` songs are queued if the radio has nothing. */
   const startRadio = (song, { fallback = [] } = {}) => playSong(song, null, { fallback });
+
+  const updateDiscoveryQueue = (songs = [], label = 'AI Discovery') => {
+    if (!Array.isArray(songs) || !songs.length) return;
+    const tamilOnly = filterStrictTamilQueue(songs);
+    if (!tamilOnly.length) return;
+    const curId = currentSongRef.current?.id;
+    const upcomingSongs = curId ? tamilOnly.filter((s) => s?.id && s.id !== curId) : tamilOnly;
+    if (!upcomingSongs.length) return;
+    updateQs((q) => {
+      if (!q.current || (q.context?.type !== 'discovery' && q.context?.strictLanguage !== 'tamil' && q.source?.type !== 'discovery')) return q;
+      const entries = upcomingSongs.map((s) => ({
+        uid: `disc_${s.id}_${Math.random().toString(36).slice(2, 8)}`,
+        song: s,
+        addedBy: 'discovery',
+      }));
+      return {
+        ...q,
+        upcoming: entries,
+        context: { ...(q.context || {}), type: 'discovery', strictLanguage: 'tamil', label },
+      };
+    });
+  };
   /** A video thumbnail was tapped: play the song and show it as video in Now Playing (the embed loads only now). */
   const playAsVideo = (song, list = null) => {
     if (!song) return;
@@ -2075,6 +2162,7 @@ export const AudioProvider = ({ children }) => {
         isFullScreen,
         isQueueOpen,
         playSong,
+        updateDiscoveryQueue,
         togglePlay,
         pause,
         resume,

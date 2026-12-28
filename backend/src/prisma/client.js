@@ -532,6 +532,10 @@ class InMemoryDb {
       if (where?.mood) list = list.filter((r) => r.mood === where.mood);
       return list.map((r) => ({ ...r }));
     },
+    count: async ({ where } = {}) => {
+      if (!where?.mood) return this._trackFeatures.size;
+      return [...this._trackFeatures.values()].filter((r) => r.mood === where.mood).length;
+    },
     upsert: async ({ where, update, create }) => {
       const existing = this._trackFeatures.get(where.trackId);
       const next = existing
@@ -583,13 +587,19 @@ class InMemoryDb {
     findMany: async ({ where, take = 200 } = {}) => {
       let list = this._discoveryFeedback;
       if (where?.userId) list = list.filter((r) => r.userId === where.userId);
+      if (where?.trackId) list = list.filter((r) => r.trackId === where.trackId);
       if (where?.feedbackType) list = list.filter((r) => r.feedbackType === where.feedbackType);
       return list.slice(-take).reverse().map((r) => ({ ...r }));
     },
     deleteMany: async ({ where } = {}) => {
       if (!where?.userId) return { count: 0 };
       const before = this._discoveryFeedback.length;
-      this._discoveryFeedback = this._discoveryFeedback.filter((r) => r.userId !== where.userId);
+      this._discoveryFeedback = this._discoveryFeedback.filter((r) => {
+        if (r.userId !== where.userId) return true;
+        if (where.trackId !== undefined && r.trackId !== where.trackId) return true;
+        if (where.feedbackType !== undefined && r.feedbackType !== where.feedbackType) return true;
+        return false;
+      });
       return { count: before - this._discoveryFeedback.length };
     },
   };

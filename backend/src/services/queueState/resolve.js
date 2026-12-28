@@ -3,19 +3,31 @@
  * with the music provider (a few at a time, capped), and found songs are saved so the next restore is a single query.
  * Ids that cannot be resolved are simply absent from the result: the caller drops them ("no longer exists").
  */
+import { isCompilationAlbumName, isValidSongArtworkUrl } from '../music/songMetadata.js';
+
 export const MAX_PROVIDER_LOOKUPS = 40;
 const CONCURRENCY = 6;
 
-const present = (s) => ({
-  id: s.id,
-  title: s.title,
-  artist: s.artist || s.singers || 'Unknown artist',
-  album: s.album ?? null,
-  image: s.image ?? null,
-  duration: Number(s.duration) || 0,
-  streamUrl: s.streamUrl ?? null,
-  ...(s.videoId ? { videoId: s.videoId } : {}),
-});
+const present = (s) => {
+  const validArt = isValidSongArtworkUrl(s.image) && !isCompilationAlbumName(s.album) ? s.image : null;
+  return {
+    id: s.id,
+    title: s.title,
+    artist: s.artist || s.singers || 'Unknown artist',
+    ...(s.singers ? { singers: s.singers } : {}),
+    ...(s.composer ? { composer: s.composer } : {}),
+    ...(s.movie ? { movie: s.movie } : {}),
+    album: s.album ?? null,
+    image: validArt,
+    duration: Number(s.duration) || 0,
+    streamUrl: s.streamUrl ?? null,
+    ...(s.provider ? { provider: s.provider } : {}),
+    ...(s.providerId ? { providerId: s.providerId } : {}),
+    ...(s.language ? { language: s.language } : {}),
+    ...(s.year ? { year: s.year } : {}),
+    ...(s.videoId ? { videoId: s.videoId } : {}),
+  };
+};
 
 /**
  * @param {string[]} ids

@@ -64,7 +64,7 @@ const customOrigins = config.corsOrigin ? config.corsOrigin.split(',').map((o) =
 export const getPreviewRegex = (teamSlug = config.vercelTeamSlug) => {
   if (!teamSlug) return null;
   const escapedSlug = teamSlug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`^https:\\/\\/in-five-11(?:-[a-zA-Z0-9_-]+)?-${escapedSlug}\\.vercel\\.app$`);
+  return new RegExp(`^https:\\/\\/(?:in-five-11|frontend)(?:-[a-zA-Z0-9_-]+)?-${escapedSlug}\\.vercel\\.app$`);
 };
 
 export const isOriginAllowed = (origin, teamSlug = config.vercelTeamSlug) => {

@@ -2,7 +2,7 @@ import CryptoJS from 'crypto-js';
 import { MusicProvider } from './musicProvider.js';
 import { config } from '../../config/env.js';
 import { buildSearchQueryVariants, detectLanguage, normalizeSearchLang } from './searchHelpers.js';
-import { normalizeJioSaavnMetadata, normalizeReleaseYear } from './songMetadata.js';
+import { isCompilationAlbumName, isValidSongArtworkUrl, normalizeJioSaavnMetadata, normalizeReleaseYear } from './songMetadata.js';
 import { ProviderCircuitBreaker, ProviderError, withExponentialBackoff } from './providerResilience.js';
 
 const DES_KEY = CryptoJS.enc.Utf8.parse('38346591');
@@ -68,8 +68,9 @@ const decodeHtml = (html) => {
 };
 
 const sanitizeImage = (url) => {
-  if (!url) return 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&auto=format&fit=crop&q=80';
-  return url.replace(/150x150\.jpg/, '500x500.jpg').replace(/50x50\.jpg/, '500x500.jpg');
+  if (!url || typeof url !== 'string') return null;
+  const upgraded = url.trim().replace(/150x150\.jpg/, '500x500.jpg').replace(/50x50\.jpg/, '500x500.jpg');
+  return isValidSongArtworkUrl(upgraded) ? upgraded : null;
 };
 
 export class JioSaavnProvider extends MusicProvider {
@@ -410,6 +411,12 @@ export class JioSaavnProvider extends MusicProvider {
     // Fetch full song details (batch 1: up to 30 IDs)
     const rawSongs = await fetchDetailsBatch(candidateIdList.slice(0, 30));
     let formatted = rawSongs.map((c) => this._formatSong(c)).filter(Boolean);
+    // Prefer original soundtrack/single releases over compilation/collection albums when multiple results exist
+    formatted.sort((a, b) => {
+      const aComp = isCompilationAlbumName(a.album) ? 1 : 0;
+      const bComp = isCompilationAlbumName(b.album) ? 1 : 0;
+      return aComp - bComp;
+    });
 
     // Complementary or page-2 fetch (keeps total calls <= 7)
     if (!fast && formatted.length > 0) {

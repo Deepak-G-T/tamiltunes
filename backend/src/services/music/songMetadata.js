@@ -107,8 +107,19 @@ function isSingleTitleRepeat(candidate, title) {
   return Boolean(baseSq) && candSq === baseSq;
 }
 
-const COMPILATION_ALBUM_RE = /\b(?:best of|greatest hits|super\s*hits|top\s*\d+|top\s+hits|hit\s+songs|hits\s+of|evergreen|jukebox|mashup|non[- ]?stop|chartbusters?|anthology|rewind|mega\s+hits|golden\s+hits|retro\s+hits|party\s+hits|romantic\s+hits|melody\s+hits|sad\s+songs|love\s+songs|wedding\s+songs|devotional\s+hits|collection\s+of|hits\s+vol\.?\s*\d*|vol\.?\s*\d+\s+hits|(?:hits|songs)\s+(?:19|20)\d{2}|(?:19|20)\d{2}\s+(?:hits|songs)|special\s+20\d{2})\b|\bhits$/i;
+const COMPILATION_ALBUM_RE = /\b(?:best of|greatest hits|super\s*hits|top\s*\d+|top\s+hits|hit\s+songs|hits\s+of|evergreen|jukebox|mashup|non[- ]?stop|chartbusters?|anthology|rewind|mega\s+hits|golden\s+hits|retro\s+hits|party\s+hits|romantic\s+hits|melody\s+hits|sad\s+songs|love\s+songs|wedding\s+songs|devotional\s+hits|collection\s+of|hits\s+vol\.?\s*\d*|vol\.?\s*\d+\s+hits|(?:hits|songs)\s+(?:19|20)\d{2}|(?:19|20)\d{2}\s+(?:hits|songs)|special\s+20\d{2}|certified\s+bangers|bangers|essentials?|spotlight|vibes|party\s+mix|radio\s+mix|dj\s+mix|top\s+picks|curated\s+by|editorial|playlist)\b|\bhits$/i;
 const SOUNDTRACK_ALBUM_RE = /\b(?:original\s+(?:motion\s+picture\s+)?soundtrack|ost)\b/i;
+
+const PLACEHOLDER_ARTWORK_RE = /images\.unsplash\.com\/photo-1511671782779|\/artists\//i;
+
+export function isValidSongArtworkUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('data:image/svg+xml')) return false;
+  if (PLACEHOLDER_ARTWORK_RE.test(trimmed)) return false;
+  return /^https?:\/\//i.test(trimmed) || trimmed.startsWith('/');
+}
 const RERELEASE_RE = /\b(?:remaster(?:ed)?|deluxe(?:\s+edition)?|anniversary(?:\s+edition)?|expanded(?:\s+edition)?|re-?release|reissue)\b/i;
 const REMIX_RE = /\b(?:remix(?:ed)?|lo-?fi|slowed|reverb|sped\s*up|8d|mashup|dj\s*mix|club\s*mix|trap\s*mix|flip)\b/i;
 const COVER_RE = /\b(?:cover|tribute)\b/i;
@@ -174,9 +185,11 @@ export function mergeMetadataFieldByField(primary, secondary, { confidence = 0 }
   const pickMovie = primaryIsCompilation && secondaryIsOriginal && secondary.movie
     ? secondary.movie
     : (primary.movie || secondary.movie || null);
-  const pickImage = (primaryIsCompilation && secondaryIsOriginal && secondary.image)
+  const primaryHasValidArt = isValidSongArtworkUrl(primary.image) && !primaryIsCompilation;
+  const secondaryHasValidArt = isValidSongArtworkUrl(secondary.image) && !isCompilationAlbumName(secondary.album);
+  const pickImage = (primaryIsCompilation && secondaryIsOriginal && secondaryHasValidArt)
     ? secondary.image
-    : (primary.image || secondary.image || null);
+    : (primaryHasValidArt ? primary.image : (secondaryHasValidArt ? secondary.image : (isValidSongArtworkUrl(primary.image) ? primary.image : null)));
 
   const pickArtist = (!primary.artist || primary.artist === 'Tamil Artist' || (primaryIsCompilation && secondaryIsOriginal)) && secondary.artist
     ? secondary.artist

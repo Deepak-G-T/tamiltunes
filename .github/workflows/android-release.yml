@@ -29,6 +29,12 @@ jobs:
         with:
           fetch-depth: 0   # the changelog is the commit list since the previous tag
 
+      - name: Enforce staging-only branch for manual APK builds
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/staging/ai-discovery-ml'
+        run: |
+          echo "::error::Manual APK builds are only allowed from staging/ai-discovery-ml (got $GITHUB_REF)."
+          exit 1
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -84,6 +90,7 @@ jobs:
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}   # public Web client id (GitHub variable), see docs/GOOGLE_SIGNIN.md
           VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}   # optional: error reports from the app (docs/MONITORING.md); empty = off
+          VITE_API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && 'https://tamiltune-ai-backend-staging.onrender.com/api' || '' }}
         run: npm run build:android
 
       - uses: gradle/actions/setup-gradle@v4
@@ -113,7 +120,7 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tamiltunes-v${{ env.VERSION_NAME }}-apk
+          name: tamiltunes-${{ github.event_name == 'workflow_dispatch' && 'staging-' || '' }}v${{ env.VERSION_NAME }}-apk
           path: |
             ${{ runner.temp }}/app-release.apk
             ${{ runner.temp }}/version.json
@@ -121,7 +128,7 @@ jobs:
           retention-days: 14
 
       - name: Publish the GitHub Release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_name != 'staging/ai-discovery-ml'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/app-release.apk" "$RUNNER_TEMP/version.json" --title "TamilTunes $VERSION_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag

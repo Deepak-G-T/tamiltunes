@@ -18,6 +18,7 @@ import { useAuth } from '../../context/AuthContext';
 import ProgressBar from './ProgressBar';
 import VolumeSlider from './VolumeSlider';
 import { normalizeSongMetadata } from '../../lib/songMetadata';
+import { getVerifiedSongArtwork } from '../../lib/artworkResolver';
 import { haptic } from '../../lib/haptics';
 import { useLongPress } from '../../lib/playerGestures';
 // The full-screen player and the queue panel (drag and drop ...) are not needed for the first page: their code is loaded once a song
@@ -165,7 +166,8 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
             onClick={() => setIsFullScreen(true)}
           >
             <img
-              src={currentSong.image || MUSIC_COVER_FALLBACK}
+              key={currentSong.id}
+              src={getVerifiedSongArtwork(currentSong) || MUSIC_COVER_FALLBACK}
               alt={currentSong.title}
               referrerPolicy="no-referrer"
               onError={(e) => {
