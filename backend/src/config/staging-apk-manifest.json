@@ -1,16 +1,16 @@
 {
   "channel": "staging",
   "branch": "staging/ai-discovery-ml",
-  "versionName": "1.0.79",
-  "versionCode": 10079,
+  "versionName": "1.0.80",
+  "versionCode": 10080,
   "sha256": "0220a3e89600e190023ec52ff1897b612c57bc5260d0d708c6235fcd9e984050",
   "size": 6519510,
-  "artifactName": "tamiltunes-staging-v1.0.79-apk",
+  "artifactName": "tamiltunes-staging-v1.0.80-apk",
   "downloadUrl": "https://github.com/Deepak-G-T/tamiltunes/actions/workflows/android-release.yml",
   "changelog": [
-    "Added staging-aware Check for Updates",
-    "Added Update Now action for staging APK downloads",
-    "Improved update error handling",
-    "Improved song-specific album artwork and playlist import"
+    "Separated production and staging Android app update channels",
+    "Added explicit build-time staging channel identification and Update Now workflow link",
+    "Added Retry action, request deduplication, and clearer error handling for update checks",
+    "Included song-specific album artwork and playlist import improvements"
   ]
 }

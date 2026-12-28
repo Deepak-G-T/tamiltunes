@@ -1,5 +1,14 @@
 # TamilTunes Release Notes
 
+## 1.0.80
+
+### Dual-Channel App Update System
+- Separated production and staging Android app update channels with explicit build-time identification
+- Added Retry action, loading feedback, and concurrent request deduplication for Check for Updates
+- Added clearer error messages so failed or offline checks never show false up-to-date status
+- Added truthful staging artifact download notice in Update Now
+- Included previous song-specific album artwork and playlist import improvements
+
 ## 1.0.79
 
 ### Staging Updates, Artwork & Playlist Import
