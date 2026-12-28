@@ -44,7 +44,7 @@ import { getPersonalizedRecommendations } from '../src/services/discovery/discov
   });
   assert.equal(tamilTrack.trackFeaturePayload.featureVector.language, 'tamil');
   assert(tamilTrack.confidence.language >= 0.9);
-  assert(['romantic', 'nostalgia'].includes(tamilTrack.trackFeaturePayload.mood));
+  assert(['romantic', 'love', 'nostalgia'].includes(tamilTrack.trackFeaturePayload.mood));
   assert(tamilTrack.confidence.mood >= 0.35);
   assert.equal(tamilTrack.normalizedSong.movie, 'Sillunu Oru Kaadhal');
 

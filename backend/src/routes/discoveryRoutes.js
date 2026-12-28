@@ -5,6 +5,7 @@ import {
   getDiscoveryRecommendations,
   getSimilarTracks,
   getSongDna,
+  getDiscoveryFeedback,
   postDiscoveryFeedback,
   postMoodSession,
   getMusicMemories,
@@ -27,6 +28,7 @@ router.get('/living-playlist', optionalAuth, getLivingPlaylist);
 router.post('/assistant', optionalAuth, postDiscoveryAssistant);
 
 // User-owned & consent-gated endpoints
+router.get('/feedback', requireAuth, getDiscoveryFeedback);
 router.post('/feedback', requireAuth, postDiscoveryFeedback);
 router.post('/mood-session', optionalAuth, postMoodSession);
 router.get('/memories', requireAuth, getMusicMemories);

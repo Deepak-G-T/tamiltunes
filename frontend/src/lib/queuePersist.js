@@ -44,6 +44,7 @@ export function toSaved(state, { positionSec = 0, deviceId = null } = {}) {
     autoplay: Boolean(state.autoplay),
     mode: state.mode === 'context' ? 'context' : 'radio',
     sourceLabel: state.context?.label ? String(state.context.label).slice(0, 120) : null,
+    strictLanguage: state.context?.strictLanguage === 'tamil' ? 'tamil' : null,
     deviceId,
   };
 }
@@ -95,7 +96,13 @@ export function fromSaved(rawSaved, songsById, { autoplay = true } = {}) {
     played: [...new Set([...historySongs.map((s) => s.id), current.id])],
     mode: saved.mode === 'context' ? 'context' : 'radio',
     context: saved.mode === 'context'
-      ? { type: 'playlist', id: null, label: saved.sourceLabel || '', songs: [...historySongs, current, ...upcoming.slice(userCount).map((e) => e.song)] }
+      ? {
+          type: saved.strictLanguage === 'tamil' ? 'discovery' : 'playlist',
+          id: null,
+          label: saved.sourceLabel || '',
+          ...(saved.strictLanguage === 'tamil' ? { strictLanguage: 'tamil' } : {}),
+          songs: [...historySongs, current, ...upcoming.slice(userCount).map((e) => e.song)],
+        }
       : null,
     shuffle: Boolean(saved.shuffle),
     repeat: ['off', 'all', 'one'].includes(saved.repeat) ? saved.repeat : 'off',

@@ -17,7 +17,7 @@ import {
   resolveMovieAndAlbum,
   mergeMetadataFieldByField,
 } from '../music/songMetadata.js';
-import { MOOD_UNIVERSE, classifyTamilTrack, scoreTrackForMood } from './moodUniverse.js';
+import { MOOD_UNIVERSE, classifyTamilTrack, classifyTrackMoods, scoreTrackForMood } from './moodUniverse.js';
 
 const PLACEHOLDER_ARTISTS = new Set(['unknown', 'unknown artist', 'tamil artist', 'various artists', '']);
 const PLACEHOLDER_ALBUMS = new Set(['unknown', 'single', '']);
@@ -88,27 +88,23 @@ export function auditTrackMetadata(song, existingFeature = null) {
 export function inferMoodWithConfidence(track, existingFeature = null) {
   const explicit = cleanStr(track?.mood || existingFeature?.mood);
   if (explicit) {
+    const norm = explicit.toLowerCase().replace(/\s+/g, '-');
     return {
-      mood: explicit.toLowerCase().replace(/\s+/g, '-'),
+      mood: norm,
       moodConfidence: 0.95,
+      moodLabels: [{ mood: norm, label: explicit, confidence: 0.95 }],
+      isLowConfidence: false,
       moodProvenance: track?.mood ? 'explicit_tag' : 'existing_track_feature',
     };
   }
 
-  let bestMood = null;
-  let bestScore = 0;
-  for (const moodDef of MOOD_UNIVERSE) {
-    const s = scoreTrackForMood(track, moodDef, 0.7);
-    if (s > bestScore) {
-      bestScore = s;
-      bestMood = moodDef.id;
-    }
-  }
-
-  if (bestMood && bestScore >= 0.35) {
+  const multi = classifyTrackMoods(track, { minConfidence: 0.28, maxLabels: 3 });
+  if (multi.primaryMood && multi.primaryConfidence >= 0.30) {
     return {
-      mood: bestMood,
-      moodConfidence: Number(Math.min(0.88, bestScore).toFixed(3)),
+      mood: multi.primaryMood,
+      moodConfidence: Number(Math.min(0.92, multi.primaryConfidence).toFixed(3)),
+      moodLabels: multi.labels,
+      isLowConfidence: multi.isLowConfidence,
       moodProvenance: 'metadata_classifier',
     };
   }
@@ -116,6 +112,8 @@ export function inferMoodWithConfidence(track, existingFeature = null) {
   return {
     mood: null,
     moodConfidence: 0,
+    moodLabels: [],
+    isLowConfidence: true,
     moodProvenance: 'missing',
   };
 }
@@ -216,6 +214,8 @@ export function enrichTrackMetadata(song, { existingFeature = null, providerTrac
     album: album || null,
     year: year || null,
     moodConfidence: moodInfo.moodConfidence,
+    moodLabels: moodInfo.moodLabels || [],
+    isLowConfidenceMood: Boolean(moodInfo.isLowConfidence),
     provenance,
     missingFields: audit.missingFields,
     enrichedAt: new Date().toISOString(),

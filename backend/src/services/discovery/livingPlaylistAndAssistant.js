@@ -3,7 +3,7 @@
  * Uses deterministic structured intent parsing and verified catalog tracks (no paid LLM required).
  */
 import { getPersonalizedRecommendations } from './discoveryEngine.js';
-import { resolveMood } from './moodUniverse.js';
+import { filterFullLengthTracks, filterStrictTamilTracks, resolveMood } from './moodUniverse.js';
 import { analyzeMusicMemory, buildTimeMachine } from './memoryAndTimeMachine.js';
 
 export async function generateLivingPlaylist({ userId, catalog = [], seedTracks = [], mood = null, limit = 20 }) {
@@ -18,6 +18,7 @@ export async function generateLivingPlaylist({ userId, catalog = [], seedTracks 
     name: mood ? `Living ${mood} Mix` : 'TamilTune Living Mix',
     description: 'Adapts automatically from your likes, replays, skips, and selected mood.',
     algorithmVersion: rec.algorithmVersion,
+    notice: rec.notice || null,
     tracks: rec.items,
   };
 }
@@ -65,17 +66,18 @@ export async function runDiscoveryAssistant({
 
   if (parsed.intent === 'forgotten') {
     const mem = analyzeMusicMemory({ history, playEvents, favorites, songsById });
+    const fullForgotten = filterStrictTamilTracks(filterFullLengthTracks(mem.forgottenSongs));
     return {
       intent: parsed.intent,
-      reply: mem.forgottenSongs.length
-        ? `Found ${mem.forgottenSongs.length} forgotten tracks you used to replay.`
-        : 'No forgotten tracks found in your listening history yet.',
-      tracks: mem.forgottenSongs,
+      reply: fullForgotten.length
+        ? `Found ${fullForgotten.length} verified Tamil forgotten tracks you used to replay.`
+        : 'No verified Tamil forgotten tracks found in your listening history yet.',
+      tracks: fullForgotten,
     };
   }
 
   if (parsed.intent === 'time_machine') {
-    const tm = buildTimeMachine({ catalog, decade: parsed.decade });
+    const tm = buildTimeMachine({ catalog: filterStrictTamilTracks(filterFullLengthTracks(catalog)), decade: parsed.decade });
     return {
       intent: parsed.intent,
       reply: tm.tracks.length
@@ -103,7 +105,7 @@ export async function runDiscoveryAssistant({
 
   if (parsed.intent === 'composer') {
     const comp = parsed.composer || currentTrack?.composer || '';
-    const tm = buildTimeMachine({ catalog, decade: 'all', composer: comp });
+    const tm = buildTimeMachine({ catalog: filterStrictTamilTracks(filterFullLengthTracks(catalog)), decade: 'all', composer: comp });
     return {
       intent: parsed.intent,
       reply: comp

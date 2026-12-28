@@ -4,58 +4,100 @@
  */
 
 export const MOOD_UNIVERSE = [
-  { id: 'heartbreak', label: 'Heartbreak', query: 'Tamil sad breakup songs', keywords: ['sad', 'pain', 'breakup', 'pirivu', 'kanneer', 'missing', 'melancholy', 'cry', 'broken', 'vazhkai', 'pirindha', 'po'], antiKeywords: ['kuthu', 'party', 'dj', 'dappankuthu', 'celebration'], composers: ['yuvan shankar raja', 'g. v. prakash'], singers: ['yuvan shankar raja', 'sid sriram', 'pradeep kumar'], accent: '#e11d48', bg: '#1a0b12', energy: 0.28, tempoRange: [60, 92] },
-  { id: 'love', label: 'Love', query: 'Tamil love hits songs', keywords: ['love', 'kadhal', 'anbe', 'uyire', 'romance', 'sweet', 'heart', 'nesam', 'unakkaga', 'kaadhal'], antiKeywords: ['kuthu', 'breakup', 'pirivu'], composers: ['a. r. rahman', 'harris jayaraj', 'anirudh ravichander'], singers: ['karthik', 'shreya ghoshal', 'naresh iyer'], accent: '#f43f5e', bg: '#1f0c14', energy: 0.55, tempoRange: [85, 115] },
-  { id: 'romantic', label: 'Romantic', query: 'Tamil romantic duet melody', keywords: ['romantic', 'melody', 'duet', 'munbe', 'vaseegara', 'poove', 'ennavale', 'snegithane', 'kaathalae'], antiKeywords: ['kuthu', 'party', 'workout'], composers: ['a. r. rahman', 'harris jayaraj', 'govind vasantha'], singers: ['shreya ghoshal', 'chinmayi', 'bombay jayashri', 'haricharan'], accent: '#fb7185', bg: '#200f18', energy: 0.45, tempoRange: [75, 108] },
-  { id: 'rainy-night', label: 'Rainy Night', query: 'Tamil rain melody songs', keywords: ['rain', 'mazhai', 'night', 'iravu', 'breeze', 'chill', 'megam', 'thuli', 'saral', 'monsoon'], antiKeywords: ['kuthu', 'party', 'workout'], composers: ['a. r. rahman', 'yuvan shankar raja', 'santhosh narayanan'], singers: ['shreya ghoshal', 'pradeep kumar', 'shakthisree gopalan'], accent: '#38bdf8', bg: '#0c1520', energy: 0.35, tempoRange: [68, 98] },
-  { id: 'peaceful-morning', label: 'Peaceful Morning', query: 'Tamil morning melody', keywords: ['morning', 'kaalai', 'peace', 'calm', 'suprabatham', 'flute', 'acoustic', 'thendral', 'pournami', 'devotional'], antiKeywords: ['kuthu', 'party', 'dj', 'sad'], composers: ['ilaiyaraaja', 'a. r. rahman', 'sean roldan'], singers: ['unnikrishnan', 'hariharan', 'bombay jayashri', 'k. s. chithra'], accent: '#34d399', bg: '#0b1a16', energy: 0.30, tempoRange: [65, 95] },
-  { id: 'motivation', label: 'Motivation', query: 'Tamil mass motivation workout songs', keywords: ['mass', 'motivation', 'energetic', 'victory', 'fire', 'hero', 'workout', 'vetri', 'power', 'beast', 'vaathi', 'leo'], antiKeywords: ['sad', 'lullaby', 'kanneer'], composers: ['anirudh ravichander', 'santhosh narayanan', 'thaman'], singers: ['anirudh ravichander', 's. p. balasubrahmanyam', 'arivu'], accent: '#f59e0b', bg: '#1f150a', energy: 0.88, tempoRange: [115, 155] },
-  { id: 'travel', label: 'Travel', query: 'Tamil travel melody songs', keywords: ['travel', 'road', 'journey', 'payanam', 'highway', 'breeze', 'oru', 'oor', 'trip', 'drive'], antiKeywords: ['kanneer', 'pirivu'], composers: ['yuvan shankar raja', 'hiphop tamizha', 'g. v. prakash'], singers: ['benny dayal', 'vijay prakash', 'karthik'], accent: '#2dd4bf', bg: '#0b1a1b', energy: 0.65, tempoRange: [95, 128] },
-  { id: 'celebration', label: 'Celebration', query: 'Tamil kuthu party dance songs', keywords: ['kuthu', 'dance', 'party', 'celebration', 'festival', 'folk', 'beat', 'rowdy', 'gaana', 'dj', 'dappankuthu'], antiKeywords: ['sad', 'melancholy', 'alone'], composers: ['anirudh ravichander', 'yuvan shankar raja', 'deva', 'devi sri prasad'], singers: ['dhanush', 'dhee', 'vijay', 'anirudh ravichander'], accent: '#fb923c', bg: '#21120a', energy: 0.92, tempoRange: [118, 160] },
-  { id: 'relaxation', label: 'Relaxation', query: 'Tamil chill acoustic melody', keywords: ['relax', 'lofi', 'soft', 'unplugged', 'instrumental', 'soothing', 'chill', 'breeze', 'piano'], antiKeywords: ['kuthu', 'party', 'mass'], composers: ['govind vasantha', 'sean roldan', 'pradeep kumar'], singers: ['pradeep kumar', 'shakthisree gopalan', 'chinmayi'], accent: '#a78bfa', bg: '#141022', energy: 0.25, tempoRange: [60, 90] },
-  { id: 'loneliness', label: 'Loneliness', query: 'Tamil sad melody songs', keywords: ['alone', 'thani', 'thanimai', 'silence', 'longing', 'soulful', 'yaarum', 'solitude'], antiKeywords: ['party', 'kuthu', 'festival'], composers: ['yuvan shankar raja', 'ilaiyaraaja', 'santhosh narayanan'], singers: ['yuvan shankar raja', 'pradeep kumar', 'sid sriram'], accent: '#818cf8', bg: '#101224', energy: 0.22, tempoRange: [58, 88] },
-  { id: 'nostalgia', label: 'Nostalgia', query: '90s 2000s Tamil classic hits', keywords: ['90s', '2000s', 'classic', 'retro', 'golden', 'ilaiyaraaja', 'ilayaraja', 'rahman', 'spb', 'janaki', 'evergreen'], antiKeywords: ['dj', 'trap'], composers: ['ilaiyaraaja', 'a. r. rahman', 'deva', 'vidyasagar'], singers: ['s. p. balasubrahmanyam', 's. janaki', 'k. j. yesudas', 'mano'], maxYear: 2011, accent: '#fbbf24', bg: '#1c170b', energy: 0.48, tempoRange: [75, 112] },
-  { id: 'late-night', label: 'Late Night', query: 'Tamil night slow melody', keywords: ['midnight', 'night', 'ambient', 'slow', 'dream', 'moon', 'nila', 'kanavu', 'iravu'], antiKeywords: ['kuthu', 'workout', 'festival'], composers: ['a. r. rahman', 'pradeep kumar', 'yuvan shankar raja'], singers: ['pradeep kumar', 'shreya ghoshal', 'haricharan'], accent: '#c084fc', bg: '#160e21', energy: 0.32, tempoRange: [62, 94] },
+  { id: 'heartbreak', label: 'Heartbreak', query: 'Tamil sad breakup songs', keywords: ['sad', 'pain', 'breakup', 'pirivu', 'kanneer', 'missing', 'melancholy', 'cry', 'broken', 'pirindha', 'azhugai', 'throgam', 'marakka', 'vazhkai', 'வலி', 'கண்ணீர்', 'பிரிவு', 'அழுகை'], siblingId: 'loneliness', siblingExclusive: ['thanimai', 'solitude', 'yaarum illai', 'oruvarum', 'silence', 'தனிமை'], antiKeywords: ['kuthu', 'party', 'dj', 'dappankuthu', 'celebration', 'kalyanam'], composers: ['yuvan shankar raja', 'g. v. prakash'], singers: ['yuvan shankar raja', 'sid sriram', 'pradeep kumar'], accent: '#e11d48', bg: '#1a0b12', energy: 0.28, tempoRange: [60, 92] },
+  { id: 'love', label: 'Love', query: 'Tamil love hits songs', keywords: ['love', 'kadhal', 'anbe', 'uyire', 'sweet', 'heart', 'nesam', 'unakkaga', 'kaadhal', 'ennavane', 'priyam', 'காதல்', 'அன்பே', 'உயிரே', 'நேசம்'], siblingId: 'romantic', siblingExclusive: ['duet', 'vaseegara', 'snegithane', 'mutham', 'konjam', 'candlelight'], antiKeywords: ['kuthu', 'breakup', 'pirivu', 'kanneer'], composers: ['a. r. rahman', 'harris jayaraj', 'anirudh ravichander'], singers: ['karthik', 'shreya ghoshal', 'naresh iyer'], accent: '#f43f5e', bg: '#1f0c14', energy: 0.55, tempoRange: [85, 115] },
+  { id: 'romantic', label: 'Romantic', query: 'Tamil romantic duet melody', keywords: ['romantic', 'melody', 'duet', 'munbe', 'vaseegara', 'poove', 'ennavale', 'snegithane', 'kaathalae', 'mutham', 'aasa', 'konjam', 'ரொமான்டிக்', 'முன்பே', 'பூவே', 'சிநேகிதனே'], siblingId: 'love', siblingExclusive: ['unakkaga', 'nesam', 'crush', 'propose'], antiKeywords: ['kuthu', 'party', 'workout', 'breakup'], composers: ['a. r. rahman', 'harris jayaraj', 'govind vasantha'], singers: ['shreya ghoshal', 'chinmayi', 'bombay jayashri', 'haricharan'], accent: '#fb7185', bg: '#200f18', energy: 0.45, tempoRange: [75, 108] },
+  { id: 'rainy-night', label: 'Rainy Night', query: 'Tamil rain melody songs', keywords: ['rain', 'mazhai', 'monsoon', 'megam', 'thuli', 'saral', 'idi', 'eera', 'puyal', 'மழை', 'துளி', 'மேகம்', 'சாரல்'], siblingId: 'late-night', siblingExclusive: ['midnight', 'nadunisi', 'insomnia', '3am', 'moonlight'], antiKeywords: ['kuthu', 'party', 'workout'], composers: ['a. r. rahman', 'yuvan shankar raja', 'santhosh narayanan'], singers: ['shreya ghoshal', 'pradeep kumar', 'shakthisree gopalan'], accent: '#38bdf8', bg: '#0c1520', energy: 0.35, tempoRange: [68, 98] },
+  { id: 'peaceful-morning', label: 'Peaceful Morning', query: 'Tamil morning melody', keywords: ['morning', 'kaalai', 'suprabatham', 'vidiyal', 'sooriyan', 'flute', 'thendral', 'pournami', 'devotional', 'kovil', 'peace', 'காலை', 'விடியல்', 'தென்றல்', 'அமைதி'], siblingId: 'relaxation', siblingExclusive: ['lofi', 'chill', 'unplugged', 'ambient', 'piano', 'study'], antiKeywords: ['kuthu', 'party', 'dj', 'sad', 'breakup'], composers: ['ilaiyaraaja', 'a. r. rahman', 'sean roldan'], singers: ['unnikrishnan', 'hariharan', 'bombay jayashri', 'k. s. chithra'], accent: '#34d399', bg: '#0b1a16', energy: 0.30, tempoRange: [65, 95] },
+  { id: 'motivation', label: 'Motivation', query: 'Tamil mass motivation workout songs', keywords: ['motivation', 'energetic', 'victory', 'fire', 'hero', 'workout', 'vetri', 'power', 'beast', 'vaathi', 'leo', 'porattam', 'uyarvu', 'rise', 'mass', 'வெற்றி', 'வீரம்', 'எழுச்சி'], siblingId: 'celebration', siblingExclusive: ['kalyanam', 'thiruvizha', 'wedding', 'dappankuthu', 'festival', 'dance'], antiKeywords: ['sad', 'lullaby', 'kanneer', 'breakup'], composers: ['anirudh ravichander', 'santhosh narayanan', 'thaman'], singers: ['anirudh ravichander', 's. p. balasubrahmanyam', 'arivu'], accent: '#f59e0b', bg: '#1f150a', energy: 0.88, tempoRange: [115, 155] },
+  { id: 'travel', label: 'Travel', query: 'Tamil travel melody songs', keywords: ['travel', 'road', 'journey', 'payanam', 'highway', 'trip', 'drive', 'vazhi', 'train', 'bus', 'miles', 'breeze', 'பயணம்', 'வழி', 'சாலை'], siblingId: 'nostalgia', siblingExclusive: ['90s', '80s', 'retro', 'childhood', 'pazhaya', 'ninaivu', 'memories'], antiKeywords: ['kanneer', 'pirivu', 'breakup'], composers: ['yuvan shankar raja', 'hiphop tamizha', 'g. v. prakash'], singers: ['benny dayal', 'vijay prakash', 'karthik'], accent: '#2dd4bf', bg: '#0b1a1b', energy: 0.65, tempoRange: [95, 128] },
+  { id: 'celebration', label: 'Celebration', query: 'Tamil kuthu party dance songs', keywords: ['kuthu', 'dance', 'party', 'celebration', 'festival', 'folk', 'beat', 'rowdy', 'gaana', 'dj', 'dappankuthu', 'thiruvizha', 'kalyanam', 'aattam', 'குத்து', 'திருவிழா', 'ஆட்டம்', 'கொண்டாட்டம்'], siblingId: 'motivation', siblingExclusive: ['workout', 'gym', 'porattam', 'victory', 'vetri'], antiKeywords: ['sad', 'melancholy', 'alone', 'thanimai'], composers: ['anirudh ravichander', 'yuvan shankar raja', 'deva', 'devi sri prasad'], singers: ['dhanush', 'dhee', 'vijay', 'anirudh ravichander'], accent: '#fb923c', bg: '#21120a', energy: 0.92, tempoRange: [118, 160] },
+  { id: 'relaxation', label: 'Relaxation', query: 'Tamil chill acoustic melody', keywords: ['relax', 'lofi', 'soft', 'unplugged', 'instrumental', 'soothing', 'chill', 'piano', 'acoustic', 'calm', 'ambient', 'இளைப்பாறுதல்', 'மென்மை'], siblingId: 'peaceful-morning', siblingExclusive: ['morning', 'kaalai', 'suprabatham', 'vidiyal', 'kovil', 'devotional'], antiKeywords: ['kuthu', 'party', 'mass', 'workout'], composers: ['govind vasantha', 'sean roldan', 'pradeep kumar'], singers: ['pradeep kumar', 'shakthisree gopalan', 'chinmayi'], accent: '#a78bfa', bg: '#141022', energy: 0.25, tempoRange: [60, 90] },
+  { id: 'loneliness', label: 'Loneliness', query: 'Tamil sad melody songs', keywords: ['alone', 'thani', 'thanimai', 'silence', 'longing', 'soulful', 'yaarum', 'solitude', 'oruvarum', 'verumai', 'தனிமை', 'மௌனம்', 'தனி'], siblingId: 'heartbreak', siblingExclusive: ['breakup', 'pirivu', 'throgam', 'kanneer', 'azhugai'], antiKeywords: ['party', 'kuthu', 'festival', 'dance'], composers: ['yuvan shankar raja', 'ilaiyaraaja', 'santhosh narayanan'], singers: ['yuvan shankar raja', 'pradeep kumar', 'sid sriram'], accent: '#818cf8', bg: '#101224', energy: 0.22, tempoRange: [58, 88] },
+  { id: 'nostalgia', label: 'Nostalgia', query: '90s 2000s Tamil classic hits', keywords: ['90s', '2000s', '80s', 'classic', 'retro', 'golden', 'evergreen', 'ninaivu', 'memories', 'pazhaya', 'childhood', 'ilaiyaraaja', 'ilayaraja', 'spb', 'janaki', 'நினைவு', 'பழைய'], siblingId: 'travel', siblingExclusive: ['highway', 'road trip', 'drive', 'payanam'], antiKeywords: ['dj', 'trap', 'edm'], composers: ['ilaiyaraaja', 'a. r. rahman', 'deva', 'vidyasagar'], singers: ['s. p. balasubrahmanyam', 's. janaki', 'k. j. yesudas', 'mano'], maxYear: 2011, accent: '#fbbf24', bg: '#1c170b', energy: 0.48, tempoRange: [75, 112] },
+  { id: 'late-night', label: 'Late Night', query: 'Tamil night slow melody', keywords: ['midnight', 'night', 'nadunisi', 'slow', 'dream', 'moon', 'nila', 'kanavu', 'iravu', 'moonlight', 'sleep', 'இரவு', 'நிலா', 'கனவு', 'நடுநிசி'], siblingId: 'rainy-night', siblingExclusive: ['rain', 'mazhai', 'monsoon', 'thuli', 'saral', 'thunder'], antiKeywords: ['kuthu', 'workout', 'festival', 'morning'], composers: ['a. r. rahman', 'pradeep kumar', 'yuvan shankar raja'], singers: ['pradeep kumar', 'shreya ghoshal', 'haricharan'], accent: '#c084fc', bg: '#160e21', energy: 0.32, tempoRange: [62, 94] },
 ];
 
 const NON_TAMIL_LANGS = new Set(['hindi', 'telugu', 'malayalam', 'kannada', 'english', 'punjabi', 'bengali', 'marathi', 'gujarati', 'bhojpuri', 'korean', 'spanish']);
 const TAMIL_SCRIPT_RE = /[\u0b80-\u0bff]/;
 const OTHER_INDIC_SCRIPT_RE = /[\u0900-\u097f\u0c00-\u0c7f\u0c80-\u0cff\u0d00-\u0d7f\u0a00-\u0a7f]/;
-const TAMIL_CREATOR_RE = /\b(ilaiyaraaja|ilayaraja|a\.?\s*r\.?\s*rahman|anirudh|yuvan\s*shankar|harris\s*jayaraj|g\.?\s*v\.?\s*prakash|santhosh\s*narayanan|govind\s*vasantha|sean\s*roldan|vidyasagar|deva|s\.?\s*p\.?\s*balasubrahmanyam|sid\s*sriram|chinmayi|pradeep\s*kumar|haricharan|dhanush|dhee|sai\s*abhyankkar|bombay\s*jayashri|unnikrishnan|karthik|shakthisree)\b/i;
-const TAMIL_WORD_RE = /\b(tamil|tamizh|kollywood|kadhal|kaadhal|mazhai|thendral|iravu|kaalai|thanimai|kanneer|pirivu|payanam|uyire|anbe|munbe|poove|kuthu|nila|kanavu|ennavale|vaseegara|kaathalae)\b/i;
-const NON_TAMIL_CUE_RE = /\b(arijit\s*singh|jubin\s*nautiyal|pritam|vishal[\s-]shekhar|shankar[\s-]ehsaan[\s-]loy|badshah|diljit\s*dosanjh|ap\s*dhillon|kali\s*uchis|taylor\s*swift|justin\s*bieber|kabira|kaise\s*hua|tum\s*se\s*hi|sahiba|husn|dil\s*nu|bollywood|punjabi|hindi)\b/i;
+const NON_TAMIL_CUE_RE = /\b(arijit\s*singh|jubin\s*nautiyal|pritam|vishal[\s-]shekhar|shankar[\s-]ehsaan[\s-]loy|badshah|diljit\s*dosanjh|ap\s*dhillon|kali\s*uchis|taylor\s*swift|justin\s*bieber|kabira|kaise\s*hua|tum\s*se\s*hi|sahiba|husn|dil\s*nu|bollywood|punjabi|hindi|telugu|malayalam|kannada)\b/i;
+const SHORT_PROMO_RE = /\b(teaser|trailer|promo|promotional|glimpse|snippet|ringtone|preview\s*clip|short\s*edit)\b/i;
+
+export const DEFAULT_MIN_DURATION_SEC = 120;
+
+export function getConfiguredMinDurationSec(overrideMin = null) {
+  if (overrideMin !== null && overrideMin !== undefined && Number.isFinite(Number(overrideMin)) && Number(overrideMin) >= 0) {
+    return Number(overrideMin);
+  }
+  const envVal = Number(process.env.DISCOVERY_MIN_DURATION_SEC);
+  if (Number.isFinite(envVal) && envVal >= 0) return envVal;
+  return DEFAULT_MIN_DURATION_SEC;
+}
 
 /**
- * Confidence-based Tamil language classifier.
- * Never classifies missing language metadata as non-Tamil automatically.
+ * Full-length song eligibility check:
+ * - Excludes previewOnly clips, teasers/trailers/promos/ringtones, and tracks with genuine duration < minDurationSec (default 120s).
+ * - Preserves legitimate long tracks (> 10 min) and handles missing/0 duration safely without inventing values.
+ */
+export function isFullLengthEligible(song, minDurationSec = getConfiguredMinDurationSec()) {
+  if (!song) return false;
+  if (song.previewOnly === true) return false;
+  const title = String(song.title || '');
+  if (SHORT_PROMO_RE.test(title)) return false;
+  const dur = Number(song.duration);
+  if (!Number.isFinite(dur) || dur <= 0) return true; // Missing duration handled safely
+  return dur >= minDurationSec;
+}
+
+export function filterFullLengthTracks(songs = [], minDurationSec = getConfiguredMinDurationSec()) {
+  return (Array.isArray(songs) ? songs : []).filter((s) => isFullLengthEligible(s, minDurationSec));
+}
+
+export function fullLengthPreferenceBonus(song) {
+  const dur = Number(song?.duration);
+  if (!Number.isFinite(dur) || dur <= 0) return 0;
+  if (dur >= 120 && dur <= 600) return 0.06; // Prefer complete 2-10 min original songs
+  if (dur > 600) return 0.02; // Accept legitimate long classical/full-length tracks
+  return 0;
+}
+
+/**
+ * Strict confidence-based Tamil language classifier.
+ * Never classifies a song as Tamil solely because of singer, composer, or album association.
+ * Never classifies missing language metadata as Tamil automatically (returns 'unknown').
  * Returns { status: 'tamil' | 'non_tamil' | 'unknown', confidence: number, reason: string }.
  */
 export function classifyTamilTrack(song) {
   if (!song) return { status: 'unknown', confidence: 0.0, reason: 'missing_track' };
   const lang = String(song.language || '').trim().toLowerCase();
   if (lang === 'tamil' || lang === 'tam') {
-    return { status: 'tamil', confidence: 0.95, reason: 'explicit_language_tamil' };
+    return { status: 'tamil', confidence: 0.98, reason: 'explicit_language_tamil' };
   }
-  if (lang && NON_TAMIL_LANGS.has(lang)) {
-    return { status: 'non_tamil', confidence: 0.95, reason: `explicit_language_${lang}` };
+  if (lang && lang !== 'unknown' && (NON_TAMIL_LANGS.has(lang) || lang !== 'all')) {
+    return { status: 'non_tamil', confidence: 0.98, reason: `explicit_language_${lang}` };
   }
 
-  const singersText = Array.isArray(song.singers) ? song.singers.join(' ') : String(song.singers || '');
-  const text = `${song.title || ''} ${song.movie || ''} ${song.album || ''} ${song.artist || ''} ${song.composer || ''} ${singersText}`;
+  const text = `${song.title || ''} ${song.lyrics || ''} ${song.lyricSnippet || ''} ${song.movie || ''} ${song.album || ''}`;
   if (TAMIL_SCRIPT_RE.test(text)) {
     return { status: 'tamil', confidence: 0.98, reason: 'tamil_unicode_script' };
   }
   if (OTHER_INDIC_SCRIPT_RE.test(text)) {
     return { status: 'non_tamil', confidence: 0.95, reason: 'non_tamil_indic_script' };
   }
-  if (TAMIL_CREATOR_RE.test(text) || TAMIL_WORD_RE.test(text)) {
-    return { status: 'tamil', confidence: 0.85, reason: 'tamil_creator_or_lyric_cue' };
-  }
-  if (NON_TAMIL_CUE_RE.test(text)) {
-    return { status: 'non_tamil', confidence: 0.85, reason: 'non_tamil_artist_or_title_cue' };
+  if (NON_TAMIL_CUE_RE.test(`${text} ${song.artist || ''} ${song.composer || ''}`)) {
+    return { status: 'non_tamil', confidence: 0.85, reason: 'non_tamil_metadata_cue' };
   }
 
   return { status: 'unknown', confidence: 0.45, reason: 'missing_or_ambiguous_language_metadata' };
+}
+
+export function filterStrictTamilTracks(songs = [], { strictTamilOnly = true } = {}) {
+  const list = Array.isArray(songs) ? songs : [];
+  if (strictTamilOnly) {
+    return list.filter((s) => classifyTamilTrack(s).status === 'tamil');
+  }
+  return list.filter((s) => classifyTamilTrack(s).status !== 'non_tamil');
 }
 
 export function canonicalTrackKey(song) {
@@ -94,11 +136,20 @@ export function resolveMood(moodInput) {
   return BY_ID.get(key) || MOOD_UNIVERSE.find((m) => m.label.toLowerCase() === String(moodInput || '').trim().toLowerCase()) || null;
 }
 
+function hasKeywordMatch(text, kw) {
+  if (!text || !kw) return false;
+  if (/[\u0b80-\u0bff]/.test(kw) || kw.includes(' ')) return text.includes(kw);
+  const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\\b${escaped}\\b`, 'i').test(text);
+}
+
 export function scoreTrackForMood(song, moodDef, intensity = 0.7) {
   if (!song || !moodDef) return 0;
   const clampedIntensity = Math.max(0.1, Math.min(1.0, Number(intensity) || 0.7));
   const singersText = Array.isArray(song.singers) ? song.singers.join(' ') : String(song.singers || '');
-  const hay = `${song.title || ''} ${song.album || ''} ${song.movie || ''} ${song.genre || ''} ${song.mood || ''} ${song.artist || ''} ${song.composer || ''} ${singersText} ${(song.tags || []).join(' ')}`.toLowerCase();
+  const lyricsAndTitle = `${song.lyrics || ''} ${song.lyricSnippet || ''} ${song.title || ''}`.toLowerCase();
+  const contextText = `${song.album || ''} ${song.movie || ''} ${song.genre || ''} ${song.mood || ''} ${(song.tags || []).join(' ')}`.toLowerCase();
+  const hay = `${lyricsAndTitle} ${contextText} ${song.artist || ''} ${song.composer || ''} ${singersText}`.toLowerCase();
 
   let score = 0;
 
@@ -108,52 +159,63 @@ export function scoreTrackForMood(song, moodDef, intensity = 0.7) {
     score += 0.55;
   }
 
-  // 2. Energy proximity (TrackFeature.energy or song.energy)
+  // 2. Lyrics & title emotional meaning (highest priority over creator popularity)
+  let lyricTitleHits = 0;
+  let contextHits = 0;
+  for (const kw of moodDef.keywords) {
+    if (hasKeywordMatch(lyricsAndTitle, kw)) lyricTitleHits += 1;
+    else if (hasKeywordMatch(contextText, kw)) contextHits += 1;
+  }
+  score += Math.min(0.75, lyricTitleHits * 0.30 + contextHits * 0.16);
+
+  // 3. Available audio features (TrackFeature.energy / tempo — never fabricated)
   const rawEnergy = song.energy ?? song.trackFeature?.energy;
   if (rawEnergy !== undefined && rawEnergy !== null && Number.isFinite(Number(rawEnergy))) {
     const targetEnergy = Math.max(0.1, Math.min(1.0, moodDef.energy * (0.75 + 0.35 * clampedIntensity)));
     const diff = Math.abs(Number(rawEnergy) - targetEnergy);
-    score += Math.max(0, 0.25 * (1 - diff / 0.8));
+    score += Math.max(0, 0.20 * (1 - diff / 0.8));
   }
 
-  // 3. Tempo proximity (TrackFeature.tempo or song.tempo)
   const rawTempo = song.tempo ?? song.trackFeature?.tempo;
   if (rawTempo !== undefined && rawTempo !== null && Number.isFinite(Number(rawTempo)) && Array.isArray(moodDef.tempoRange)) {
     const [minT, maxT] = moodDef.tempoRange;
     const t = Number(rawTempo);
     if (t >= minT && t <= maxT) {
-      score += 0.18;
+      score += 0.15;
     } else {
       const dist = t < minT ? minT - t : t - maxT;
-      score += Math.max(0, 0.18 * (1 - dist / 45));
+      score += Math.max(0, 0.15 * (1 - dist / 45));
     }
   }
 
-  // 4. Keyword, composer, singer & era affinity
-  let hits = 0;
-  for (const kw of moodDef.keywords) {
-    if (hay.includes(kw)) hits += 1;
-  }
-  const composerLow = String(song.composer || '').trim().toLowerCase();
-  if (composerLow && Array.isArray(moodDef.composers) && moodDef.composers.some((c) => composerLow.includes(c))) {
-    hits += 0.75;
-  }
-  const singersLow = `${song.artist || ''} ${(song.singers || []).join(' ')}`.toLowerCase();
-  if (Array.isArray(moodDef.singers) && moodDef.singers.some((s) => singersLow.includes(s))) {
-    hits += 0.6;
-  }
+  // 4. Era (Nostalgia maxYear)
   const year = Number(song.year) || 0;
   if (moodDef.maxYear && year > 0 && year <= moodDef.maxYear) {
-    hits += 1.5;
+    score += 0.28;
   }
-  score += Math.min(0.6, hits * 0.22);
 
-  // 5. Anti-keyword penalty so opposite moods don't bleed in
-  if (Array.isArray(moodDef.antiKeywords) && moodDef.antiKeywords.some((ak) => hay.includes(ak))) {
+  // 5. Composer / singer soft prior (strictly capped at 0.08 so popularity never overrides lyrics/meaning)
+  let creatorPrior = 0;
+  const composerLow = String(song.composer || '').trim().toLowerCase();
+  if (composerLow && Array.isArray(moodDef.composers) && moodDef.composers.some((c) => composerLow.includes(c))) {
+    creatorPrior += 0.05;
+  }
+  const singersLow = `${song.artist || ''} ${singersText}`.toLowerCase();
+  if (Array.isArray(moodDef.singers) && moodDef.singers.some((s) => singersLow.includes(s))) {
+    creatorPrior += 0.03;
+  }
+  score += Math.min(0.08, creatorPrior);
+
+  // 6. Sibling-pair disambiguation & anti-keyword penalty
+  if (Array.isArray(moodDef.siblingExclusive) && lyricTitleHits === 0) {
+    const siblingCueHit = moodDef.siblingExclusive.some((sk) => hasKeywordMatch(hay, sk));
+    if (siblingCueHit) score = Math.max(0, score - 0.14);
+  }
+  if (Array.isArray(moodDef.antiKeywords) && moodDef.antiKeywords.some((ak) => hasKeywordMatch(hay, ak))) {
     score = Math.max(0, score - 0.35);
   }
 
-  // 6. Provider mood-query match (fetched specifically for this mood)
+  // 7. Provider mood-query match (fetched specifically for this mood)
   if (song._moodQueryMatch === moodDef.id) {
     score += 0.28;
   }
@@ -162,12 +224,57 @@ export function scoreTrackForMood(song, moodDef, intensity = 0.7) {
   return Number((bounded * (0.7 + 0.3 * clampedIntensity)).toFixed(4));
 }
 
-export function buildMoodJourney(steps = ['heartbreak', 'peaceful-morning', 'motivation'], catalog = [], { limitPerStep = 4 } = {}) {
+/**
+ * Multi-label Tamil mood classifier with confidence scores and low-confidence detection.
+ * Never fabricates mood when metadata/lyrics are insufficient.
+ */
+export function classifyTrackMoods(song, { minConfidence = 0.28, maxLabels = 3 } = {}) {
+  if (!song) {
+    return {
+      primaryMood: null,
+      primaryConfidence: 0,
+      labels: [],
+      isLowConfidence: true,
+      isInsufficientMetadata: true,
+      reason: 'missing_track',
+    };
+  }
+
+  const scored = MOOD_UNIVERSE
+    .map((m) => ({
+      mood: m.id,
+      label: m.label,
+      confidence: scoreTrackForMood(song, m, 1.0),
+    }))
+    .filter((x) => x.confidence >= minConfidence)
+    .sort((a, b) => b.confidence - a.confidence)
+    .slice(0, maxLabels);
+
+  const primary = scored[0] || null;
+  const isInsufficientMetadata = !primary;
+  const isLowConfidence = !primary || primary.confidence < 0.45;
+
+  return {
+    primaryMood: primary ? primary.mood : null,
+    primaryConfidence: primary ? primary.confidence : 0,
+    labels: scored,
+    isLowConfidence,
+    isInsufficientMetadata,
+    reason: isInsufficientMetadata
+      ? 'insufficient_emotional_metadata'
+      : isLowConfidence
+        ? 'low_confidence_mood_inference'
+        : 'confident_mood_match',
+  };
+}
+
+export function buildMoodJourney(steps = ['heartbreak', 'peaceful-morning', 'motivation'], catalog = [], { limitPerStep = 4, minDurationSec = getConfiguredMinDurationSec(), strictTamilOnly = true } = {}) {
   const resolved = steps.map(resolveMood).filter(Boolean);
+  const eligibleCatalog = filterStrictTamilTracks(filterFullLengthTracks(catalog, minDurationSec), { strictTamilOnly });
   const used = new Set();
   return resolved.map((mood, idx) => {
     const intensity = Number((0.4 + (idx / Math.max(1, resolved.length - 1)) * 0.5).toFixed(2));
-    const ranked = catalog
+    const ranked = eligibleCatalog
       .filter((s) => s?.id && !used.has(s.id))
       .map((s) => ({ song: s, moodScore: scoreTrackForMood(s, mood, intensity) }))
       .sort((a, b) => b.moodScore - a.moodScore)

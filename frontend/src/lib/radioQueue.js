@@ -116,7 +116,7 @@ export function playFromSearch(state, song, { fallback = [] } = {}) {
  * @param {QueueState} state
  * @param {{ songs: Song[], index?: number, type?: string, id?: string, label?: string, rng?: () => number }} opts
  */
-export function playFromContext(state, { songs, index = 0, type = 'playlist', id = null, label = '', rng = Math.random }) {
+export function playFromContext(state, { songs, index = 0, type = 'playlist', id = null, label = '', strictLanguage = null, rng = Math.random }) {
   if (!Array.isArray(songs) || !songs.length) return state;
   const i = Math.min(Math.max(index, 0), songs.length - 1);
   const song = songs[i];
@@ -133,7 +133,7 @@ export function playFromContext(state, { songs, index = 0, type = 'playlist', id
     current: song,
     upcoming: [...userEntries(state), ...rest.map((s) => entry(s, 'context'))],
     mode: 'context',
-    context: { type, id, label, songs },
+    context: { type, id, label, ...(strictLanguage ? { strictLanguage } : {}), songs },
     ended: false,
     offerRadio: false,
     refill: { pending: false, failures: 0, retryAt: 0 },

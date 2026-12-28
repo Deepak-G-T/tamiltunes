@@ -88,18 +88,18 @@ def test_internal_key_auth_enforced_when_configured(monkeypatch):
 
 def test_all_12_moods_produce_distinct_top_tracks_and_transparent_fallback():
     mood_tracks = [
-        {"id": "m1", "title": "Pirivu Kanneer", "artist": "Sad Singer", "mood": "heartbreak", "energy": 0.25, "tempo": 72},
-        {"id": "m2", "title": "Kadhal Anbe", "artist": "Love Singer", "mood": "love", "energy": 0.55, "tempo": 98},
-        {"id": "m3", "title": "Munbe Vaa", "artist": "Shreya Ghoshal", "composer": "A. R. Rahman", "mood": "romantic", "energy": 0.45, "tempo": 88},
-        {"id": "m4", "title": "Mazhai Saral", "artist": "Rain Singer", "mood": "rainy-night", "energy": 0.34, "tempo": 82},
-        {"id": "m5", "title": "Kaalai Thendral", "artist": "Morning Singer", "mood": "peaceful-morning", "energy": 0.28, "tempo": 76},
-        {"id": "m6", "title": "Vetri Power", "artist": "Anirudh", "mood": "motivation", "energy": 0.90, "tempo": 135},
-        {"id": "m7", "title": "Payanam Highway", "artist": "Travel Singer", "mood": "travel", "energy": 0.66, "tempo": 112},
-        {"id": "m8", "title": "Kuthu Party Beat", "artist": "Dance Singer", "mood": "celebration", "energy": 0.94, "tempo": 142},
-        {"id": "m9", "title": "Soft Acoustic Chill", "artist": "Chill Singer", "mood": "relaxation", "energy": 0.24, "tempo": 70},
-        {"id": "m10", "title": "Thanimai Silence", "artist": "Soul Singer", "mood": "loneliness", "energy": 0.20, "tempo": 68},
-        {"id": "m11", "title": "Ilaiyaraaja Classic 90s", "artist": "SPB", "year": 1995, "mood": "nostalgia", "energy": 0.48, "tempo": 95},
-        {"id": "m12", "title": "Nila Midnight Dream", "artist": "Night Singer", "mood": "late-night", "energy": 0.30, "tempo": 74},
+        {"id": "m1", "title": "Pirivu Kanneer", "artist": "Sad Singer", "language": "tamil", "mood": "heartbreak", "energy": 0.25, "tempo": 72},
+        {"id": "m2", "title": "Kadhal Anbe", "artist": "Love Singer", "language": "tamil", "mood": "love", "energy": 0.55, "tempo": 98},
+        {"id": "m3", "title": "Munbe Vaa", "artist": "Shreya Ghoshal", "composer": "A. R. Rahman", "language": "tamil", "mood": "romantic", "energy": 0.45, "tempo": 88},
+        {"id": "m4", "title": "Mazhai Saral", "artist": "Rain Singer", "language": "tamil", "mood": "rainy-night", "energy": 0.34, "tempo": 82},
+        {"id": "m5", "title": "Kaalai Thendral", "artist": "Morning Singer", "language": "tamil", "mood": "peaceful-morning", "energy": 0.28, "tempo": 76},
+        {"id": "m6", "title": "Vetri Power", "artist": "Anirudh", "language": "tamil", "mood": "motivation", "energy": 0.90, "tempo": 135},
+        {"id": "m7", "title": "Payanam Highway", "artist": "Travel Singer", "language": "tamil", "mood": "travel", "energy": 0.66, "tempo": 112},
+        {"id": "m8", "title": "Kuthu Party Beat", "artist": "Dance Singer", "language": "tamil", "mood": "celebration", "energy": 0.94, "tempo": 142},
+        {"id": "m9", "title": "Soft Acoustic Chill", "artist": "Chill Singer", "language": "tamil", "mood": "relaxation", "energy": 0.24, "tempo": 70},
+        {"id": "m10", "title": "Thanimai Silence", "artist": "Soul Singer", "language": "tamil", "mood": "loneliness", "energy": 0.20, "tempo": 68},
+        {"id": "m11", "title": "Ilaiyaraaja Classic 90s", "artist": "SPB", "year": 1995, "language": "tamil", "mood": "nostalgia", "energy": 0.48, "tempo": 95},
+        {"id": "m12", "title": "Nila Midnight Dream", "artist": "Night Singer", "language": "tamil", "mood": "late-night", "energy": 0.30, "tempo": 74},
     ]
     moods = ["heartbreak", "love", "romantic", "rainy-night", "peaceful-morning", "motivation", "travel", "celebration", "relaxation", "loneliness", "nostalgia", "late-night"]
     top_ids = []
@@ -110,17 +110,17 @@ def test_all_12_moods_produce_distinct_top_tracks_and_transparent_fallback():
         top_ids.append(ranked[0]["id"])
     assert len(set(top_ids)) == 12
 
-    plain = [{"id": "x1", "title": "Untagged Song", "artist": "Unknown"}]
+    plain = [{"id": "x1", "title": "Untagged Song", "artist": "Unknown", "language": "tamil"}]
     fb = hybrid_rank(plain, target_mood="rainy-night", limit=1)
     assert "limited mood metadata" in fb[0]["explanation"]
 
 
 def test_duplicate_suppression_session_refresh_and_like_skip_feedback():
     cands = [
-        {"id": "d1", "title": "Munbe Vaa (From \"Sillunu Oru Kaadhal\")", "artist": "Shreya Ghoshal", "composer": "A. R. Rahman", "mood": "romantic", "energy": 0.45, "tempo": 88},
-        {"id": "d2", "title": "Munbe Vaa", "artist": "Shreya Ghoshal", "composer": "A. R. Rahman", "mood": "romantic", "energy": 0.45, "tempo": 88},
-        {"id": "d3", "title": "Vaseegara", "artist": "Bombay Jayashri", "composer": "Harris Jayaraj", "mood": "romantic", "energy": 0.44, "tempo": 86},
-        {"id": "d4", "title": "Kaathalae Kaathalae", "artist": "Chinmayi", "composer": "Govind Vasantha", "mood": "romantic", "energy": 0.42, "tempo": 84},
+        {"id": "d1", "title": "Munbe Vaa (From \"Sillunu Oru Kaadhal\")", "artist": "Shreya Ghoshal", "composer": "A. R. Rahman", "language": "tamil", "mood": "romantic", "energy": 0.45, "tempo": 88},
+        {"id": "d2", "title": "Munbe Vaa", "artist": "Shreya Ghoshal", "composer": "A. R. Rahman", "language": "tamil", "mood": "romantic", "energy": 0.45, "tempo": 88},
+        {"id": "d3", "title": "Vaseegara", "artist": "Bombay Jayashri", "composer": "Harris Jayaraj", "language": "tamil", "mood": "romantic", "energy": 0.44, "tempo": 86},
+        {"id": "d4", "title": "Kaathalae Kaathalae", "artist": "Chinmayi", "composer": "Govind Vasantha", "language": "tamil", "mood": "romantic", "energy": 0.42, "tempo": 84},
     ]
     r1 = hybrid_rank(cands, target_mood="romantic", limit=4)
     assert len(r1) == 3
@@ -139,9 +139,9 @@ def test_duplicate_suppression_session_refresh_and_like_skip_feedback():
 
 def test_personalization_weights_and_repetition_fatigue():
     cands = [
-        {"id": "p1", "title": "Rahman Track Repeated", "artist": "Singer A", "composer": "A. R. Rahman", "genre": "Melody"},
-        {"id": "p2", "title": "Rahman Track Fresh", "artist": "Singer B", "composer": "A. R. Rahman", "genre": "Melody"},
-        {"id": "p3", "title": "Other Track", "artist": "Singer C", "composer": "Other", "genre": "Folk"},
+        {"id": "p1", "title": "Rahman Track Repeated", "artist": "Singer A", "composer": "A. R. Rahman", "genre": "Melody", "language": "tamil"},
+        {"id": "p2", "title": "Rahman Track Fresh", "artist": "Singer B", "composer": "A. R. Rahman", "genre": "Melody", "language": "tamil"},
+        {"id": "p3", "title": "Other Track", "artist": "Singer C", "composer": "Other", "genre": "Folk", "language": "tamil"},
     ]
     ranked = hybrid_rank(
         cands,
@@ -176,3 +176,34 @@ def test_five_consecutive_refreshes_and_insufficient_catalog():
 
     # Empty catalog
     assert hybrid_rank([], target_mood="romantic", limit=5) == []
+
+
+def test_full_length_song_filter_and_missing_duration():
+    cands = [
+        {"id": "d_60", "title": "Trending Short", "artist": "A", "language": "tamil", "mood": "romantic", "duration": 60},
+        {"id": "d_90", "title": "Movie Teaser", "artist": "B", "language": "tamil", "mood": "romantic", "duration": 90},
+        {"id": "d_180", "title": "Full 3 Min", "artist": "C", "language": "tamil", "mood": "romantic", "duration": 180},
+        {"id": "d_360", "title": "Full 6 Min", "artist": "D", "language": "tamil", "mood": "romantic", "duration": 360},
+        {"id": "d_720", "title": "Classical 12 Min", "artist": "E", "language": "tamil", "mood": "romantic", "duration": 720},
+        {"id": "d_missing", "title": "Missing Duration", "artist": "F", "language": "tamil", "mood": "romantic"},
+    ]
+    res = hybrid_rank(cands, target_mood="romantic", limit=10)
+    ids = [r["id"] for r in res]
+    assert "d_60" not in ids
+    assert "d_90" not in ids
+    assert "d_180" in ids
+    assert "d_360" in ids
+    assert "d_720" in ids
+    assert "d_missing" in ids
+
+
+def test_strict_tamil_only_rejects_hindi_telugu_malayalam_and_unknown():
+    cands = [
+        {"id": "ta_1", "title": "Munbe Vaa", "composer": "A. R. Rahman", "language": "tamil", "mood": "romantic", "duration": 240},
+        {"id": "hi_1", "title": "Tere Bina", "composer": "A. R. Rahman", "language": "hindi", "mood": "romantic", "duration": 240},
+        {"id": "te_1", "title": "Telugu Hit", "composer": "Thaman", "language": "telugu", "mood": "romantic", "duration": 240},
+        {"id": "ml_1", "title": "Malare", "artist": "Vijay Yesudas", "language": "malayalam", "mood": "romantic", "duration": 240},
+        {"id": "unk_1", "title": "No Language Tag", "composer": "A. R. Rahman", "mood": "romantic", "duration": 240},
+    ]
+    res = hybrid_rank(cands, target_mood="romantic", strict_tamil_only=True, limit=5)
+    assert [r["id"] for r in res] == ["ta_1"]

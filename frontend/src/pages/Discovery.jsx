@@ -58,8 +58,8 @@ const TrackRow = ({ song, onPlay, onQueue, subtitle, onFeedback, feedback, feedb
           <button
             type="button"
             onClick={() => onFeedback(song, 'like')}
-            disabled={feedbackBusy || feedback === 'like'}
-            aria-label={`Like ${song.title}`}
+            disabled={feedbackBusy}
+            aria-label={`${feedback === 'like' ? 'Unlike' : 'Like'} ${song.title}`}
             aria-pressed={feedback === 'like'}
             className={`press min-w-10 min-h-10 inline-flex items-center justify-center rounded-full transition-colors ${
               feedback === 'like'
@@ -109,7 +109,7 @@ const Discovery = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = searchParams.get('tab') || 'moods';
   const [tab, setTab] = useState(TABS.some((t) => t.id === initialTab) ? initialTab : 'moods');
-  const { currentSong, playSong, addToQueue, showToast, playbackError } = useAudio();
+  const { currentSong, playSong, updateDiscoveryQueue, addToQueue, showToast, playbackError } = useAudio();
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -162,6 +162,9 @@ const Discovery = () => {
     try {
       const res = await discoveryApi.getHome();
       setHomeData(res);
+      if (res?.userFeedback && typeof res.userFeedback === 'object') {
+        setFeedbackState((prev) => ({ ...res.userFeedback, ...prev }));
+      }
     } catch (e) {
       setHomeError(e?.response?.data?.message || 'Could not load AI Discovery home.');
     }
@@ -169,6 +172,11 @@ const Discovery = () => {
 
   useEffect(() => {
     loadHome();
+    discoveryApi.getFeedback?.().then((res) => {
+      if (res?.feedback && typeof res.feedback === 'object') {
+        setFeedbackState((prev) => ({ ...res.feedback, ...prev }));
+      }
+    }).catch(() => {});
     discoveryApi.getPreferences().then((p) => {
       if (typeof p?.personalizationConsent === 'boolean') setConsent(p.personalizationConsent);
       if (Array.isArray(p?.preferredArtists)) setPreferredArtists(p.preferredArtists);
@@ -179,13 +187,27 @@ const Discovery = () => {
 
   const handleFeedback = useCallback(async (song, feedbackType) => {
     if (!song?.id) return;
-    if (feedbackPending[song.id] || feedbackState[song.id] === feedbackType) return;
+    if (feedbackPending[song.id]) return;
+    const isUnlike = feedbackType === 'like' && feedbackState[song.id] === 'like';
+    if (!isUnlike && feedbackState[song.id] === feedbackType) return;
+    const actionType = isUnlike ? 'unlike' : feedbackType;
     setFeedbackPending((prev) => ({ ...prev, [song.id]: true }));
     setError('');
     try {
-      await discoveryApi.sendFeedback(song.id, feedbackType);
-      setFeedbackState((prev) => ({ ...prev, [song.id]: feedbackType }));
-      showToast(feedbackType === 'like' ? 'Saved to your AI taste.' : 'Got it — we will tune this down.');
+      await discoveryApi.sendFeedback(song.id, actionType);
+      setFeedbackState((prev) => {
+        const next = { ...prev };
+        if (isUnlike) delete next[song.id];
+        else next[song.id] = feedbackType;
+        return next;
+      });
+      showToast(
+        isUnlike
+          ? 'Removed from your AI likes.'
+          : feedbackType === 'like'
+            ? 'Saved to your AI taste.'
+            : 'Got it — we will tune this down.'
+      );
     } catch (e) {
       const msg = e?.response?.data?.message || 'Could not save feedback right now.';
       setError(msg);
@@ -195,7 +217,7 @@ const Discovery = () => {
     }
   }, [feedbackPending, feedbackState, showToast]);
 
-  const loadMood = useCallback(async (moodId, nextIntensity, excludeIds = []) => {
+  const loadMood = useCallback(async (moodId, nextIntensity, excludeIds = [], { syncQueue = false } = {}) => {
     const seq = ++moodReqSeqRef.current;
     setLoading(true);
     setError('');
@@ -203,13 +225,16 @@ const Discovery = () => {
       const res = await discoveryApi.startMoodSession(moodId, nextIntensity, null, excludeIds);
       if (seq !== moodReqSeqRef.current) return;
       setMoodResult(res);
+      if (syncQueue && res?.tracks?.length) {
+        updateDiscoveryQueue?.(res.tracks, `${res?.mood?.label || 'Mood'} Mix`);
+      }
     } catch (e) {
       if (seq !== moodReqSeqRef.current) return;
       setError(e?.response?.data?.message || 'Could not load mood recommendations.');
     } finally {
       if (seq === moodReqSeqRef.current) setLoading(false);
     }
-  }, []);
+  }, [updateDiscoveryQueue]);
 
   useEffect(() => {
     if (tab === 'moods') {
@@ -394,7 +419,7 @@ const Discovery = () => {
     const currentIds = (moodResult?.tracks || []).map((t) => t.id).filter(Boolean);
     const merged = [...new Set([...prevList, ...currentIds])].slice(-100);
     excludedByMoodRef.current[selectedMood] = merged;
-    loadMood(selectedMood, intensity, merged);
+    loadMood(selectedMood, intensity, merged, { syncQueue: true });
   };
 
   return (
@@ -511,6 +536,11 @@ const Discovery = () => {
               </div>
             )}
           </div>
+          {(moodResult?.notice || moodResult?.lowConfidenceNotice) && (
+            <p data-testid="mood-confidence-notice" className="text-xs text-amber-300/90 bg-amber-950/30 border border-amber-500/20 rounded-lg px-3 py-2">
+              {moodResult.notice || moodResult.lowConfidenceNotice}
+            </p>
+          )}
           <div className="grid gap-2.5 sm:grid-cols-2">
             {(moodResult?.tracks || []).map((t) => (
               <TrackRow
@@ -815,6 +845,11 @@ const Discovery = () => {
               </button>
             )}
           </div>
+          {(moodResult?.notice || moodResult?.lowConfidenceNotice) && (
+            <p data-testid="mood-confidence-notice" className="text-xs text-amber-300/90 bg-amber-950/30 border border-amber-500/20 rounded-lg px-3 py-2">
+              {moodResult.notice || moodResult.lowConfidenceNotice}
+            </p>
+          )}
           <div className="grid gap-2.5 sm:grid-cols-2">
             {(livingData?.tracks || []).map((t) => (
               <TrackRow

@@ -8,12 +8,12 @@ import { musicService } from '../services/music/providerManager.js';
 import { getPersonalizedRecommendations } from '../services/discovery/discoveryEngine.js';
 import { enrichTrackMetadata } from '../services/discovery/catalogueEnrichment.js';
 import { buildCatalogueAuditReport, isStagingDiagnosticsEnabled } from '../services/discovery/catalogueAudit.js';
-import { MOOD_UNIVERSE, buildMoodJourney, resolveMood } from '../services/discovery/moodUniverse.js';
+import { MOOD_UNIVERSE, buildMoodJourney, classifyTrackMoods, filterStrictTamilTracks, resolveMood } from '../services/discovery/moodUniverse.js';
 import { buildSongDna } from '../services/discovery/songDna.js';
 import { analyzeMusicMemory, buildTimeMachine } from '../services/discovery/memoryAndTimeMachine.js';
 import { generateLivingPlaylist, runDiscoveryAssistant } from '../services/discovery/livingPlaylistAndAssistant.js';
 
-const VALID_FEEDBACK = new Set(['like', 'skip', 'hide', 'replay', 'queue']);
+const VALID_FEEDBACK = new Set(['like', 'unlike', 'skip', 'hide', 'replay', 'queue']);
 
 function splitArtistNames(raw) {
   if (!raw || typeof raw !== 'string') return [];
@@ -133,6 +133,15 @@ export const getDiscoveryHome = async (req, res, next) => {
     const { songs, songsById, seedTracks, history, playEvents, favorites } = await loadCatalogAndUserContext(userId);
     const rec = await getPersonalizedRecommendations({ userId, catalog: songs, seedTracks, limit: 16 });
     const memory = analyzeMusicMemory({ history, playEvents, favorites, songsById });
+    let userFeedback = {};
+    if (userId && db.discoveryFeedback?.findMany) {
+      const fbRows = await db.discoveryFeedback.findMany({ where: { userId }, take: 500 }).catch(() => []);
+      for (const row of [...fbRows].reverse()) {
+        if (row?.trackId && (row.feedbackType === 'like' || row.feedbackType === 'skip')) {
+          userFeedback[row.trackId] = row.feedbackType;
+        }
+      }
+    }
     res.json({
       success: true,
       data: {
@@ -140,6 +149,7 @@ export const getDiscoveryHome = async (req, res, next) => {
         algorithmVersion: rec.algorithmVersion,
         personalizationConsent: rec.personalizationConsent,
         moods: MOOD_UNIVERSE,
+        userFeedback,
         forgottenFavorites: memory.forgottenSongs.slice(0, 10),
         mostReplayed: memory.mostReplayed.slice(0, 10),
       },
@@ -207,8 +217,25 @@ export const getSongDna = async (req, res, next) => {
     if (!seedTrack) {
       return res.status(404).json({ success: false, message: 'Track not found' });
     }
-    const dna = buildSongDna(seedTrack, songs);
+    const tamilSongs = filterStrictTamilTracks(songs, { strictTamilOnly: true });
+    const dna = buildSongDna(seedTrack, tamilSongs);
     res.json({ success: true, data: dna });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getDiscoveryFeedback = async (req, res, next) => {
+  try {
+    const userId = req.user?.id;
+    const rows = await db.discoveryFeedback?.findMany?.({ where: { userId }, take: 500 }).catch(() => []) || [];
+    const feedback = {};
+    for (const row of [...rows].reverse()) {
+      if (row?.trackId && (row.feedbackType === 'like' || row.feedbackType === 'skip')) {
+        feedback[row.trackId] = row.feedbackType;
+      }
+    }
+    res.json({ success: true, data: { feedback } });
   } catch (err) {
     next(err);
   }
@@ -218,14 +245,43 @@ export const postDiscoveryFeedback = async (req, res, next) => {
   try {
     const userId = req.user?.id;
     const { trackId, feedbackType } = req.body || {};
-    if (!trackId || typeof trackId !== 'string') {
+    if (!trackId || typeof trackId !== 'string' || !trackId.trim()) {
       return res.status(400).json({ success: false, message: 'trackId is required' });
     }
     if (!VALID_FEEDBACK.has(feedbackType)) {
       return res.status(400).json({ success: false, message: 'Invalid feedbackType' });
     }
+    const cleanTrackId = trackId.trim().slice(0, 128);
+
+    if (feedbackType === 'unlike') {
+      await db.discoveryFeedback.deleteMany({
+        where: { userId, trackId: cleanTrackId, feedbackType: 'like' },
+      });
+      return res.json({
+        success: true,
+        data: { trackId: cleanTrackId, feedbackType: null, removed: true },
+      });
+    }
+
+    const existing = await db.discoveryFeedback.findMany({
+      where: { userId, trackId: cleanTrackId },
+      take: 20,
+    }).catch(() => []);
+
+    const sameExisting = existing.find((r) => r.feedbackType === feedbackType);
+    if (sameExisting && (feedbackType === 'like' || feedbackType === 'skip')) {
+      return res.json({ success: true, data: sameExisting, deduplicated: true });
+    }
+
+    // Keep Like and Skip mutually exclusive per (userId, trackId) without duplicate rows
+    if (feedbackType === 'like' || feedbackType === 'skip') {
+      await db.discoveryFeedback.deleteMany({
+        where: { userId, trackId: cleanTrackId, feedbackType: feedbackType === 'like' ? 'skip' : 'like' },
+      });
+    }
+
     const created = await db.discoveryFeedback.create({
-      data: { userId, trackId: trackId.slice(0, 128), feedbackType },
+      data: { userId, trackId: cleanTrackId, feedbackType },
     });
     res.status(201).json({ success: true, data: created });
   } catch (err) {
@@ -258,6 +314,10 @@ export const postMoodSession = async (req, res, next) => {
     const journey = Array.isArray(journeySteps) && journeySteps.length >= 2
       ? buildMoodJourney(journeySteps, songs)
       : buildMoodJourney([moodDef.id, 'peaceful-morning', 'motivation'], songs);
+    const lowConfidenceCount = rec.items.slice(0, 5).filter((it) => classifyTrackMoods(it).isLowConfidence).length;
+    const lowConfidenceNotice = rec.items.length > 0 && lowConfidenceCount >= Math.ceil(Math.min(5, rec.items.length) * 0.6)
+      ? 'Some tracks have limited mood metadata; showing best Tamil matches.'
+      : null;
     res.json({
       success: true,
       data: {
@@ -265,6 +325,7 @@ export const postMoodSession = async (req, res, next) => {
         intensity: clampedIntensity,
         tracks: rec.items,
         notice: rec.notice || null,
+        lowConfidenceNotice,
         journey,
       },
     });
@@ -279,6 +340,8 @@ export const getMusicMemories = async (req, res, next) => {
     const query = String(req.query.q || '');
     const { songsById, history, playEvents, favorites } = await loadCatalogAndUserContext(userId);
     const data = analyzeMusicMemory({ history, playEvents, favorites, songsById, query });
+    data.forgottenSongs = filterStrictTamilTracks(data.forgottenSongs, { strictTamilOnly: true });
+    data.mostReplayed = filterStrictTamilTracks(data.mostReplayed, { strictTamilOnly: true });
     res.json({ success: true, data });
   } catch (err) {
     next(err);
@@ -292,7 +355,8 @@ export const getTimeMachine = async (req, res, next) => {
     const singer = String(req.query.singer || '');
     const movie = String(req.query.movie || '');
     const { songs } = await loadCatalogAndUserContext(req.user?.id || null);
-    const data = buildTimeMachine({ catalog: songs, decade, composer, singer, movie });
+    const tamilSongs = filterStrictTamilTracks(songs, { strictTamilOnly: true });
+    const data = buildTimeMachine({ catalog: tamilSongs, decade, composer, singer, movie });
     res.json({ success: true, data });
   } catch (err) {
     next(err);

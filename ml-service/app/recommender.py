@@ -77,6 +77,60 @@ MOOD_PROFILES: dict[str, dict[str, Any]] = {
 }
 
 
+_SHORT_PROMO_RE = re.compile(r"\b(teaser|trailer|promo|promotional|glimpse|snippet|ringtone|preview\s*clip|short\s*edit)\b", re.IGNORECASE)
+_TAMIL_SCRIPT_RE = re.compile(r"[\u0b80-\u0bff]")
+
+
+def _is_verified_tamil(track: dict[str, Any]) -> bool:
+    lang = str(track.get("language") or "").strip().lower()
+    if lang in ("tamil", "tam"):
+        return True
+    if lang and lang not in ("unknown", "all"):
+        return False
+    text = " ".join([
+        str(track.get("title") or ""),
+        str(track.get("lyrics") or ""),
+        str(track.get("lyricSnippet") or ""),
+        str(track.get("movie") or ""),
+        str(track.get("album") or ""),
+    ])
+    return bool(_TAMIL_SCRIPT_RE.search(text))
+
+
+def _is_full_length_eligible(track: dict[str, Any], min_duration_sec: int = 120) -> bool:
+    if track.get("previewOnly") is True:
+        return False
+    if _SHORT_PROMO_RE.search(str(track.get("title") or "")):
+        return False
+    raw_dur = track.get("duration")
+    if raw_dur is None:
+        return True
+    try:
+        dur = float(raw_dur)
+    except (TypeError, ValueError):
+        return True
+    if dur <= 0:
+        return True
+    return dur >= min_duration_sec
+
+
+def _duration_preference_bonus(track: dict[str, Any]) -> float:
+    raw_dur = track.get("duration")
+    if raw_dur is None:
+        return 0.0
+    try:
+        dur = float(raw_dur)
+    except (TypeError, ValueError):
+        return 0.0
+    if dur <= 0:
+        return 0.0
+    if 120 <= dur <= 600:
+        return 0.06
+    if dur > 600:
+        return 0.02
+    return 0.0
+
+
 def _canonical_key(track: dict[str, Any]) -> str:
     title = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", str(track.get("title") or "").lower())
     title = re.sub(r"\b(from|feat\.?|ft\.?|remix|unplugged|live|lofi|slowed|reverb|version)\b", " ", title)
@@ -201,6 +255,8 @@ def hybrid_rank(
     co_occurrences: dict[str, dict[str, float]] | None = None,
     target_mood: str | None = None,
     intensity: float = 0.7,
+    min_duration_sec: int = 120,
+    strict_tamil_only: bool = True,
     limit: int = 20,
 ) -> list[dict[str, Any]]:
     seeds = seed_tracks or []
@@ -223,6 +279,10 @@ def hybrid_rank(
     for c in candidates:
         tid = c.get("id")
         if not tid or tid in blocked:
+            continue
+        if strict_tamil_only and not _is_verified_tamil(c):
+            continue
+        if not _is_full_length_eligible(c, min_duration_sec):
             continue
         ck = _canonical_key(c)
         if ck != "::" and ck in seen_keys:
@@ -256,11 +316,12 @@ def hybrid_rank(
         is_tamil = str(c.get("language") or "").strip().lower() == "tamil"
         tamil_boost = 0.08 if is_tamil else 0.0
         cold_start_richness = 0.05 if (not seeds and c.get("composer") and c.get("year")) else 0.0
+        dur_bonus = _duration_preference_bonus(c)
 
         if target_mood:
-            total = max(0.0, 0.54 * m_score + 0.18 * c_score + 0.14 * cf_score + 0.08 * pop_score + tamil_boost + like_boost + replay_boost + pref_bonus - skip_penalty - refresh_penalty - repetition_penalty)
+            total = max(0.0, 0.54 * m_score + 0.18 * c_score + 0.14 * cf_score + 0.08 * pop_score + dur_bonus + tamil_boost + like_boost + replay_boost + pref_bonus - skip_penalty - refresh_penalty - repetition_penalty)
         else:
-            total = max(0.0, 0.45 * c_score + 0.25 * cf_score + 0.15 * pop_score + tamil_boost + cold_start_richness + like_boost + replay_boost + pref_bonus - skip_penalty - refresh_penalty - repetition_penalty)
+            total = max(0.0, 0.45 * c_score + 0.25 * cf_score + 0.15 * pop_score + dur_bonus + tamil_boost + cold_start_richness + like_boost + replay_boost + pref_bonus - skip_penalty - refresh_penalty - repetition_penalty)
         explanation = explain_recommendation(
             c,
             preferred_composers=pref_comp,

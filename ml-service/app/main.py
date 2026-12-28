@@ -39,6 +39,8 @@ class RecommendRequest(BaseModel):
     coOccurrences: dict[str, dict[str, float]] = Field(default_factory=dict)
     targetMood: str | None = None
     intensity: float = 0.7
+    minDurationSec: int = 120
+    strictTamilOnly: bool = True
     limit: int = 20
 
 
@@ -76,6 +78,8 @@ def recommend(body: RecommendRequest, x_internal_key: str | None = Header(defaul
         co_occurrences=body.coOccurrences,
         target_mood=body.targetMood,
         intensity=body.intensity,
+        min_duration_sec=max(0, body.minDurationSec),
+        strict_tamil_only=body.strictTamilOnly,
         limit=max(1, min(100, body.limit)),
     )
     return {"items": items, "algorithmVersion": "hybrid-v4"}

@@ -5,7 +5,16 @@
  * - Computes leak-free offline evaluation metrics vs popularity baseline
  */
 import { db } from '../../prisma/client.js';
-import { resolveMood, scoreTrackForMood, deduplicateMoodCatalog, classifyTamilTrack } from './moodUniverse.js';
+import {
+  resolveMood,
+  scoreTrackForMood,
+  deduplicateMoodCatalog,
+  classifyTamilTrack,
+  filterFullLengthTracks,
+  filterStrictTamilTracks,
+  fullLengthPreferenceBonus,
+  getConfiguredMinDurationSec,
+} from './moodUniverse.js';
 
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || '';
 const ML_INTERNAL_KEY = process.env.ML_INTERNAL_KEY || '';
@@ -139,6 +148,8 @@ export function rankInNode({
   genreWeights = {},
   targetMood = null,
   intensity = 0.7,
+  minDurationSec = getConfiguredMinDurationSec(),
+  strictTamilOnly = true,
   limit = 20,
 }) {
   const prefArt = new Set(preferredArtists.map((a) => String(a).trim().toLowerCase()).filter(Boolean));
@@ -147,7 +158,7 @@ export function rankInNode({
   const prefMoods = new Set(preferredMoods.map((m) => String(m).trim().toLowerCase()).filter(Boolean));
   const seedTokens = seedTracks.map(trackTokens);
   const moodDef = targetMood ? resolveMood(targetMood) : null;
-  const deduped = deduplicateMoodCatalog(candidates).filter((c) => classifyTamilTrack(c).status !== 'non_tamil');
+  const deduped = filterStrictTamilTracks(filterFullLengthTracks(deduplicateMoodCatalog(candidates), minDurationSec), { strictTamilOnly });
 
   const scored = [];
   for (const c of deduped) {
@@ -175,13 +186,14 @@ export function rankInNode({
     const tamilBoost = langClass.status === 'tamil' ? 0.08 : 0;
     const popScore = Math.min(1, Math.log1p(Number(c.playCount) || 0) / 6);
     const coldStartRichness = !seedTokens.length && c.composer && c.year ? 0.05 : 0;
+    const durationBonus = fullLengthPreferenceBonus(c);
 
     const score = Math.max(
       0,
       Number(
         (moodDef
-          ? 0.54 * moodScore + 0.18 * contentSim + 0.08 * popScore + likeBoost + replayBoost + tamilBoost + learnedComp + learnedArt + learnedGenre + prefMoodBoost + (compMatch ? 0.12 : 0) + (artMatch ? 0.12 : 0) - skipPenalty - refreshPenalty - repetitionPenalty
-          : 0.45 * contentSim + 0.15 * popScore + coldStartRichness + likeBoost + replayBoost + tamilBoost + learnedComp + learnedArt + learnedGenre + prefMoodBoost + (compMatch ? 0.18 : 0) + (artMatch ? 0.16 : 0) - skipPenalty - refreshPenalty - repetitionPenalty
+          ? 0.54 * moodScore + 0.18 * contentSim + 0.08 * popScore + durationBonus + likeBoost + replayBoost + tamilBoost + learnedComp + learnedArt + learnedGenre + prefMoodBoost + (compMatch ? 0.12 : 0) + (artMatch ? 0.12 : 0) - skipPenalty - refreshPenalty - repetitionPenalty
+          : 0.45 * contentSim + 0.15 * popScore + coldStartRichness + durationBonus + likeBoost + replayBoost + tamilBoost + learnedComp + learnedArt + learnedGenre + prefMoodBoost + (compMatch ? 0.18 : 0) + (artMatch ? 0.16 : 0) - skipPenalty - refreshPenalty - repetitionPenalty
         ).toFixed(4)
       )
     );
@@ -243,6 +255,8 @@ export async function getPersonalizedRecommendations({
   targetMood = null,
   intensity = 0.7,
   excludeIds = [],
+  minDurationSec = getConfiguredMinDurationSec(),
+  strictTamilOnly = true,
   limit = 20,
 }) {
   const [pref, taste] = userId
@@ -274,8 +288,10 @@ export async function getPersonalizedRecommendations({
   const effectiveSeeds = consent ? seedTracks : [];
 
   const rawDeduped = deduplicateMoodCatalog(catalog);
-  const tamilEligibleCatalog = rawDeduped.filter((c) => classifyTamilTrack(c).status !== 'non_tamil');
-  const filteredNonTamilCount = rawDeduped.length - tamilEligibleCatalog.length;
+  const fullLengthCatalog = filterFullLengthTracks(rawDeduped, minDurationSec);
+  const filteredShortCount = rawDeduped.length - fullLengthCatalog.length;
+  const tamilEligibleCatalog = filterStrictTamilTracks(fullLengthCatalog, { strictTamilOnly });
+  const filteredNonTamilCount = fullLengthCatalog.length - tamilEligibleCatalog.length;
   const songsById = Object.fromEntries(tamilEligibleCatalog.map((s) => [s.id, s]));
   const learned = consent
     ? learnUserTasteSignals({ pref, taste, feedback, history, playEvents, songsById })
@@ -309,6 +325,8 @@ export async function getPersonalizedRecommendations({
     genreWeights: learned.genreWeights,
     targetMood,
     intensity,
+    minDurationSec,
+    strictTamilOnly,
     limit,
   });
 
@@ -330,16 +348,21 @@ export async function getPersonalizedRecommendations({
     genreWeights: learned.genreWeights,
     targetMood,
     intensity,
+    minDurationSec,
+    strictTamilOnly,
     limit,
   });
 
   const notice = filteredNonTamilCount > 0 && items.length < 5
-    ? `Showing ${items.length} Tamil-eligible tracks (${filteredNonTamilCount} non-Tamil results filtered out).`
+    ? (items.length === 0
+        ? `No verified Tamil tracks available (${filteredNonTamilCount} non-Tamil or unknown-language tracks excluded).`
+        : `Showing ${items.length} verified Tamil tracks (${filteredNonTamilCount} non-Tamil or unknown-language tracks excluded).`)
     : null;
 
   return {
     items,
     filteredNonTamilCount,
+    filteredShortCount,
     notice,
     algorithmVersion: mlResult?.algorithmVersion || 'node-hybrid-fallback-v4',
     mlServiceUsed: Boolean(mlResult),
