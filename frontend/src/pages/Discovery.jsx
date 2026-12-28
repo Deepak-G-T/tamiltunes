@@ -13,6 +13,10 @@ import {
   ShieldCheck,
   Loader2,
   Send,
+  ThumbsUp,
+  ThumbsDown,
+  RefreshCw,
+  X,
 } from 'lucide-react';
 import { discoveryApi } from '../services/discoveryApi';
 import { useAudio } from '../context/AudioContext';
@@ -35,32 +39,68 @@ const QUICK_PROMPTS = [
   'Show songs I have forgotten',
 ];
 
-const TrackRow = ({ song, onPlay, onQueue, subtitle }) => (
-  <div className="flex items-center gap-3 p-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-white/5 transition-colors">
+const PRESET_MOODS = ['romantic', 'rainy-night', 'peaceful-morning', 'motivation', 'heartbreak'];
+
+const TrackRow = ({ song, onPlay, onQueue, subtitle, onFeedback, feedback, feedbackBusy }) => (
+  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-white/5 transition-colors">
     <SafeImage src={song.image} alt="" className="w-12 h-12 rounded-lg object-cover bg-surface-4 flex-shrink-0" />
-    <div className="min-w-0 flex-1">
+    <div className="min-w-0 flex-1 basis-[calc(100%-4rem)] sm:basis-auto">
       <p dir="auto" className="text-sm font-semibold text-white truncate">{song.title}</p>
       <p dir="auto" className="text-xs text-zinc-400 truncate">{song.artist || (song.singers || []).join(', ')}</p>
       {(subtitle || song.explanation) && (
         <p className="text-[11px] text-rose-400 truncate mt-0.5">{subtitle || song.explanation}</p>
       )}
     </div>
-    <button
-      type="button"
-      onClick={() => onQueue(song)}
-      aria-label={`Add ${song.title} to queue`}
-      className="press min-w-11 min-h-11 inline-flex items-center justify-center rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 flex-shrink-0"
-    >
-      <Plus className="w-4 h-4" />
-    </button>
-    <button
-      type="button"
-      onClick={() => onPlay(song)}
-      aria-label={`Play ${song.title}`}
-      className="press min-w-11 min-h-11 inline-flex items-center justify-center rounded-full bg-brand-500 text-black flex-shrink-0"
-    >
-      <Play className="w-4 h-4 fill-black ml-0.5" />
-    </button>
+    <div className="flex items-center gap-1.5 flex-shrink-0 ml-auto">
+      {onFeedback && (
+        <>
+          <button
+            type="button"
+            onClick={() => onFeedback(song, 'like')}
+            disabled={feedbackBusy || feedback === 'like'}
+            aria-label={`Like ${song.title}`}
+            aria-pressed={feedback === 'like'}
+            className={`press min-w-10 min-h-10 inline-flex items-center justify-center rounded-full transition-colors ${
+              feedback === 'like'
+                ? 'bg-[#e11d48] text-white'
+                : 'bg-white/10 hover:bg-white/15 text-zinc-200 disabled:opacity-50'
+            }`}
+          >
+            <ThumbsUp className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onFeedback(song, 'skip')}
+            disabled={feedbackBusy || feedback === 'skip'}
+            aria-label={`Skip ${song.title}`}
+            aria-pressed={feedback === 'skip'}
+            className={`press min-w-10 min-h-10 inline-flex items-center justify-center rounded-full transition-colors ${
+              feedback === 'skip'
+                ? 'bg-zinc-600 text-white'
+                : 'bg-white/10 hover:bg-white/15 text-zinc-200 disabled:opacity-50'
+            }`}
+          >
+            <ThumbsDown className="w-3.5 h-3.5" />
+          </button>
+        </>
+      )}
+      <button
+        type="button"
+        onClick={() => onQueue(song)}
+        aria-label={`Add ${song.title} to queue`}
+        className="press min-w-10 min-h-10 inline-flex items-center justify-center rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 flex-shrink-0"
+      >
+        <Plus className="w-4 h-4" />
+      </button>
+      <button
+        type="button"
+        onClick={() => onPlay(song)}
+        aria-label={`Play ${song.title}`}
+        className="press min-w-10 min-h-10 inline-flex items-center justify-center rounded-full bg-[#e11d48] text-white flex-shrink-0"
+      >
+        <Play className="w-4 h-4 fill-white ml-0.5" />
+      </button>
+    </div>
   </div>
 );
 
@@ -72,7 +112,10 @@ const Discovery = () => {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [homeError, setHomeError] = useState('');
   const [homeData, setHomeData] = useState(null);
+  const [feedbackState, setFeedbackState] = useState({});
+  const [feedbackPending, setFeedbackPending] = useState({});
 
   // Mood Universe
   const [selectedMood, setSelectedMood] = useState('romantic');
@@ -82,10 +125,17 @@ const Discovery = () => {
   // Song DNA
   const [dnaData, setDnaData] = useState(null);
 
-  // Music Memory & Privacy
+  // Music Memory & Preferences
   const [memoryData, setMemoryData] = useState(null);
   const [memoryQuery, setMemoryQuery] = useState('');
   const [consent, setConsent] = useState(true);
+  const [preferredArtists, setPreferredArtists] = useState([]);
+  const [preferredGenres, setPreferredGenres] = useState([]);
+  const [preferredMoods, setPreferredMoods] = useState([]);
+  const [artistInput, setArtistInput] = useState('');
+  const [genreInput, setGenreInput] = useState('');
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [prefStatus, setPrefStatus] = useState('');
 
   // Time Machine
   const [decade, setDecade] = useState('2000s');
@@ -104,12 +154,43 @@ const Discovery = () => {
     setSearchParams({ tab: id });
   };
 
+  const loadHome = useCallback(async () => {
+    setHomeError('');
+    try {
+      const res = await discoveryApi.getHome();
+      setHomeData(res);
+    } catch (e) {
+      setHomeError(e?.response?.data?.message || 'Could not load AI Discovery home.');
+    }
+  }, []);
+
   useEffect(() => {
-    discoveryApi.getHome().then(setHomeData).catch(() => {});
+    loadHome();
     discoveryApi.getPreferences().then((p) => {
       if (typeof p?.personalizationConsent === 'boolean') setConsent(p.personalizationConsent);
+      if (Array.isArray(p?.preferredArtists)) setPreferredArtists(p.preferredArtists);
+      if (Array.isArray(p?.preferredGenres)) setPreferredGenres(p.preferredGenres);
+      if (Array.isArray(p?.preferredMoods)) setPreferredMoods(p.preferredMoods);
     }).catch(() => {});
-  }, []);
+  }, [loadHome]);
+
+  const handleFeedback = useCallback(async (song, feedbackType) => {
+    if (!song?.id) return;
+    if (feedbackPending[song.id] || feedbackState[song.id] === feedbackType) return;
+    setFeedbackPending((prev) => ({ ...prev, [song.id]: true }));
+    setError('');
+    try {
+      await discoveryApi.sendFeedback(song.id, feedbackType);
+      setFeedbackState((prev) => ({ ...prev, [song.id]: feedbackType }));
+      showToast(feedbackType === 'like' ? 'Saved to your AI taste.' : 'Got it — we will tune this down.');
+    } catch (e) {
+      const msg = e?.response?.data?.message || 'Could not save feedback right now.';
+      setError(msg);
+      showToast(msg);
+    } finally {
+      setFeedbackPending((prev) => ({ ...prev, [song.id]: false }));
+    }
+  }, [feedbackPending, feedbackState, showToast]);
 
   const loadMood = useCallback(async (moodId, nextIntensity) => {
     setLoading(true);
@@ -196,10 +277,56 @@ const Discovery = () => {
     const next = !consent;
     setConsent(next);
     try {
-      await discoveryApi.updatePreferences({ personalizationConsent: next });
+      await discoveryApi.updatePreferences({
+        preferredArtists,
+        preferredGenres,
+        preferredMoods,
+        personalizationConsent: next,
+      });
       showToast(next ? 'Personalisation enabled.' : 'Personalisation paused.');
     } catch {
       setConsent(!next);
+    }
+  };
+
+  const addTag = (value, list, setter, clearInput) => {
+    const clean = String(value || '').trim().slice(0, 60);
+    if (!clean) return;
+    if (!list.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+      setter([...list, clean].slice(0, 20));
+    }
+    clearInput('');
+  };
+
+  const toggleMoodPref = (moodId) => {
+    setPreferredMoods((prev) =>
+      prev.includes(moodId) ? prev.filter((m) => m !== moodId) : [...prev, moodId].slice(0, 20)
+    );
+  };
+
+  const savePreferences = async () => {
+    if (savingPrefs) return;
+    setSavingPrefs(true);
+    setPrefStatus('');
+    setError('');
+    try {
+      const saved = await discoveryApi.updatePreferences({
+        preferredArtists,
+        preferredGenres,
+        preferredMoods,
+        personalizationConsent: consent,
+      });
+      if (Array.isArray(saved?.preferredArtists)) setPreferredArtists(saved.preferredArtists);
+      if (Array.isArray(saved?.preferredGenres)) setPreferredGenres(saved.preferredGenres);
+      if (Array.isArray(saved?.preferredMoods)) setPreferredMoods(saved.preferredMoods);
+      setPrefStatus('Preferences saved.');
+      showToast('Preferences saved.');
+    } catch (e) {
+      const msg = e?.response?.data?.message || 'Could not save preferences.';
+      setPrefStatus(msg);
+      setError(msg);
+    } finally {
+      setSavingPrefs(false);
     }
   };
 
@@ -251,6 +378,20 @@ const Discovery = () => {
           );
         })}
       </div>
+
+      {homeError && (
+        <div role="alert" data-testid="home-error-alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-rose-950/60 border border-[#e11d48]/40 px-4 py-3 text-sm text-rose-200">
+          <span>{homeError}</span>
+          <button
+            type="button"
+            onClick={loadHome}
+            className="press min-h-9 px-3 rounded-full bg-[#e11d48] text-white text-xs font-bold inline-flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Retry
+          </button>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="rounded-xl bg-rose-950/60 border border-rose-500/30 px-4 py-3 text-sm text-rose-200">
@@ -309,7 +450,15 @@ const Discovery = () => {
           </div>
           <div className="grid gap-2.5 sm:grid-cols-2">
             {(moodResult?.tracks || []).map((t) => (
-              <TrackRow key={t.id} song={t} onPlay={(s) => playSong(s, moodResult.tracks)} onQueue={addToQueue} />
+              <TrackRow
+                key={t.id}
+                song={t}
+                onPlay={(s) => playSong(s, moodResult.tracks)}
+                onQueue={addToQueue}
+                onFeedback={handleFeedback}
+                feedback={feedbackState[t.id]}
+                feedbackBusy={Boolean(feedbackPending[t.id])}
+              />
             ))}
           </div>
         </section>
@@ -341,6 +490,9 @@ const Discovery = () => {
                       subtitle={`${badge} · ${edge?.label || rel.explanation}`}
                       onPlay={(s) => playSong(s, dnaData.relatedTracks)}
                       onQueue={addToQueue}
+                      onFeedback={handleFeedback}
+                      feedback={feedbackState[rel.id]}
+                      feedbackBusy={Boolean(feedbackPending[rel.id])}
                     />
                   );
                 })}
@@ -380,6 +532,112 @@ const Discovery = () => {
               Clear history
             </button>
           </div>
+          <div className="rounded-xl bg-surface-2 border border-white/10 p-4 space-y-4" data-testid="preferences-editor">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-white">AI Taste Preferences</h2>
+                <p className="text-xs text-zinc-400">Choose favourite artists, genres, and moods to personalise recommendations.</p>
+              </div>
+              <button
+                type="button"
+                onClick={savePreferences}
+                disabled={savingPrefs}
+                className="press min-h-10 px-4 rounded-full bg-[#e11d48] text-white text-xs font-bold disabled:opacity-60"
+              >
+                {savingPrefs ? 'Saving...' : 'Save Preferences'}
+              </button>
+            </div>
+            {prefStatus && <p className="text-xs text-emerald-400" role="status">{prefStatus}</p>}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <label htmlFor="pref-artist-input" className="text-xs font-semibold text-zinc-300">Preferred Artists</label>
+                <div className="flex gap-2">
+                  <input
+                    id="pref-artist-input"
+                    type="text"
+                    value={artistInput}
+                    onChange={(e) => setArtistInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(artistInput, preferredArtists, setPreferredArtists, setArtistInput); } }}
+                    placeholder="e.g. A. R. Rahman"
+                    className="flex-1 min-h-10 px-3 rounded-lg bg-black/50 border border-white/10 text-sm text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => addTag(artistInput, preferredArtists, setPreferredArtists, setArtistInput)}
+                    className="min-h-10 px-3 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white"
+                  >
+                    Add
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {preferredArtists.map((a) => (
+                    <span key={a} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-xs text-zinc-200">
+                      {a}
+                      <button type="button" aria-label={`Remove artist ${a}`} onClick={() => setPreferredArtists((prev) => prev.filter((x) => x !== a))} className="text-zinc-400 hover:text-white">
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label htmlFor="pref-genre-input" className="text-xs font-semibold text-zinc-300">Preferred Genres</label>
+                <div className="flex gap-2">
+                  <input
+                    id="pref-genre-input"
+                    type="text"
+                    value={genreInput}
+                    onChange={(e) => setGenreInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(genreInput, preferredGenres, setPreferredGenres, setGenreInput); } }}
+                    placeholder="e.g. Melody, Folk"
+                    className="flex-1 min-h-10 px-3 rounded-lg bg-black/50 border border-white/10 text-sm text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => addTag(genreInput, preferredGenres, setPreferredGenres, setGenreInput)}
+                    className="min-h-10 px-3 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white"
+                  >
+                    Add
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {preferredGenres.map((g) => (
+                    <span key={g} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-xs text-zinc-200">
+                      {g}
+                      <button type="button" aria-label={`Remove genre ${g}`} onClick={() => setPreferredGenres((prev) => prev.filter((x) => x !== g))} className="text-zinc-400 hover:text-white">
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-zinc-300">Preferred Moods</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(homeData?.moods?.length ? homeData.moods.map((m) => m.id) : PRESET_MOODS).map((mId) => {
+                  const active = preferredMoods.includes(mId);
+                  return (
+                    <button
+                      key={mId}
+                      type="button"
+                      onClick={() => toggleMoodPref(mId)}
+                      aria-pressed={active}
+                      className={`min-h-9 px-3 rounded-full text-xs font-semibold transition-colors ${
+                        active ? 'bg-[#e11d48] text-white' : 'bg-white/10 text-zinc-300 hover:bg-white/15'
+                      }`}
+                    >
+                      {mId}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
           {memoryData && (
             <>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -400,7 +658,15 @@ const Discovery = () => {
                   <h3 className="text-sm font-bold text-white">Forgotten Favourites</h3>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {memoryData.forgottenSongs.map((s) => (
-                      <TrackRow key={s.id} song={s} onPlay={(x) => playSong(x, memoryData.forgottenSongs)} onQueue={addToQueue} />
+                      <TrackRow
+                        key={s.id}
+                        song={s}
+                        onPlay={(x) => playSong(x, memoryData.forgottenSongs)}
+                        onQueue={addToQueue}
+                        onFeedback={handleFeedback}
+                        feedback={feedbackState[s.id]}
+                        feedbackBusy={Boolean(feedbackPending[s.id])}
+                      />
                     ))}
                   </div>
                 </div>
@@ -410,7 +676,16 @@ const Discovery = () => {
                   <h3 className="text-sm font-bold text-white">Most Replayed</h3>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {memoryData.mostReplayed.map((s) => (
-                      <TrackRow key={s.id} song={s} subtitle={`Played ${s.playCount} times`} onPlay={(x) => playSong(x, memoryData.mostReplayed)} onQueue={addToQueue} />
+                      <TrackRow
+                        key={s.id}
+                        song={s}
+                        subtitle={`Played ${s.playCount} times`}
+                        onPlay={(x) => playSong(x, memoryData.mostReplayed)}
+                        onQueue={addToQueue}
+                        onFeedback={handleFeedback}
+                        feedback={feedbackState[s.id]}
+                        feedbackBusy={Boolean(feedbackPending[s.id])}
+                      />
                     ))}
                   </div>
                 </div>
@@ -446,7 +721,15 @@ const Discovery = () => {
           </div>
           <div className="grid gap-2.5 sm:grid-cols-2">
             {(timeData?.tracks || []).map((t) => (
-              <TrackRow key={t.id} song={t} onPlay={(s) => playSong(s, timeData.tracks)} onQueue={addToQueue} />
+              <TrackRow
+                key={t.id}
+                song={t}
+                onPlay={(s) => playSong(s, timeData.tracks)}
+                onQueue={addToQueue}
+                onFeedback={handleFeedback}
+                feedback={feedbackState[t.id]}
+                feedbackBusy={Boolean(feedbackPending[t.id])}
+              />
             ))}
           </div>
         </section>
@@ -471,7 +754,15 @@ const Discovery = () => {
           </div>
           <div className="grid gap-2.5 sm:grid-cols-2">
             {(livingData?.tracks || []).map((t) => (
-              <TrackRow key={t.id} song={t} onPlay={(s) => playSong(s, livingData.tracks)} onQueue={addToQueue} />
+              <TrackRow
+                key={t.id}
+                song={t}
+                onPlay={(s) => playSong(s, livingData.tracks)}
+                onQueue={addToQueue}
+                onFeedback={handleFeedback}
+                feedback={feedbackState[t.id]}
+                feedbackBusy={Boolean(feedbackPending[t.id])}
+              />
             ))}
           </div>
         </section>
@@ -516,7 +807,15 @@ const Discovery = () => {
               <p className="text-sm font-medium text-zinc-200" data-testid="assistant-reply">{assistantRes.reply}</p>
               <div className="grid gap-2.5 sm:grid-cols-2">
                 {(assistantRes.tracks || []).map((t) => (
-                  <TrackRow key={t.id} song={t} onPlay={(s) => playSong(s, assistantRes.tracks)} onQueue={addToQueue} />
+                  <TrackRow
+                    key={t.id}
+                    song={t}
+                    onPlay={(s) => playSong(s, assistantRes.tracks)}
+                    onQueue={addToQueue}
+                    onFeedback={handleFeedback}
+                    feedback={feedbackState[t.id]}
+                    feedbackBusy={Boolean(feedbackPending[t.id])}
+                  />
                 ))}
               </div>
             </div>
