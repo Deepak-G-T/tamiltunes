@@ -1,0 +1,171 @@
+name: Staging Unified Docker Verification
+
+on:
+  workflow_dispatch:
+
+jobs:
+  verify-unified-docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Enforce staging-only branch
+        if: github.ref != 'refs/heads/staging/ai-discovery-ml'
+        run: |
+          echo "::error::This verification workflow may only run on staging/ai-discovery-ml (got $GITHUB_REF)."
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - name: Build unified Docker image
+        run: docker build -t tamiltune-unified-verify .
+
+      - name: Start unified container (512m limit, test/mock config)
+        run: |
+          docker run -d --name tamiltune-verify \
+            -p 10000:10000 \
+            --memory=512m \
+            -e NODE_ENV=test \
+            -e PORT=10000 \
+            -e JWT_SECRET=ci-test-jwt-secret \
+            -e VERCEL_TEAM_SLUG=ci-test \
+            -e MUSIC_PROVIDER=mock \
+            -e ML_INTERNAL_KEY=ci-test-ml-key \
+            -e ML_SERVICE_URL=http://127.0.0.1:8001 \
+            tamiltune-unified-verify
+
+      - name: Verify Node and Python ML startup and health
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:10000/api/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          echo "=== Node /api/health ==="
+          curl -sf http://127.0.0.1:10000/api/health
+          echo ""
+          echo "=== Python ML /health (inside container) ==="
+          docker exec tamiltune-verify python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2).read().decode())"
+
+      - name: Measure idle memory
+        run: |
+          echo "=== Docker stats (idle) ==="
+          docker stats --no-stream --format "table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.CPUPerc}}" tamiltune-verify
+          docker exec tamiltune-verify sh -c "ps -eo pid,comm,rss --sort=-rss"
+
+      - name: Verify Python ML /recommend and Node-to-ML communication
+        run: |
+          echo "=== Direct ML /recommend ==="
+          docker exec tamiltune-verify python3 -c "
+          import json, urllib.request
+          req = urllib.request.Request(
+            'http://127.0.0.1:8001/recommend',
+            data=json.dumps({'candidates':[{'id':'s1','title':'Naa Ready','artist':'Anirudh','duration':220,'language':'tamil'}],'targetMood':'kuthu','limit':5}).encode(),
+            headers={'Content-Type':'application/json','X-Internal-Key':'ci-test-ml-key'},
+            method='POST'
+          )
+          print(urllib.request.urlopen(req, timeout=5).read().decode())
+          "
+
+          echo "=== Register test user & verify Node -> ML Discovery ==="
+          TOKEN=$(node -e "
+            (async () => {
+              const reg = await fetch('http://127.0.0.1:10000/api/auth/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: 'CI User', email: 'ci-unified@example.com', password: 'Password123!' })
+              });
+              const j = await reg.json();
+              if (!j.token) throw new Error('No token: ' + JSON.stringify(j));
+              console.log(j.token);
+            })();
+          ")
+          echo "TOKEN_ACQUIRED=true"
+          DISC_JSON=$(curl -sf -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:10000/api/discovery/recommendations?mood=kuthu&limit=5")
+          echo "DISCOVERY_RESPONSE=$DISC_JSON"
+          echo "$DISC_JSON" | grep -q '"hybrid-v4"' || (echo "::error::Expected hybrid-v4 from Python ML" && exit 1)
+
+      - name: Run concurrent requests and measure peak memory
+        run: |
+          TOKEN=$(node -e "
+            (async () => {
+              const res = await fetch('http://127.0.0.1:10000/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: 'ci-unified@example.com', password: 'Password123!' })
+              });
+              const j = await res.json();
+              console.log(j.token);
+            })();
+          ")
+          TOKEN="$TOKEN" node -e "
+            (async () => {
+              const token = process.env.TOKEN;
+              const urls = [
+                'http://127.0.0.1:10000/api/health',
+                'http://127.0.0.1:10000/api/music/home',
+                'http://127.0.0.1:10000/api/discovery/recommendations?mood=kuthu&limit=10',
+                'http://127.0.0.1:10000/api/discovery/recommendations?mood=melody&limit=10'
+              ];
+              const tasks = [];
+              for (let i = 0; i < 16; i++) {
+                tasks.push(fetch(urls[i % urls.length], { headers: { Authorization: 'Bearer ' + token } }).then(r => r.status));
+              }
+              const statuses = await Promise.all(tasks);
+              console.log('CONCURRENT_STATUSES:', statuses);
+              if (statuses.some(s => s !== 200)) process.exit(1);
+            })();
+          "
+
+          echo "=== Docker stats (after concurrent load) ==="
+          docker stats --no-stream --format "table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.CPUPerc}}" tamiltune-verify
+          docker exec tamiltune-verify sh -c "ps -eo pid,comm,rss --sort=-rss"
+
+          MEM_MIB=$(docker stats --no-stream --format "{{.MemUsage}}" tamiltune-verify | awk -F'/' '{print $1}' | sed 's/[^0-9.]//g')
+          PEAK_BYTES=$(docker exec tamiltune-verify sh -c "cat /sys/fs/cgroup/memory.peak 2>/dev/null || cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes 2>/dev/null || echo 0")
+          PEAK_MIB=$(awk -v b="$PEAK_BYTES" 'BEGIN { printf "%.1f", b / 1048576 }')
+          echo "CURRENT_MEM_MIB=$MEM_MIB"
+          echo "CGROUP_PEAK_MIB=$PEAK_MIB"
+          awk -v m="${PEAK_MIB:-0}" -v c="${MEM_MIB:-0}" 'BEGIN {
+            val = (m > 0) ? m : c;
+            if (val >= 512) { print "FAIL: Memory exceeded 512 MiB (" val " MiB)"; exit 1; }
+            if (val <= 400) { print "PASS: Peak memory <= 400 MiB target (" val " MiB)"; }
+            else { print "WARN: Peak memory between 400 and 512 MiB (" val " MiB)"; }
+          }'
+
+      - name: Verify Node fallback when Python ML stops
+        run: |
+          docker exec tamiltune-verify sh -c "kill -TERM \$(pgrep -f uvicorn)"
+          sleep 1
+          TOKEN=$(node -e "
+            (async () => {
+              const res = await fetch('http://127.0.0.1:10000/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: 'ci-unified@example.com', password: 'Password123!' })
+              });
+              const j = await res.json();
+              console.log(j.token);
+            })();
+          ")
+          FALLBACK_RES=$(curl -sf -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:10000/api/discovery/recommendations?mood=kuthu&limit=5")
+          echo "FALLBACK_RESPONSE=$FALLBACK_RES"
+          echo "$FALLBACK_RES" | grep -q '"success":true'
+
+      - name: Verify graceful SIGTERM shutdown
+        run: |
+          START_TS=$(date +%s)
+          docker stop -t 10 tamiltune-verify
+          END_TS=$(date +%s)
+          EXIT_CODE=$(docker inspect -f '{{.State.ExitCode}}' tamiltune-verify)
+          echo "SHUTDOWN_SECONDS=$((END_TS - START_TS))"
+          echo "CONTAINER_EXIT_CODE=$EXIT_CODE"
+          docker logs --tail 30 tamiltune-verify
+          if [ "$EXIT_CODE" -eq 137 ]; then
+            echo "::error::Container was killed with SIGKILL (137) instead of graceful shutdown"
+            exit 1
+          fi
+
+      - name: Cleanup container
+        if: always()
+        run: docker rm -f tamiltune-verify || true

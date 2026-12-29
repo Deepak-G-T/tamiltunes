@@ -1,0 +1,17 @@
+.git
+.github
+.env
+.env.*
+frontend
+audit
+docs
+**/*.jks
+**/*.keystore
+**/keystore.properties
+**/local.properties
+**/node_modules
+**/dist
+**/__pycache__
+**/.pytest_cache
+**/*.md
+!README.md
