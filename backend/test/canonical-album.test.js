@@ -147,3 +147,44 @@ test('verifyAlbumTracksLazy caps at 10 provider calls per batch and caches 30 da
   });
   assert.equal(b3.providerCalls, 2);
 });
+
+test('Overrides win over heuristics/rejections and log reason when applied', () => {
+  const logs = [];
+  const logger = { info: (msg) => logs.push(msg) };
+  const song = { id: 'saavn_override_1', title: 'Raja Raja Chozhan', artist: 'K.J. Yesudas', album: 'Tamil Golden Classic', language: 'tamil' };
+  const overrides = [
+    {
+      songId: 'saavn_override_1',
+      albumId: 'alb_mouna_raagam',
+      filmName: 'Mouna Raagam',
+      year: 1986,
+      reason: 'Provider returned compilation; original OST is Mouna Raagam (1986)',
+    },
+  ];
+  const res = resolveCanonicalAlbum(
+    song,
+    [{ albumId: 'comp_1', albumName: 'Tamil Golden Classic', year: 2026 }],
+    { overrides, logger }
+  );
+  assert.equal(res.status, 'verified');
+  assert.equal(res.albumId, 'alb_mouna_raagam');
+  assert.equal(res.filmName, 'Mouna Raagam');
+  assert.equal(res.year, 1986);
+  assert.equal(res.reasons[0], 'override_applied');
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /override applied/i);
+  assert.match(logs[0], /Mouna Raagam/i);
+
+  // Title + artist override match
+  const resByTitle = resolveCanonicalAlbum(
+    { id: 'other_id', title: 'Thenpandi Cheemayile (From "Nayakan")', artist: 'Ilaiyaraaja, Kamal Haasan' },
+    [],
+    {
+      overrides: [{ title: 'Thenpandi Cheemayile', artist: 'Ilaiyaraaja', filmName: 'Nayakan', year: 1987, reason: 'Verified OST' }],
+      logger,
+    }
+  );
+  assert.equal(resByTitle.status, 'verified');
+  assert.equal(resByTitle.filmName, 'Nayakan');
+  assert.equal(resByTitle.year, 1987);
+});

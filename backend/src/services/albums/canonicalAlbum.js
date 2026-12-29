@@ -4,6 +4,14 @@
  * Zero per-song hardcoding in rules; overrides live in data/albumOverrides.json (Step 2).
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DEFAULT_OVERRIDES_PATH = path.resolve(__dirname, '../../../data/albumOverrides.json');
+
 export const ALBUM_RULE_VERSION = 1;
 export const TRACKLIST_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_TRACKLIST_BATCH = 10;
@@ -37,9 +45,48 @@ const OFFICIAL_LABELS = new Set([
 ]);
 
 const trackListCache = new Map(); // albumId -> { tracks, expiresAt }
+let overridesCache = null;
 
 export function resetTrackListCacheForTests() {
   trackListCache.clear();
+}
+
+export function resetAlbumOverridesCacheForTests() {
+  overridesCache = null;
+}
+
+export function loadAlbumOverrides(filePath = DEFAULT_OVERRIDES_PATH) {
+  if (filePath === DEFAULT_OVERRIDES_PATH && overridesCache !== null) {
+    return overridesCache;
+  }
+  try {
+    if (!fs.existsSync(filePath)) return [];
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    const list = Array.isArray(parsed) ? parsed : [];
+    if (filePath === DEFAULT_OVERRIDES_PATH) overridesCache = list;
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+export function findAlbumOverride(song, overrides = loadAlbumOverrides()) {
+  if (!song || !Array.isArray(overrides) || overrides.length === 0) return null;
+  if (song.id) {
+    const byId = overrides.find((o) => o?.songId && o.songId === song.id);
+    if (byId) return byId;
+  }
+  const sTitle = normalizeSongTitle(song.title);
+  const sArtist = normalizeText(song.artist || song.singers);
+  if (!sTitle) return null;
+  return overrides.find((o) => {
+    if (!o?.title) return false;
+    if (normalizeSongTitle(o.title) !== sTitle) return false;
+    if (!o.artist) return true;
+    const oArtist = normalizeText(o.artist);
+    return sArtist.includes(oArtist) || oArtist.includes(sArtist);
+  }) || null;
 }
 
 export function normalizeText(str) {
@@ -201,6 +248,34 @@ function isIndieSingleSong(song, validCandidates) {
 export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
   const reasons = [];
   const list = Array.isArray(candidates) ? candidates : [];
+  const logger = opts.logger || console;
+
+  // 0. Manual overrides always win and are logged when applied
+  const override = opts.override !== undefined
+    ? opts.override
+    : findAlbumOverride(song, opts.overrides);
+  if (override) {
+    const matchedCand = list.find(
+      (c) => (override.albumId && (c.albumId === override.albumId || c.id === override.albumId))
+        || (override.filmName && filmNamesMatch(c.albumName || c.name || c.album, override.filmName))
+    );
+    const reasonText = override.reason || 'manual_override';
+    logger?.info?.(`[canonicalAlbum] override applied for ${song?.id || song?.title}: ${reasonText}`);
+    const filmName = override.filmName !== undefined
+      ? override.filmName
+      : (matchedCand?.filmName || override.albumName || matchedCand?.albumName || null);
+    return {
+      albumId: override.albumId || matchedCand?.albumId || matchedCand?.id || song?.albumId || null,
+      albumName: override.albumName || matchedCand?.albumName || matchedCand?.name || filmName || song?.album || null,
+      filmName,
+      year: parseYear(override.year) || parseYear(matchedCand?.year) || parseYear(song?.year),
+      label: override.label || matchedCand?.label || song?.label || null,
+      artwork: override.artwork || matchedCand?.artwork || matchedCand?.image || song?.image || null,
+      status: override.status || (filmName === null ? 'single' : 'verified'),
+      albumRuleVersion: ALBUM_RULE_VERSION,
+      reasons: ['override_applied', reasonText],
+    };
+  }
 
   // 1. Filter candidates by compilation/dubbed/English-soundtrack/track-list rules
   const valid = [];
