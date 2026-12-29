@@ -280,6 +280,19 @@ const groqOkResponse = (obj) => ({
     assert.equal(bodyText.includes('googleapis.com'), false);
     assert.equal(bodyText.includes('api.groq.com'), false);
 
+    // Even if AI_PROVIDER is accidentally set to an API key, /ai-health must sanitize it to gemini_groq
+    const origAiProvider = process.env.AI_PROVIDER;
+    process.env.AI_PROVIDER = 'gsk_accidental_secret_leak_test_12345';
+    try {
+      const sanitizedRes = await fetch(`${base}/ai-health`);
+      const sanitizedText = await sanitizedRes.text();
+      assert.equal(sanitizedRes.status, 200);
+      assert.equal(sanitizedText.includes('gsk_accidental_secret_leak_test_12345'), false);
+      assert.equal(JSON.parse(sanitizedText).activeProviderMode, 'gemini_groq');
+    } finally {
+      if (origAiProvider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = origAiProvider;
+    }
+
     // Protected discovery endpoints remain 401 without auth token
     for (const [method, path] of [
       ['GET', '/home'],
