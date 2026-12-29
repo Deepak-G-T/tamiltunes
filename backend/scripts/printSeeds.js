@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initDb, db } from '../src/prisma/client.js';
 import { musicService } from '../src/services/music/providerManager.js';
-import { isTamilTrack, getCachedPoolSnapshot, resetPoolCacheForTests } from '../src/services/recommendation/retrieval.js';
+import { isTamilTrack, buildRetrievalPool, resetPoolCacheForTests } from '../src/services/recommendation/retrieval.js';
 import { generateSmartQueue, resetQueueCacheForTests } from '../src/services/recommendation/queueService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -66,6 +66,8 @@ async function main() {
   const lines = [];
   let totalUpstreamCalls = 0;
 
+  // 1. Resolve all seed songs from the real provider
+  const resolvedSeeds = [];
   for (const s of seeds) {
     const query = s.query || `${s.title} ${s.artist}`.trim();
     let searchRes;
@@ -76,15 +78,30 @@ async function main() {
       console.error(`Provider unreachable searching "${query}": ${err.message}`);
       process.exit(2);
     }
+    const seedSong = (searchRes?.songs || []).filter(isTamilTrack)[0] || null;
+    resolvedSeeds.push({ query, seedSong });
+  }
 
-    const tamilMatches = (searchRes?.songs || []).filter(isTamilTrack);
-    const seedSong = tamilMatches[0];
+  // 2. Build the retrieval pool ONCE and snapshot it so v1 and v2 use the exact same snapshot for every seed
+  resetPoolCacheForTests();
+  const { songs: builtPool, stats: poolBuildStats } = await buildRetrievalPool({
+    seed: resolvedSeeds.find((r) => r.seedSong)?.seedSong || null,
+    db,
+    provider: musicService,
+    extraPool: resolvedSeeds.map((r) => r.seedSong).filter(Boolean),
+  });
+  totalUpstreamCalls += poolBuildStats.upstreamCalls || 0;
+  const poolSnapshot = builtPool.map((s) => ({ ...s }));
+
+  // 3. Run v1 and v2 against the same frozen snapshot for every seed
+  for (const { query, seedSong } of resolvedSeeds) {
     if (!seedSong) {
       lines.push(`\n=== SEED: "${query}" -> NO TAMIL RESULT FOUND ===`);
       continue;
     }
 
     resetQueueCacheForTests();
+    resetPoolCacheForTests();
     const v1 = await generateSmartQueue({
       seedId: seedSong.id,
       seedSong,
@@ -92,12 +109,13 @@ async function main() {
       explain: true,
       algo: 'v1',
       nodeEnv: 'development',
-      provider: musicService,
+      provider: null,
       database: db,
+      extraPool: poolSnapshot,
     });
-    totalUpstreamCalls += v1.stats?.upstreamCalls || 0;
 
     resetQueueCacheForTests();
+    resetPoolCacheForTests();
     const v2 = await generateSmartQueue({
       seedId: seedSong.id,
       seedSong,
@@ -105,10 +123,10 @@ async function main() {
       explain: true,
       algo: 'v2',
       nodeEnv: 'development',
-      provider: musicService,
+      provider: null,
       database: db,
+      extraPool: poolSnapshot,
     });
-    totalUpstreamCalls += v2.stats?.upstreamCalls || 0;
 
     lines.push(`\n================================================================================`);
     lines.push(`SEED: ${seedSong.title} | ${seedSong.artist} | id=${seedSong.id} | album=${seedSong.album || '-'} | year=${seedSong.year || '-'}`);
@@ -118,7 +136,7 @@ async function main() {
     lines.push(formatTable(v2.items));
   }
 
-  const pool = getCachedPoolSnapshot();
+  const pool = poolSnapshot;
   const n = pool.length;
   const withComposer = pool.filter((x) => Boolean(x.composer && String(x.composer).trim())).length;
   const withSingers = pool.filter((x) => Boolean((x.singers || x.artist) && String(x.singers || x.artist).trim())).length;

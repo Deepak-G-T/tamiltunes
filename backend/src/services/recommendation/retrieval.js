@@ -5,6 +5,7 @@
  */
 
 export const MAX_CANDIDATES = 200;
+export const MAX_POOL_SIZE = 500;
 export const MAX_UPSTREAM_CALLS = 3;
 export const POOL_CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -115,6 +116,10 @@ function addSongToMap(map, song) {
   if (!song || !song.id || !isTamilTrack(song)) return;
   const existing = map.get(song.id);
   if (!existing) {
+    if (map.size >= MAX_POOL_SIZE) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey !== undefined) map.delete(oldestKey);
+    }
     map.set(song.id, { ...song });
   } else {
     map.set(song.id, {
@@ -127,6 +132,13 @@ function addSongToMap(map, song) {
       moodTag: song.moodTag || existing.moodTag,
     });
   }
+}
+
+export function dedupeIdentityKey(song) {
+  const title = normalizeTitle(song?.title);
+  if (!title) return '';
+  const artist = splitPeople(song?.artist || song?.singers)[0] || '';
+  return `${title}::${artist}`;
 }
 
 /**
@@ -338,13 +350,18 @@ export async function retrieveCandidates({
   // Sort by retrieval priority before deduping & capping at 200
   enriched.sort((a, b) => b._retrieval.retrievalPriority - a._retrieval.retrievalPriority);
 
-  // Dedupe versions by normalized title (and never emit the seed's normalized title)
-  const seenTitles = new Set(seedNormTitle ? [seedNormTitle] : []);
+  // Dedupe versions and cross-ID-family duplicates (e.g. tt_ and saavn_ with same normalized title + artist)
+  const seenKeys = new Set();
+  const seedKey = dedupeIdentityKey(seed);
+  if (seedKey) seenKeys.add(seedKey);
+  if (seedNormTitle) seenKeys.add(seedNormTitle);
   const deduped = [];
   for (const cand of enriched) {
     const norm = normalizeTitle(cand.title);
-    if (norm && seenTitles.has(norm)) continue;
-    if (norm) seenTitles.add(norm);
+    const key = dedupeIdentityKey(cand);
+    if ((key && seenKeys.has(key)) || (norm && seenKeys.has(norm))) continue;
+    if (key) seenKeys.add(key);
+    if (norm) seenKeys.add(norm);
     deduped.push(cand);
     if (deduped.length >= limit) break;
   }

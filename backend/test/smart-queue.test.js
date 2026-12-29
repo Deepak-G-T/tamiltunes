@@ -7,8 +7,10 @@ import { initDb, db } from '../src/prisma/client.js';
 import { config } from '../src/config/env.js';
 import {
   retrieveCandidates,
+  buildRetrievalPool,
   isTamilTrack,
   normalizeTitle,
+  MAX_POOL_SIZE,
   resetPoolCacheForTests,
 } from '../src/services/recommendation/retrieval.js';
 import { rankCandidates, timeDecay, RANKER_CONFIG } from '../src/services/recommendation/ranker.js';
@@ -293,4 +295,40 @@ test('POST /api/events requires auth, dedupes play within 5s, and GET /api/music
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('Retrieval pool is capped at 500 songs with oldest-first eviction', async () => {
+  resetPoolCacheForTests();
+  const largePool = Array.from({ length: 550 }, (_, i) => ({
+    id: `pool_${i}`,
+    title: `Tamil Track ${i}`,
+    artist: `Artist ${i % 20}`,
+    language: 'tamil',
+  }));
+  const { songs, stats } = await buildRetrievalPool({
+    seed: SEED,
+    extraPool: largePool,
+  });
+  assert.equal(MAX_POOL_SIZE, 500);
+  assert.equal(songs.length, 500);
+  assert.equal(stats.poolSize, 500);
+  assert.equal(songs.some((s) => s.id === 'pool_0'), false, 'oldest entry pool_0 should be evicted');
+  assert.equal(songs.some((s) => s.id === 'pool_49'), false, 'oldest entry pool_49 should be evicted');
+  assert.equal(songs.some((s) => s.id === 'pool_50'), true, 'pool_50 should be retained');
+  assert.equal(songs.some((s) => s.id === 'pool_549'), true, 'newest entry pool_549 should be retained');
+});
+
+test('Cross-ID-family dedupe collapses tt_ and saavn_ songs with same normalized title and artist', async () => {
+  resetPoolCacheForTests();
+  const crossPool = [
+    { id: 'tt_100', title: 'Arabic Kuthu', artist: 'Anirudh Ravichander, Jonita Gandhi', language: 'tamil', playCount: 900 },
+    { id: 'saavn_xyz99', title: 'Arabic Kuthu!', artist: 'Anirudh Ravichander', language: 'tamil', playCount: 850 },
+    { id: 'saavn_other', title: 'Hukum', artist: 'Anirudh Ravichander', language: 'tamil', playCount: 800 },
+  ];
+  const { candidates } = await retrieveCandidates({
+    seed: SEED,
+    extraPool: crossPool,
+  });
+  const arabicMatches = candidates.filter((c) => normalizeTitle(c.title) === 'arabic kuthu');
+  assert.equal(arabicMatches.length, 1, 'tt_ and saavn_ with same normalized title+artist must collapse to 1');
 });
