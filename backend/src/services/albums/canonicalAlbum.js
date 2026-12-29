@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { applyItunesCrossCheck } from './itunesCrossCheck.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -357,7 +358,7 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
 
   if (isOfficialLabel(best.label)) reasons.push('official_label');
 
-  return {
+  const resolved = {
     albumId: best.albumId || best.id || null,
     albumName: bestName || null,
     filmName: best.filmName || bestName.replace(/\((?:tamil|original\s+motion\s+picture\s+soundtrack|ost)\)/gi, '').trim() || filmName,
@@ -368,6 +369,8 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
     albumRuleVersion: ALBUM_RULE_VERSION,
     reasons,
   };
+
+  return opts.itunesMatch ? applyItunesCrossCheck(resolved, opts.itunesMatch) : resolved;
 }
 
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));

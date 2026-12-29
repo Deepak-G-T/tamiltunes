@@ -9,6 +9,12 @@ import {
   verifyAlbumTracksLazy,
   resetTrackListCacheForTests,
 } from '../src/services/albums/canonicalAlbum.js';
+import {
+  lookupItunesAlbum,
+  crossCheckSongsWithItunes,
+  resetItunesCacheForTests,
+  ITUNES_CACHE_TTL_MS,
+} from '../src/services/albums/itunesCrossCheck.js';
 
 test('normalizeFilmName strips Tamil, OST, From, Vol, punctuation and matches transliteration variants', () => {
   assert.equal(normalizeFilmName('Roja (Tamil)'), 'roja');
@@ -187,4 +193,56 @@ test('Overrides win over heuristics/rejections and log reason when applied', () 
   assert.equal(resByTitle.status, 'verified');
   assert.equal(resByTitle.filmName, 'Nayakan');
   assert.equal(resByTitle.year, 1987);
+});
+
+test('iTunes cross-check: no match is neutral, disagreement on film or year (>1) gives conflict, max 3 calls & 7-day cache', async () => {
+  resetItunesCacheForTests();
+  const song = { id: 'it_1', title: 'Vaathi Coming', artist: 'Anirudh Ravichander', language: 'tamil' };
+  const ost = [{ albumId: 'ost_master', albumName: 'Master', year: 2020, label: 'Sony Music', tracks: [{ title: 'Vaathi Coming' }] }];
+
+  // No match is neutral
+  const neutral = resolveCanonicalAlbum(song, ost, { itunesMatch: { matched: false } });
+  assert.equal(neutral.status, 'verified');
+  assert.ok(neutral.reasons.includes('itunes_no_match'));
+
+  // Disagreement on film name -> conflict
+  const filmConflict = resolveCanonicalAlbum(song, ost, {
+    itunesMatch: { matched: true, albumName: 'Thalapathy Hits', filmName: 'Thalapathy Hits', year: 2020 },
+  });
+  assert.equal(filmConflict.status, 'conflict');
+  assert.ok(filmConflict.reasons.includes('itunes_conflict'));
+  assert.equal(filmConflict.conflictCandidate.filmName, 'Thalapathy Hits');
+
+  // Disagreement on year (>1) -> conflict
+  const yearConflict = resolveCanonicalAlbum(song, ost, {
+    itunesMatch: { matched: true, albumName: 'Master', filmName: 'Master', year: 2023 },
+  });
+  assert.equal(yearConflict.status, 'conflict');
+  assert.ok(yearConflict.reasons.includes('itunes_conflict'));
+
+  // Mock fetch: max 3 calls per request and 7-day cache
+  let fetchCalls = 0;
+  const mockFetch = async (url) => {
+    fetchCalls += 1;
+    return {
+      ok: true,
+      json: async () => ({
+        results: [{ trackName: 'Track 0', collectionName: 'Film 0', releaseDate: '2020-01-01T00:00:00Z' }],
+      }),
+    };
+  };
+  const songs = Array.from({ length: 5 }, (_, i) => ({ id: `s_${i}`, title: `Track ${i}`, artist: 'Anirudh' }));
+  const t0 = 1_700_000_000_000;
+  const batch1 = await crossCheckSongsWithItunes({ songs, fetchFn: mockFetch, now: t0 });
+  assert.equal(batch1.calls, 3, 'max 3 iTunes calls per request');
+  assert.equal(fetchCalls, 3);
+
+  // Within 7 days, cached songs use cache (0 fetch calls)
+  const hit = await lookupItunesAlbum(songs[0], { fetchFn: mockFetch, now: t0 + 1000 });
+  assert.equal(hit.cached, true);
+  assert.equal(fetchCalls, 3);
+
+  // After 7 days, cache expires
+  await lookupItunesAlbum(songs[0], { fetchFn: mockFetch, now: t0 + ITUNES_CACHE_TTL_MS + 1 });
+  assert.equal(fetchCalls, 4);
 });
