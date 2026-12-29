@@ -3,6 +3,7 @@
  * Gathers up to 200 Tamil-only, version-deduped candidates from DB songs, cached feeds,
  * and at most 3 upstream provider calls per request (falling back to cached pool on error).
  */
+import { applyCachedEnrichment, measureMetadataCoverage, schedulePoolEnrichment } from './enrich.js';
 
 export const MAX_CANDIDATES = 200;
 export const MAX_POOL_SIZE = 500;
@@ -248,6 +249,7 @@ export async function buildRetrievalPool({
   }
 
   const songs = Array.from(byId.values());
+  applyCachedEnrichment(songs, { now });
   if (songs.length > 0) {
     poolCache = { songs, fetchedAt: now };
   }
@@ -261,6 +263,7 @@ export async function buildRetrievalPool({
       upstreamCalls,
       evictedCount,
       usedCachedFallback: upstreamFailed && poolCache.songs.length > 0,
+      metadataCoverage: measureMetadataCoverage(songs),
     },
   };
 }
@@ -319,6 +322,14 @@ export async function retrieveCandidates({
   if (!seed || !seed.id) return { candidates: [], stats: { poolSize: 0, untaggedMoodCount: 0, upstreamCalls: 0 } };
 
   const { songs: pool, stats } = await buildRetrievalPool({ seed, db, provider, extraPool, now });
+  // Fire-and-forget enrichment: never blocks the queue response
+  if (provider && typeof provider.getSong === 'function') {
+    schedulePoolEnrichment({
+      pool: poolCache.songs.length ? poolCache.songs : pool,
+      provider,
+      now,
+    });
+  }
   const seedNormTitle = normalizeTitle(seed.title);
   const seedAlbum = String(seed.album || '').trim().toLowerCase();
   const seedCreators = new Set([...splitPeople(seed.composer), ...splitPeople(seed.singers), ...splitPeople(seed.artist)]);

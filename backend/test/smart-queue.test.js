@@ -16,6 +16,14 @@ import {
 import { rankCandidates, timeDecay, RANKER_CONFIG } from '../src/services/recommendation/ranker.js';
 import { rerankCandidates, primaryArtist } from '../src/services/recommendation/rerank.js';
 import { generateSmartQueue, resetQueueCacheForTests } from '../src/services/recommendation/queueService.js';
+import {
+  enrichPoolMetadata,
+  measureMetadataCoverage,
+  formatCoverage,
+  resetEnrichCacheForTests,
+  getLastBackgroundEnrichForTests,
+  ENRICH_CACHE_TTL_MS,
+} from '../src/services/recommendation/enrich.js';
 
 await initDb();
 
@@ -371,4 +379,117 @@ test('Pool eviction never evicts protected seed songs', async () => {
   assert.equal(songs.some((s) => s.id === 'p_0'), true, 'protected seed p_0 must never be evicted');
   assert.equal(songs.some((s) => s.id === 'p_1'), true, 'protected seed p_1 must never be evicted');
   assert.equal(stats.evictedCount, 7);
+});
+
+test('Metadata enrichment batches max 10 per request, caches 7 days, reports before/after coverage, and never blocks queue', async () => {
+  resetEnrichCacheForTests();
+  resetPoolCacheForTests();
+  resetQueueCacheForTests();
+
+  const pool = Array.from({ length: 15 }, (_, i) => ({
+    id: `enr_${i}`,
+    title: `Enrich Song ${i}`,
+    artist: 'Anirudh Ravichander',
+    language: 'tamil',
+  }));
+
+  let getSongCalls = 0;
+  let sleepCalls = 0;
+  const mockProvider = {
+    getHomeFeed: async () => ({ trending: pool }),
+    search: async () => ({ songs: [] }),
+    getSong: async (id) => {
+      getSongCalls += 1;
+      return {
+        id,
+        composer: 'Anirudh Ravichander',
+        singers: 'Anirudh Ravichander, Jonita Gandhi',
+        year: 2023,
+      };
+    },
+  };
+
+  const t0 = 1_700_000_000_000;
+  const res1 = await enrichPoolMetadata({
+    pool,
+    provider: mockProvider,
+    maxPerRequest: 10,
+    rateLimitMs: 10,
+    now: t0,
+    sleepFn: async () => { sleepCalls += 1; },
+  });
+
+  console.log(formatCoverage('Test coverage before', res1.before));
+  console.log(formatCoverage('Test coverage after', res1.after));
+
+  assert.equal(res1.attempted, 10, 'must cap at 10 getSong calls per request');
+  assert.equal(getSongCalls, 10);
+  assert.equal(sleepCalls, 9, 'rate limit sleeps between batch calls');
+  assert.equal(res1.before.completeCount, 0);
+  assert.equal(res1.after.completeCount, 10);
+  assert.equal(res1.after.withComposer, 10);
+  assert.equal(res1.after.withYear, 10);
+
+  // Second call within 7 days on fresh copies of the same 10 songs hits cache (0 provider calls)
+  const freshCopies = pool.slice(0, 10).map((s) => ({
+    id: s.id,
+    title: s.title,
+    artist: s.artist,
+    language: 'tamil',
+  }));
+  const resCached = await enrichPoolMetadata({
+    pool: freshCopies,
+    provider: mockProvider,
+    now: t0 + 1000,
+    rateLimitMs: 0,
+  });
+  assert.equal(resCached.attempted, 0, 'cached entries within 7 days must not call provider.getSong');
+  assert.equal(resCached.cacheHits, 10);
+  assert.equal(resCached.after.completeCount, 10);
+
+  // After 7 days, cache expires and provider.getSong is called again
+  const expiredCopies = pool.slice(0, 2).map((s) => ({
+    id: s.id,
+    title: s.title,
+    artist: s.artist,
+    language: 'tamil',
+  }));
+  const resExpired = await enrichPoolMetadata({
+    pool: expiredCopies,
+    provider: mockProvider,
+    now: t0 + ENRICH_CACHE_TTL_MS + 1,
+    rateLimitMs: 0,
+  });
+  assert.equal(resExpired.attempted, 2, 'expired 7-day cache must refresh');
+
+  // Non-blocking check: generateSmartQueue returns before slow getSong resolves
+  resetEnrichCacheForTests();
+  resetPoolCacheForTests();
+  resetQueueCacheForTests();
+  let slowResolved = false;
+  const slowPool = [
+    { id: 'slow_1', title: 'Slow Track 1', artist: 'A.R. Rahman', language: 'tamil', playCount: 500 },
+    { id: 'slow_2', title: 'Slow Track 2', artist: 'Yuvan Shankar Raja', language: 'tamil', playCount: 400 },
+  ];
+  const slowProvider = {
+    getHomeFeed: async () => ({ trending: slowPool }),
+    search: async () => ({ songs: [] }),
+    getSong: async (id) => {
+      await new Promise((r) => setTimeout(r, 120));
+      slowResolved = true;
+      return { id, composer: 'A.R. Rahman', singers: 'Sid Sriram', year: 2021 };
+    },
+  };
+  const qRes = await generateSmartQueue({
+    seedId: SEED.id,
+    seedSong: SEED,
+    limit: 5,
+    algo: 'v2',
+    provider: slowProvider,
+    extraPool: slowPool,
+  });
+  assert.equal(qRes.seedFound, true);
+  assert.equal(slowResolved, false, 'generateSmartQueue must return before background getSong finishes');
+  await getLastBackgroundEnrichForTests();
+  assert.equal(slowResolved, true, 'background enrichment completes after response');
 });

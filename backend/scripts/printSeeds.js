@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { initDb, db } from '../src/prisma/client.js';
 import { musicService } from '../src/services/music/providerManager.js';
 import { isTamilTrack, buildRetrievalPool, resetPoolCacheForTests } from '../src/services/recommendation/retrieval.js';
+import { enrichPoolMetadata, formatCoverage } from '../src/services/recommendation/enrich.js';
 import { generateSmartQueue, resetQueueCacheForTests } from '../src/services/recommendation/queueService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -95,6 +96,12 @@ async function main() {
     protectedIds: protectedSeedIds,
   });
   totalUpstreamCalls += poolBuildStats.upstreamCalls || 0;
+  const enrichResult = await enrichPoolMetadata({
+    pool: builtPool,
+    provider: musicService,
+    maxPerRequest: 10,
+  });
+  totalUpstreamCalls += enrichResult.attempted || 0;
   const poolSnapshot = builtPool.map((s) => ({ ...s }));
 
   // 3. Run v1 and v2 against the same frozen snapshot for every seed
@@ -152,6 +159,8 @@ async function main() {
     `Provider: ${musicService.activeProviderName}`,
     `Pool size: ${n}`,
     `Evicted from pool: ${poolBuildStats.evictedCount || 0}`,
+    formatCoverage('Coverage before enrichment', enrichResult.before),
+    formatCoverage('Coverage after enrichment', enrichResult.after),
     `With composer: ${withComposer} (${pct(withComposer, n)})`,
     `With singers: ${withSingers} (${pct(withSingers, n)})`,
     `With year: ${withYear} (${pct(withYear, n)})`,
