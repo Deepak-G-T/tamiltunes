@@ -21,6 +21,7 @@ model User {
   playlists        Playlist[]
   favorites        Favorite[]
   listeningHistory ListeningHistory[]
+  queueEvents      QueueEvent[]
 
   @@map("users")
 }
@@ -30,6 +31,13 @@ model Song {
   title         String
   artist        String
   album         String?
+  composer      String?
+  singers       String?
+  year          Int?
+  language      String?
+  genreTags     String?  @map("genre_tags")
+  moodTag       String?  @map("mood_tag")
+  playCount     Int      @default(0) @map("play_count")
   duration      Int      @default(0)
   image         String?
   streamUrl     String?
@@ -123,4 +131,21 @@ model ListeningHistory {
   @@index([userId, playedAt(sort: Desc)])
   @@index([userId, createdAt(sort: Desc)])
   @@map("listening_history")
+}
+
+model QueueEvent {
+  id            String   @id @default(uuid())
+  userId        String   @map("user_id")
+  songId        String   @map("song_id")
+  type          String   // play | complete | skip | like | unlike
+  playedSeconds Int      @default(0) @map("played_seconds")
+  source        String?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([songId, type])
+  @@index([userId, songId, type, createdAt(sort: Desc)])
+  @@map("queue_events")
 }

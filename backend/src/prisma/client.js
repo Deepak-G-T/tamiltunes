@@ -23,6 +23,7 @@ class InMemoryDb {
     this.playlistSongs = new Map();
     this.favorites = new Map();
     this._historyItems = [];
+    this._queueEvents = [];
   }
 
   user = {
@@ -51,6 +52,10 @@ class InMemoryDb {
       const s = this.songs.get(where.id);
       return s ? { ...s } : null;
     },
+    findMany: async ({ take } = {}) => {
+      const all = Array.from(this.songs.values()).map((s) => ({ ...s }));
+      return take !== undefined ? all.slice(0, take) : all;
+    },
     upsert: async ({ where, create, update }) => {
       const existing = this.songs.get(where.id);
       if (existing) {
@@ -69,8 +74,8 @@ class InMemoryDb {
       if (!where || !where.userId) return this.playlists.size;
       return Array.from(this.playlists.values()).filter((p) => p.userId === where.userId).length;
     },
-    findMany: async ({ where, include, orderBy, take, skip }) => {
-      let list = Array.from(this.playlists.values()).filter((p) => p.userId === where.userId);
+    findMany: async ({ where, include, orderBy, take, skip } = {}) => {
+      let list = Array.from(this.playlists.values()).filter((p) => !where?.userId || p.userId === where.userId);
       const start = skip || 0;
       const end = take !== undefined ? start + take : undefined;
       list = list.slice(start, end);
@@ -152,8 +157,8 @@ class InMemoryDb {
       if (!where || !where.userId) return this.favorites.size;
       return Array.from(this.favorites.values()).filter((f) => f.userId === where.userId).length;
     },
-    findMany: async ({ where, include, select, orderBy, take, skip }) => {
-      let list = Array.from(this.favorites.values()).filter((f) => f.userId === where.userId);
+    findMany: async ({ where, include, select, orderBy, take, skip } = {}) => {
+      let list = Array.from(this.favorites.values()).filter((f) => !where?.userId || f.userId === where.userId);
       const start = skip || 0;
       const end = take !== undefined ? start + take : undefined;
       list = list.slice(start, end);
@@ -192,9 +197,9 @@ class InMemoryDb {
       if (!where || !where.userId) return this._historyItems.length;
       return this._historyItems.filter((h) => h.userId === where.userId).length;
     },
-    findMany: async ({ where, include, orderBy, take, skip }) => {
+    findMany: async ({ where, include, orderBy, take, skip } = {}) => {
       let list = this._historyItems
-        .filter((h) => h.userId === where.userId)
+        .filter((h) => !where?.userId || h.userId === where.userId)
         .slice()
         .reverse();
       const start = skip || 0;
@@ -217,6 +222,59 @@ class InMemoryDb {
     deleteMany: async ({ where }) => {
       this._historyItems = this._historyItems.filter((h) => h.userId !== where.userId);
       return { count: 1 };
+    }
+  };
+
+  queueEvent = {
+    create: async ({ data }) => {
+      const ev = {
+        id: 'qe_' + Math.random().toString(36).substring(2, 11),
+        playedSeconds: 0,
+        source: null,
+        ...data,
+        createdAt: data.createdAt instanceof Date ? data.createdAt : new Date()
+      };
+      this._queueEvents.push(ev);
+      return { ...ev };
+    },
+    findFirst: async ({ where = {}, orderBy } = {}) => {
+      const matches = this._queueEvents.filter((e) => {
+        if (where.userId && e.userId !== where.userId) return false;
+        if (where.songId && e.songId !== where.songId) return false;
+        if (where.type && e.type !== where.type) return false;
+        if (where.createdAt?.gte && new Date(e.createdAt) < new Date(where.createdAt.gte)) return false;
+        return true;
+      });
+      if (!matches.length) return null;
+      matches.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      return { ...matches[0] };
+    },
+    findMany: async ({ where = {}, take } = {}) => {
+      let list = this._queueEvents.filter((e) => {
+        if (where.userId && e.userId !== where.userId) return false;
+        if (where.songId && e.songId !== where.songId) return false;
+        if (where.type && e.type !== where.type) return false;
+        if (where.createdAt?.gte && new Date(e.createdAt) < new Date(where.createdAt.gte)) return false;
+        return true;
+      });
+      list = list.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      if (take !== undefined) list = list.slice(0, take);
+      return list.map((e) => ({ ...e }));
+    },
+    count: async ({ where = {} } = {}) => {
+      return this._queueEvents.filter((e) => {
+        if (where.userId && e.userId !== where.userId) return false;
+        if (where.type && e.type !== where.type) return false;
+        return true;
+      }).length;
+    },
+    deleteMany: async ({ where = {} } = {}) => {
+      const before = this._queueEvents.length;
+      this._queueEvents = this._queueEvents.filter((e) => {
+        if (where.userId && e.userId === where.userId) return false;
+        return true;
+      });
+      return { count: before - this._queueEvents.length };
     }
   };
 }

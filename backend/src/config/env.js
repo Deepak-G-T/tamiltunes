@@ -51,6 +51,7 @@ export const config = {
   corsOrigin: process.env.CORS_ORIGIN || '',
   vercelTeamSlug: getVercelTeamSlug(),
   enableExternalStreams: process.env.ENABLE_EXTERNAL_STREAMS === 'true',
+  queueAlgo: (process.env.QUEUE_ALGO || 'v1').toLowerCase() === 'v2' ? 'v2' : 'v1',
   trustProxy: parseTrustProxy(),
   ...parseVideoConfig()
 };
