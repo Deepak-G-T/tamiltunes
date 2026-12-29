@@ -36,6 +36,11 @@ const FeaturedHero = ({ song, slides: slidesProp, playlist }) => {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
 
+  const leadId = slides[0]?.id || null;
+  useEffect(() => {
+    setIndex(0);
+  }, [leadId]);
+
   const safeIndex = slides.length ? index % slides.length : 0;
   const active = slides[safeIndex] || null;
   const rgb = useCoverColor(active?.image, active?.id);

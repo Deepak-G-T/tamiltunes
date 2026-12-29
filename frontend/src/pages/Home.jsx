@@ -20,6 +20,7 @@ import { useStartRadio } from '../hooks/useStartRadio';
 import { useHomeFeed } from '../hooks/useHomeFeed';
 import { usePullToRefresh } from '../hooks/usePullToRefresh';
 import { topGuestArtists } from '../lib/guestPlays';
+import { selectFeaturedSlides } from '../lib/featuredSelection';
 import VideoThumbCard from '../components/cards/VideoThumbCard';
 import { ErrorState } from '../components/common/StateViews';
 import api from '../services/api';
@@ -296,21 +297,22 @@ const Home = () => {
     );
   };
 
+  const sessionHeroIdRef = useRef(null);
+
   const heroSlides = useMemo(() => {
-    const candidates = [feed.hero, ...fillPool].filter(Boolean);
-    const seenImg = new Set();
-    const seenId = new Set();
-    const out = [];
-    for (const item of candidates) {
-      if (!item?.id || seenId.has(item.id)) continue;
-      if (item.image && seenImg.has(item.image)) continue;
-      seenId.add(item.id);
-      if (item.image) seenImg.add(item.image);
-      out.push(item);
-      if (out.length >= 4) break;
+    const dialIds = new Set(speedDial.items.map((i) => i.id));
+    const candidates = [
+      feed.hero,
+      ...fillPool.filter((s) => !dialIds.has(s.id)),
+    ].filter(Boolean);
+    const slides = selectFeaturedSlides(candidates, {
+      pinnedId: sessionHeroIdRef.current,
+    });
+    if (slides[0]?.id && !sessionHeroIdRef.current) {
+      sessionHeroIdRef.current = slides[0].id;
     }
-    return out;
-  }, [feed.hero, fillPool]);
+    return slides;
+  }, [feed.hero, fillPool, speedDial.items]);
 
   const hasAlbumsSection = feed.sections.some((s) => s.kind === 'albums');
   const hasArtistsSection = feed.sections.some((s) => s.kind === 'artists');
