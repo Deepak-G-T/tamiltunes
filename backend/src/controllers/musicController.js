@@ -5,6 +5,7 @@ import { config } from '../config/env.js';
 import { db } from '../prisma/client.js';
 import { checkStreamUrl, MAX_STREAM_BYTES, STREAM_TIMEOUT_MS } from '../services/streamGuard.js';
 import { musicService } from '../services/music/providerManager.js';
+import { isValidLyricsSongId, resolveSongLyrics } from '../services/music/lyricsService.js';
 import { videoLookup } from '../services/music/videoLookup.js';
 import { searchPublicPlaylists } from '../services/playlistSearch.js';
 import { withCanonical } from '../services/related/identity.js';
@@ -277,6 +278,22 @@ export const proxyStream = async (req, res) => {
     console.warn('Streaming proxy error:', err.name === 'AbortError' ? 'aborted/timeout' : err.message);
     if (!res.headersSent) res.status(502).json({ success: false, error: 'Streaming proxy error' });
     else res.destroy();
+  }
+};
+
+export const getSongLyrics = async (req, res, next) => {
+  try {
+    const { songId } = req.params;
+    if (!isValidLyricsSongId(songId)) {
+      return res.status(400).json({ success: false, message: 'Invalid song id' });
+    }
+    const payload = await resolveSongLyrics(songId, {
+      getSongFn: (id) => musicService.getSong(id),
+      getProviderLyricsFn: (rawId) => musicService.jiosaavn?.getLyrics?.(rawId) ?? null,
+    });
+    res.json(payload);
+  } catch (err) {
+    next(err);
   }
 };
 

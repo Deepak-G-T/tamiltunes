@@ -47,7 +47,7 @@ import { aspectLabel, seekByDelta } from '../../lib/vlcVideo';
 import VideoSettings from './VideoSettings';
 import VideoModeToggle from './VideoModeToggle';
 import ScreenLockNotice from './ScreenLockNotice';
-import QueueContent from './queue/QueueContent';
+import NowPlayingTabs, { NowPlayingTabBar } from './NowPlayingTabs';
 import MarqueeText from '../common/MarqueeText';
 import { useSongActions } from '../common/SongActionsSheet';
 import { useSwipe } from '../../lib/swipe';
@@ -90,6 +90,8 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
     cycleVideoAspect,
     externalPlaybackInfo,
     reopenExternalPlayer,
+    playSong,
+    addToQueue,
   } = useAudio();
 
   // The full source name: the playlist or album being played, or the radio and what it started from
@@ -116,13 +118,12 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
   }, []);
   const animateVisuals = isPlaying && pageVisible && !reduceEffects;
   const [sleepOpen, setSleepOpen] = useState(false);
-  const [lyricsOpen, setLyricsOpen] = useState(false);
-  const [view, setView] = useState('player'); // 'player' | 'queue' (the Queue tab inside Now Playing)
+  const [view, setView] = useState('player'); // 'player' | 'up-next' | 'lyrics' | 'related'
   const songActions = useSongActions();
   const [showVideoSettings, setShowVideoSettings] = useState(false);
   const [videoLocked, setVideoLocked] = useState(false);
   useEffect(() => { if (!isOpen) { setView('player'); setVideoLocked(false); setStyleOpen(false); setThemeOpen(false); } }, [isOpen]);
-  const onClose = () => { setSleepOpen(false); setLyricsOpen(false); setStyleOpen(false); setThemeOpen(false); onCloseProp(); };
+  const onClose = () => { setSleepOpen(false); setStyleOpen(false); setThemeOpen(false); onCloseProp(); };
   const activeStyle = activeEngine === 'youtube' ? 'classic' : playerStyle;
   const selectPlayerStyle = async (nextId) => {
     setPlayerStyle(nextId);
@@ -358,11 +359,11 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             <MoreHorizontal className="w-6 h-6" />
           </button>
           <button
-            onClick={() => setView((v) => (v === 'queue' ? 'player' : 'queue'))}
-            aria-label={view === 'queue' ? 'Show now playing' : 'Open queue'}
-            aria-pressed={view === 'queue'}
+            onClick={() => setView((v) => (v === 'up-next' ? 'player' : 'up-next'))}
+            aria-label={view !== 'player' ? 'Show now playing' : 'Open queue'}
+            aria-pressed={view === 'up-next'}
             style={
-              view === 'queue'
+              view === 'up-next'
                 ? { backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)', borderColor: 'var(--theme-accent)' }
                 : { backgroundColor: 'var(--theme-glass)', borderColor: 'var(--theme-border)', color: 'var(--theme-text)' }
             }
@@ -373,17 +374,15 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         </div>
       </div>
 
-      {view === 'queue' && (
-        <div
-          data-testid="fs-queue"
-          style={{ backgroundColor: 'rgb(var(--theme-bg-2-rgb) / 0.88)' }}
-          className="fixed inset-x-0 bottom-0 top-[calc(4.75rem+var(--safe-top))] z-20 backdrop-blur-md"
-        >
-          <div className="h-full max-w-2xl mx-auto">
-            <QueueContent embedded />
-          </div>
-        </div>
-      )}
+      <NowPlayingTabs
+        activeTab={view}
+        onSelectTab={setView}
+        currentSong={currentSong}
+        currentTime={currentTime}
+        onSeek={seek}
+        onPlaySong={(track) => playSong?.(track, { source: 'related' })}
+        onAddToQueue={(track) => addToQueue?.(track)}
+      />
 
       {/* Center Artwork / Vinyl Stage / Cassette Deck & Metadata */}
       <div
@@ -862,18 +861,16 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
               <Timer className="w-6 h-6" />
               <span className="[@media(max-height:900px)]:hidden">{sleepTimer ? sleepLabel(sleepTimer) : 'Sleep'}</span>
             </button>
-            {currentSong.lyrics && (
-              <button
-                type="button"
-                onClick={() => { haptic(10); setLyricsOpen(true); }}
-                aria-label="Lyrics"
-                data-testid="open-lyrics"
-                className="min-w-11 min-h-11 px-2 rounded-full flex flex-col items-center justify-center gap-1 text-[11px] hover:text-white hover:bg-white/10 active:scale-90 transition-transform"
-              >
-                <FileText className="w-6 h-6" />
-                <span className="[@media(max-height:900px)]:hidden">Lyrics</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => { haptic(10); setView('lyrics'); }}
+              aria-label="Lyrics"
+              data-testid="open-lyrics"
+              className="min-w-11 min-h-11 px-2 rounded-full flex flex-col items-center justify-center gap-1 text-[11px] hover:text-white hover:bg-white/10 active:scale-90 transition-transform"
+            >
+              <FileText className="w-6 h-6" />
+              <span className="[@media(max-height:900px)]:hidden">Lyrics</span>
+            </button>
             {canShare && (
               <button
                 type="button"
@@ -909,7 +906,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           <button
             onClick={() => {
               haptic(10);
-              setView('queue');
+              setView('up-next');
             }}
             aria-label={`Up next: ${upNext.title}. Open the queue`}
             data-testid="up-next"
@@ -936,8 +933,13 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           </button>
         )}
 
+        {/* Unified Up Next / Lyrics / Related Tabs */}
+        <div className="mb-0.5">
+          <NowPlayingTabBar activeTab={view} onSelectTab={setView} />
+        </div>
+
         {/* Volume */}
-        <div className="flex justify-center pb-2">
+        <div className="flex justify-center pb-0.5">
           <VolumeSlider
             volume={volume}
             isMuted={isMuted}
@@ -970,11 +972,6 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           )}
         </ul>
       </BottomSheet>
-      {currentSong.lyrics && (
-        <BottomSheet open={lyricsOpen} onClose={() => setLyricsOpen(false)} title="Lyrics" testId="lyrics-sheet">
-          <p dir="auto" className="whitespace-pre-line text-sm text-zinc-200 leading-relaxed py-2">{currentSong.lyrics}</p>
-        </BottomSheet>
-      )}
       <BottomSheet open={themeOpen} onClose={() => setThemeOpen(false)} title="Dynamic theme" subtitle="Adapt colors and mood atmosphere" testId="dynamic-theme-sheet">
         <div className="py-2 space-y-4">
           <div className="flex items-center gap-2" role="group" aria-label="Dynamic theme mode">

@@ -4,6 +4,7 @@ import {
   searchMusic,
   youtubeFallbackSearch,
   getSongById,
+  getSongLyrics,
   getAlbumById,
   getArtistById,
   proxyStream,
@@ -25,6 +26,7 @@ router.post('/missing-song', missingSongLimiter, validateBody(missingSongSchema)
 router.post('/songs/resolve', resolveLimiter, validateBody(resolveSchema), resolveSongsRoute);
 router.get('/song/:id', songLimiter, getSongById);
 router.get('/songs/:id', songLimiter, getSongById);
+router.get('/lyrics/:songId', songLimiter, getSongLyrics);
 router.get('/albums/:id', getAlbumById);
 router.get('/artists/:id', getArtistById);
 router.get('/stream', proxyStream);

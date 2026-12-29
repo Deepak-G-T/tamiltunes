@@ -187,6 +187,19 @@ export class JioSaavnProvider extends MusicProvider {
     };
   }
 
+  async getLyrics(rawId) {
+    const cleanId = String(rawId || '').replace(/^saavn_/, '').trim();
+    if (!cleanId) return null;
+    try {
+      const data = await this._fetchDirect('lyrics.getLyrics', { lyrics_id: cleanId });
+      const rawLyrics = data?.lyrics || data?.data?.lyrics || null;
+      if (typeof rawLyrics !== 'string' || !rawLyrics.trim()) return null;
+      return rawLyrics;
+    } catch {
+      return null;
+    }
+  }
+
   async _fetchDirect(callName, params = {}) {
     const searchParams = new URLSearchParams({
       __call: callName,
