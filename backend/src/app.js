@@ -16,6 +16,7 @@ import musicRoutes from './routes/musicRoutes.js';
 import playlistRoutes from './routes/playlistRoutes.js';
 import favoriteRoutes from './routes/favoriteRoutes.js';
 import historyRoutes from './routes/historyRoutes.js';
+import eventRoutes from './routes/eventRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -92,6 +93,7 @@ app.use('/api/music', musicRoutes);
 app.use('/api/playlists', playlistRoutes);
 app.use('/api/favorites', favoriteRoutes);
 app.use('/api/history', historyRoutes);
+app.use('/api/events', eventRoutes);
 
 // 404 Handler
 app.use((req, res) => {

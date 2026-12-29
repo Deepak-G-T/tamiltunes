@@ -33,3 +33,15 @@ export const songLimiter = rateLimit({
     message: 'Too many song lookups, please slow down'
   }
 });
+
+// Rate limit queue telemetry events per IP
+export const eventLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many events, please slow down'
+  }
+});

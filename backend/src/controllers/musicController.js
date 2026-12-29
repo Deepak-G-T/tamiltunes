@@ -4,6 +4,7 @@ import { config } from '../config/env.js';
 import { checkStreamUrl, MAX_STREAM_BYTES, STREAM_TIMEOUT_MS } from '../services/streamGuard.js';
 import { musicService } from '../services/music/providerManager.js';
 import { videoLookup } from '../services/music/videoLookup.js';
+import { generateSmartQueue } from '../services/recommendation/queueService.js';
 
 const SONG_LIST_KEYS = [
   'trending', 'latest', 'gana', 'nineties', 'twoThousands',
@@ -205,6 +206,43 @@ export const getHealth = async (req, res, next) => {
     res.json({
       success: true,
       health
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getSmartQueue = async (req, res, next) => {
+  try {
+    const seedId = String(req.query.seed || '').trim();
+    if (!seedId || !/^[\w.:-]{1,200}$/.test(seedId)) {
+      return res.status(400).json({ success: false, message: 'Valid seed song id is required' });
+    }
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit || '20', 10) || 20));
+    const explain = req.query.explain === '1' || req.query.explain === 'true';
+    const isProd = (process.env.NODE_ENV || config.nodeEnv) === 'production';
+    const algoParam = !isProd && (req.query.algo === 'v1' || req.query.algo === 'v2') ? req.query.algo : config.queueAlgo;
+
+    const result = await generateSmartQueue({
+      seedId,
+      limit,
+      userId: req.user?.id || null,
+      explain,
+      algo: algoParam,
+    });
+
+    if (req.user?.id) {
+      res.set('Cache-Control', 'no-store');
+    } else {
+      res.set('Cache-Control', 'public, max-age=600');
+    }
+
+    return res.json({
+      success: true,
+      algo: result.algo,
+      cached: result.cached,
+      stats: result.stats,
+      data: result.items,
     });
   } catch (err) {
     next(err);

@@ -340,3 +340,10 @@ TamilTunes strictly complies with all content rights:
 - Distinguishes metadata discovery from streaming permissions.
 - Employs an adapter architecture that defaults to authorized, royalty-free audio streams and promotional preview tracks.
 - Third-party trademarks and album artworks belong to their respective copyright holders.
+
+## 🔒 Smart Queue & Telemetry Privacy Notice
+
+- Authenticated playback events (`POST /api/events` storing `QueueEvent` rows for `play`, `complete`, `skip`, `like`, `unlike`) are tied to the user account and **cascade-delete automatically** if the user account is deleted.
+- Duplicate `play` events for the same user and song within 5 seconds are ignored.
+- Personalized queue results (`GET /api/music/queue` for signed-in users) are **never cached** (`Cache-Control: no-store`); only guest/seed-only responses are cached for 10 minutes.
+- Score explanations (`explain=1`) are disabled in production (`NODE_ENV=production`).
