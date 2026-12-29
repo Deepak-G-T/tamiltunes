@@ -66,6 +66,22 @@ export const parseAuthConfig = (env = process.env) => {
     passwordAuth: env.PASSWORD_AUTH !== undefined && env.PASSWORD_AUTH !== '' ? env.PASSWORD_AUTH.toLowerCase() === 'true' : !prod
   };
 };
+
+export const parseAiProviderConfig = (env = process.env) => ({
+  aiProvider: String(env.AI_PROVIDER || 'gemini_groq').trim().toLowerCase(),
+  geminiApiKey: String(env.GEMINI_API_KEY || '').trim(),
+  geminiModel: String(env.GEMINI_MODEL || 'gemini-2.5-flash').trim(),
+  groqApiKey: String(env.GROQ_API_KEY || '').trim(),
+  groqModel: String(env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim(),
+  aiProviderTimeoutMs:
+    env.AI_PROVIDER_TIMEOUT_MS !== undefined && env.AI_PROVIDER_TIMEOUT_MS !== '' && Number.isFinite(Number(env.AI_PROVIDER_TIMEOUT_MS))
+      ? Math.min(15000, Math.max(1000, Math.floor(Number(env.AI_PROVIDER_TIMEOUT_MS))))
+      : 3500,
+  aiProviderMaxConcurrency:
+    env.AI_PROVIDER_MAX_CONCURRENCY !== undefined && env.AI_PROVIDER_MAX_CONCURRENCY !== '' && Number.isFinite(Number(env.AI_PROVIDER_MAX_CONCURRENCY))
+      ? Math.min(20, Math.max(1, Math.floor(Number(env.AI_PROVIDER_MAX_CONCURRENCY))))
+      : 6,
+});
 export const isAdminEmail = (email, c = config) => c.adminEmails.has(String(email || '').trim().toLowerCase());
 export const isEmailAllowed = (email, c = config) => {
   const norm = String(email || '').trim().toLowerCase();
@@ -117,5 +133,6 @@ export const config = {
   requireLogin: parseRequireLogin(),
   trustProxy: parseTrustProxy(),
   ...parseVideoConfig(),
-  ...parseAuthConfig()
+  ...parseAuthConfig(),
+  ...parseAiProviderConfig()
 };
