@@ -6,11 +6,11 @@ import { invalidateUserHomeCache } from '../services/homeFeed/homeFeedService.js
 export const historySchema = z.object({
   songId: z.string().min(1),
   title: z.string().min(1),
-  artist: z.string().optional(),
-  album: z.string().optional(),
-  image: z.string().optional(),
-  duration: z.number().optional(),
-  streamUrl: z.string().optional()
+  artist: z.string().nullish(),
+  album: z.string().nullish(),
+  image: z.string().nullish(),
+  duration: z.number().nullish(),
+  streamUrl: z.string().nullish()
 });
 
 export const getHistory = async (req, res, next) => {

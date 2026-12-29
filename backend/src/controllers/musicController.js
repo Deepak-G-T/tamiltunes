@@ -289,7 +289,7 @@ export const getSongLyrics = async (req, res, next) => {
     }
     const payload = await resolveSongLyrics(songId, {
       getSongFn: (id) => musicService.getSong(id),
-      getProviderLyricsFn: (rawId) => musicService.jiosaavn?.getLyrics?.(rawId) ?? null,
+      getProviderLyricsFn: (rawId) => (musicService.providers?.jiosaavn || musicService.jiosaavn)?.getLyrics?.(rawId) ?? null,
     });
     res.json(payload);
   } catch (err) {

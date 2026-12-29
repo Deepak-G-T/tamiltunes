@@ -22,6 +22,10 @@ export const queueSchema = z.object({
   mode: z.enum(['radio', 'context']),
   sourceLabel: z.string().max(120).nullish(),
   deviceId: z.string().min(1).max(64).regex(/^[\w\-]+$/).nullish(),
+  // Client persistence metadata (accepted and ignored/passed cleanly)
+  version: z.number().int().min(1).max(10).optional(),
+  sessionId: z.string().max(128).nullish(),
+  strictLanguage: z.string().max(32).nullish(),
   // Old apps still send these (session memory, "allow repeats"): accepted and ignored. They are not rules any more (docs/NO_REPEAT.md).
   heard: z.array(z.object({ k: z.string().max(200), id: z.string().max(128).optional() }).strict()).max(600).optional(),
   allowRepeats: z.boolean().optional(),
