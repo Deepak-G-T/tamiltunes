@@ -493,3 +493,39 @@ test('Metadata enrichment batches max 10 per request, caches 7 days, reports bef
   await getLastBackgroundEnrichForTests();
   assert.equal(slowResolved, true, 'background enrichment completes after response');
 });
+
+test('enrich.js merges only missing composer, singers, year and never overwrites album, artist, language, title or id', async () => {
+  resetEnrichCacheForTests();
+  const pool = [
+    {
+      id: 'orig_1',
+      title: 'Original Title',
+      artist: 'Original Artist',
+      album: 'Original Film Album',
+      language: 'tamil',
+    },
+  ];
+  const provider = {
+    getSong: async () => ({
+      id: 'different_id',
+      title: 'Different Title',
+      artist: 'Different Artist',
+      album: 'Different Compilation Album',
+      language: 'hindi',
+      composer: 'A.R. Rahman',
+      singers: 'Sid Sriram',
+      year: 2019,
+    }),
+  };
+
+  const res = await enrichPoolMetadata({ pool, provider, rateLimitMs: 0 });
+  assert.equal(res.enrichedCount, 1);
+  assert.equal(pool[0].id, 'orig_1');
+  assert.equal(pool[0].title, 'Original Title');
+  assert.equal(pool[0].artist, 'Original Artist');
+  assert.equal(pool[0].album, 'Original Film Album');
+  assert.equal(pool[0].language, 'tamil');
+  assert.equal(pool[0].composer, 'A.R. Rahman');
+  assert.equal(pool[0].singers, 'Sid Sriram');
+  assert.equal(pool[0].year, 2019);
+});

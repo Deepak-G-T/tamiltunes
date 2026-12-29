@@ -89,20 +89,8 @@ function mergeFieldsIntoSong(song, fields) {
     song.singers = fields.singers;
     changed = true;
   }
-  if (!hasText(song.artist) && hasText(fields.artist || fields.singers)) {
-    song.artist = fields.artist || fields.singers;
-    changed = true;
-  }
   if (parseYear(song.year) === null && parseYear(fields.year) !== null) {
     song.year = parseYear(fields.year);
-    changed = true;
-  }
-  if (!hasText(song.album) && hasText(fields.album)) {
-    song.album = fields.album;
-    changed = true;
-  }
-  if (!hasText(song.language) && hasText(fields.language)) {
-    song.language = fields.language;
     changed = true;
   }
   return changed;
@@ -176,10 +164,7 @@ export async function enrichPoolMetadata({
       const fields = {
         composer: detail?.composer || '',
         singers: detail?.singers || '',
-        artist: detail?.artist || detail?.singers || '',
         year: parseYear(detail?.year),
-        album: detail?.album || '',
-        language: detail?.language || '',
       };
       enrichCache.set(song.id, {
         fields,
