@@ -53,6 +53,15 @@ import {
 } from '../lib/externalPlayer';
 import { isNativeApp } from '../lib/platform';
 import {
+  createEmptyAbLoop,
+  setLoopPointA,
+  setLoopPointB,
+  clearAbLoop,
+  shouldLoopAb,
+  loadTrackPlaybackMode,
+  saveTrackPlaybackMode,
+} from '../lib/abLoop';
+import {
   getStoredStreamQuality,
   setStoredStreamQuality,
   getStoredDataSaver,
@@ -221,6 +230,12 @@ export const AudioProvider = ({ children }) => {
   // Video/Audio mode (only meaningful for songs that have both an audio stream and a videoId)
   const [playbackMode, setPlaybackModeState] = useState('audio'); // 'audio' | 'video'
   const playbackModeRef = useRef('audio');
+  const [abLoop, setAbLoopState] = useState(createEmptyAbLoop);
+  const abLoopRef = useRef(createEmptyAbLoop());
+  const setAbLoop = useCallback((nextLoop) => {
+    abLoopRef.current = nextLoop;
+    setAbLoopState(nextLoop);
+  }, []);
   const unavailableVideosRef = useRef(null); // videoIds that failed to embed: this session, plus the last 7 days in this browser
   if (unavailableVideosRef.current === null) unavailableVideosRef.current = new Set(typeof window === 'undefined' ? [] : loadHidden(window.localStorage));
   // Video settings (per device) and the connection type, for "Prefer video" and "Wi-Fi only video"
@@ -249,6 +264,8 @@ export const AudioProvider = ({ children }) => {
 
   // UI states
   const [isFullScreen, setIsFullScreen] = useState(false);
+  const isFullScreenRef = useRef(false);
+  useEffect(() => { isFullScreenRef.current = isFullScreen; }, [isFullScreen]);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [historyRecordedSongId, setHistoryRecordedSongId] = useState(null);
 
@@ -698,6 +715,11 @@ export const AudioProvider = ({ children }) => {
             if (d - t < FADE_OUT_SECONDS) f = Math.min(f, Math.max(0, (d - t) / FADE_OUT_SECONDS));
             audio.volume = Math.max(0, Math.min(1, volumeRef.current * f));
           }
+          if (shouldLoopAb({ loop: abLoopRef.current, currentTime: t, isYouTube: false })) {
+            audio.currentTime = abLoopRef.current.a;
+            setCurrentTime(abLoopRef.current.a);
+            return;
+          }
           setCurrentTime(audio.currentTime);
           checkRecordHistory(currentSongRef.current, audio.currentTime);
 
@@ -711,6 +733,7 @@ export const AudioProvider = ({ children }) => {
               isYouTube: false,
               isIos: isIosBrowser(),
               repeatOne: qsRef.current?.repeat === 'one',
+              abLoopActive: Boolean(abLoopRef.current?.active),
               duration: d,
               currentTime: t,
             })
@@ -1021,6 +1044,12 @@ export const AudioProvider = ({ children }) => {
     const onEnded = () => {
       if (!isActiveDeck()) return;
       if (!isYouTubeSong(currentSongRef.current)) {
+        if (abLoopRef.current?.active && typeof abLoopRef.current.a === 'number') {
+          audio.currentTime = abLoopRef.current.a;
+          setCurrentTime(abLoopRef.current.a);
+          safeAudioPlay(audio, playRequestIdRef.current).catch(() => {});
+          return;
+        }
         finishSongRef.current('ended');
       }
     };
@@ -1084,8 +1113,17 @@ export const AudioProvider = ({ children }) => {
     const displaySong = sanitizeSongForImmediateDisplay(song);
     setPlaybackError(null);
     setExternalPlaybackInfo(null);
-    playbackModeRef.current = 'audio'; // every new song starts in audio mode
-    setPlaybackModeState('audio');
+    setAbLoop(clearAbLoop());
+    const preferredMode =
+      typeof window !== 'undefined' ? loadTrackPlaybackMode(window.localStorage, song.id) : null;
+    const usePreferredVideo =
+      preferredMode === 'video' &&
+      isFullScreenRef.current &&
+      canToggleVideo(song, unavailableVideosRef.current) &&
+      !videoBlockedRef.current;
+    const initialMode = usePreferredVideo ? 'video' : 'audio';
+    playbackModeRef.current = initialMode;
+    setPlaybackModeState(initialMode);
     setCurrentSong(displaySong);
     currentSongRef.current = displaySong;
     setCurrentTime(0);
@@ -1229,7 +1267,12 @@ export const AudioProvider = ({ children }) => {
       showToast('Video is set to Wi-Fi only. You can change this in Video settings.');
       return false;
     }
-    if (user) userChoseAudioRef.current = target === 'audio' ? song?.id ?? null : null;
+    if (user) {
+      userChoseAudioRef.current = target === 'audio' ? song?.id ?? null : null;
+      if (song?.id && typeof window !== 'undefined') {
+        saveTrackPlaybackMode(window.localStorage, song.id, target);
+      }
+    }
     const plan = planSwitch({
       song,
       currentMode: playbackModeRef.current,
@@ -1243,6 +1286,9 @@ export const AudioProvider = ({ children }) => {
     const requestId = (playRequestIdRef.current += 1); // invalidate any in-flight audio play request
     audioRef.current.pause();
     ytPlayerRef.current?.pause();
+    if (target === 'video') {
+      setAbLoop(clearAbLoop());
+    }
 
     playbackModeRef.current = target;
     setPlaybackModeState(target);
@@ -2205,6 +2251,38 @@ export const AudioProvider = ({ children }) => {
         unduck,
         externalPlaybackInfo,
         reopenExternalPlayer,
+        abLoop,
+        canUseAbLoop: activeEngine !== 'youtube',
+        setLoopA: () => {
+          if (activeEngine === 'youtube') {
+            showToast('A–B loop is only available during Song (audio) playback.');
+            return false;
+          }
+          const maxDur = audioRef.current?.duration || duration || currentSongRef.current?.duration || Infinity;
+          const res = setLoopPointA(abLoopRef.current, getActiveTime(), maxDur);
+          if (!res.ok) return false;
+          setAbLoop(res.loop);
+          return true;
+        },
+        setLoopB: () => {
+          if (activeEngine === 'youtube') {
+            showToast('A–B loop is only available during Song (audio) playback.');
+            return false;
+          }
+          const maxDur = audioRef.current?.duration || duration || currentSongRef.current?.duration || Infinity;
+          const res = setLoopPointB(abLoopRef.current, getActiveTime(), maxDur);
+          if (!res.ok) {
+            if (res.reason === 'missing-a') showToast('Set point A first.');
+            else if (res.reason === 'b-before-a') showToast('Point B must be after point A.');
+            else if (res.reason === 'too-short') showToast('A–B loop must be at least 1 second.');
+            return false;
+          }
+          setAbLoop(res.loop);
+          return true;
+        },
+        clearLoop: () => {
+          setAbLoop(clearAbLoop());
+        },
       }}
     >
       {/* YouTube IFrame Engine (visible floating player, min 200x200) */}

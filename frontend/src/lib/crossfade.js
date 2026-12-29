@@ -30,9 +30,9 @@ export function isIosBrowser(nav = typeof navigator !== 'undefined' ? navigator 
   return nav.platform === 'MacIntel' && Number(nav.maxTouchPoints) > 1;
 }
 
-export function shouldCrossfade({ crossfadeSec, isYouTube, isIos, repeatOne, duration, currentTime }) {
+export function shouldCrossfade({ crossfadeSec, isYouTube, isIos, repeatOne, abLoopActive = false, duration, currentTime }) {
   if (!crossfadeSec || crossfadeSec <= 0) return false;
-  if (isYouTube || isIos || repeatOne) return false;
+  if (isYouTube || isIos || repeatOne || abLoopActive) return false;
   if (!Number.isFinite(duration) || !Number.isFinite(currentTime)) return false;
   if (duration <= crossfadeSec + 2) return false;
   return currentTime >= duration - crossfadeSec;

@@ -55,7 +55,7 @@ const VideoModeToggle = ({ className = '', compact = false }) => {
       data-testid="video-toggle"
       className={`inline-flex items-center gap-0.5 p-0.5 rounded-full bg-zinc-900/90 border border-zinc-800 ${className}`}
     >
-      {btn('audio', Headphones, 'Audio')}
+      {btn('audio', Headphones, 'Song')}
       {btn('video', Video, 'Video')}
     </div>
   );

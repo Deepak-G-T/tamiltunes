@@ -3,6 +3,7 @@
 
 const YT_URL_RE = /youtube\.com|youtu\.be|youtube-nocookie\.com/;
 const YT_ID_RE = /(?:embed\/|v=|vi=|\/v\/|youtu\.be\/|\/embed\/)([a-zA-Z0-9_-]{11})/;
+const VALID_YT_ID_RE = /^[a-zA-Z0-9_-]+$/;
 
 // YouTube-source song: its only playable thing is the YouTube embed (no separate audio stream).
 export const isYouTubeSource = (song) =>
@@ -13,8 +14,9 @@ export const isYouTubeSource = (song) =>
 
 export const getVideoId = (song) => {
   if (!song) return null;
-  if (song.videoId) return song.videoId;
-  if (song.youtubeId) return song.youtubeId;
+  if (song.videoMismatch === true) return null;
+  if (typeof song.videoId === 'string' && VALID_YT_ID_RE.test(song.videoId.trim())) return song.videoId.trim();
+  if (typeof song.youtubeId === 'string' && VALID_YT_ID_RE.test(song.youtubeId.trim())) return song.youtubeId.trim();
   if (typeof song.streamUrl === 'string') {
     const m = song.streamUrl.match(YT_ID_RE);
     if (m && m[1]) return m[1];
