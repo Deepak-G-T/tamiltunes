@@ -83,6 +83,7 @@ export async function generateSmartQueue({
     if (hit.expiresAt > now) {
       return {
         algo: effectiveAlgo,
+        seedFound: true,
         cached: true,
         stats: hit.stats,
         items: hit.items.map((it) => sanitizePublicSong(it, { includeExplain: allowExplain })),
@@ -97,7 +98,7 @@ export async function generateSmartQueue({
       || (await provider?.getSong?.(seedId).catch(() => null));
   }
   if (!seed) {
-    return { algo: effectiveAlgo, cached: false, stats: { poolSize: 0, untaggedMoodCount: 0 }, items: [] };
+    return { algo: effectiveAlgo, seedFound: false, cached: false, stats: { poolSize: 0, untaggedMoodCount: 0, upstreamCalls: 0 }, items: [] };
   }
 
   let rawItems = [];
@@ -139,6 +140,7 @@ export async function generateSmartQueue({
 
   return {
     algo: effectiveAlgo,
+    seedFound: true,
     cached: false,
     stats,
     items: withVideos.map((it) => sanitizePublicSong(it, { includeExplain: allowExplain })),

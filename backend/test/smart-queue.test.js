@@ -260,6 +260,36 @@ test('POST /api/events requires auth, dedupes play within 5s, and GET /api/music
     assert.equal(sk.status, 201);
     const jSk = await sk.json();
     assert.equal(jSk.signal, 'negative');
+
+    // Seed validation & 404 tests on GET /api/music/queue
+    const missingSeed = await fetch(`${base}/music/queue`);
+    assert.equal(missingSeed.status, 400);
+    assert.match((await missingSeed.json()).message, /missing/i);
+
+    const emptySeed = await fetch(`${base}/music/queue?seed=%20`);
+    assert.equal(emptySeed.status, 400);
+    assert.match((await emptySeed.json()).message, /missing/i);
+
+    for (const bad of ['bad$id!', 'dot.id', 'colon:id', 'x'.repeat(65)]) {
+      const badRes = await fetch(`${base}/music/queue?seed=${encodeURIComponent(bad)}`);
+      assert.equal(badRes.status, 400, `expected 400 for ${bad}`);
+      assert.match((await badRes.json()).message, /invalid characters/i);
+    }
+
+    const unknownRes = await fetch(`${base}/music/queue?seed=saavn_nonexistent_999`);
+    assert.equal(unknownRes.status, 404);
+    assert.equal((await unknownRes.json()).message, 'Seed song not found');
+
+    // Valid saavn_, yt_, and tt_ IDs seeded in db return 200
+    for (const id of ['saavn_Test-1', 'yt_Test_2', 'tt_trending_1']) {
+      await db.song.upsert({
+        where: { id },
+        create: { id, title: `Song ${id}`, artist: 'Anirudh Ravichander', language: 'tamil', duration: 200 },
+        update: {},
+      });
+      const okRes = await fetch(`${base}/music/queue?seed=${encodeURIComponent(id)}&limit=5`);
+      assert.equal(okRes.status, 200, `expected 200 for ${id}`);
+    }
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

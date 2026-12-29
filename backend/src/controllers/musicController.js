@@ -214,9 +214,13 @@ export const getHealth = async (req, res, next) => {
 
 export const getSmartQueue = async (req, res, next) => {
   try {
-    const seedId = String(req.query.seed || '').trim();
-    if (!seedId || !/^[\w.:-]{1,200}$/.test(seedId)) {
-      return res.status(400).json({ success: false, message: 'Valid seed song id is required' });
+    const rawSeed = req.query.seed;
+    if (typeof rawSeed !== 'string' || !rawSeed.trim()) {
+      return res.status(400).json({ success: false, message: 'seed query parameter is missing' });
+    }
+    const seedId = rawSeed.trim();
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(seedId)) {
+      return res.status(400).json({ success: false, message: 'seed has invalid characters' });
     }
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit || '20', 10) || 20));
     const explain = req.query.explain === '1' || req.query.explain === 'true';
@@ -230,6 +234,10 @@ export const getSmartQueue = async (req, res, next) => {
       explain,
       algo: algoParam,
     });
+
+    if (result.seedFound === false) {
+      return res.status(404).json({ success: false, message: 'Seed song not found' });
+    }
 
     if (req.user?.id) {
       res.set('Cache-Control', 'no-store');
