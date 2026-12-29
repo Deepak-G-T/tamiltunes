@@ -138,8 +138,14 @@ jobs:
 
       - name: Verify Node fallback when Python ML stops
         run: |
-          docker exec tamiltune-verify sh -c "kill -TERM \$(pgrep -f uvicorn)"
+          docker exec tamiltune-verify pkill -TERM -x uvicorn
           sleep 1
+          test "$(docker inspect -f '{{.State.Running}}' tamiltune-verify)" = "true"
+          if docker exec tamiltune-verify pgrep -x uvicorn >/dev/null 2>&1; then
+            echo "::error::uvicorn should have stopped"
+            exit 1
+          fi
+          curl -sf http://127.0.0.1:10000/api/health >/dev/null
           TOKEN=$(node -e "
             (async () => {
               const res = await fetch('http://127.0.0.1:10000/api/auth/login', {
