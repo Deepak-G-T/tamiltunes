@@ -2,7 +2,7 @@
 // 360x640 and 390x844 against a MOCK backend and a STUBBED YouTube IFrame API.
 // It does NOT exercise real YouTube playback or a real phone. See README.
 import { createRequire } from 'node:module';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -76,9 +76,15 @@ const check = (name, cond, detail = '') => {
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${cond ? '' : `  -> ${detail}`}`);
 };
 
+const isWin = process.platform === 'win32';
+
 const startServer = () =>
   new Promise((resolve, reject) => {
-    const p = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    const p = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: !isWin,
+      shell: isWin,
+    });
     let done = false;
     p.stdout.on('data', (d) => { if (!done && /127\.0\.0\.1:4173|Local/.test(d.toString())) { done = true; resolve(p); } });
     p.stderr.on('data', (d) => { if (!done) console.error(String(d)); });
@@ -221,7 +227,12 @@ try {
   results.push({ name: 'audit run', ok: false, detail: String(err) });
 } finally {
   await browser?.close();
-  if (server) { try { process.kill(-server.pid); } catch { /* already gone */ } } // kill npx AND its vite child
+  if (server?.pid) {
+    try {
+      if (isWin) execFileSync('taskkill', ['/pid', String(server.pid), '/T', '/F'], { stdio: 'ignore' });
+      else process.kill(-server.pid);
+    } catch { /* already gone */ }
+  }
 }
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} checks passed. Screenshots: ${OUT}`);
