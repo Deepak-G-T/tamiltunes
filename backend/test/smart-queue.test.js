@@ -332,3 +332,43 @@ test('Cross-ID-family dedupe collapses tt_ and saavn_ songs with same normalized
   const arabicMatches = candidates.filter((c) => normalizeTitle(c.title) === 'arabic kuthu');
   assert.equal(arabicMatches.length, 1, 'tt_ and saavn_ with same normalized title+artist must collapse to 1');
 });
+
+test('Same title with different artists survives, while reordered artist set collapses across tt_ and saavn_', async () => {
+  resetPoolCacheForTests();
+  const pool = [
+    { id: 'diff_1', title: 'Minnale', artist: 'Harris Jayaraj', language: 'tamil', playCount: 800 },
+    { id: 'diff_2', title: 'Minnale', artist: 'Ilaiyaraaja', language: 'tamil', playCount: 780 },
+    { id: 'tt_201', title: 'Naa Ready', artist: 'Vijay, Anirudh', language: 'tamil', playCount: 900 },
+    { id: 'saavn_201', title: 'Naa Ready (Slowed)', artist: 'Anirudh, Vijay', language: 'tamil', playCount: 850 },
+  ];
+  const { candidates } = await retrieveCandidates({
+    seed: { id: 'seed_other', title: 'Munbe Vaa', artist: 'A.R. Rahman', language: 'tamil' },
+    extraPool: pool,
+  });
+
+  const minnale = candidates.filter((c) => normalizeTitle(c.title) === 'minnale');
+  assert.equal(minnale.length, 2, 'two different songs with same title and different artists must both survive');
+
+  const naaReady = candidates.filter((c) => normalizeTitle(c.title) === 'naa ready');
+  assert.equal(naaReady.length, 1, 'Vijay, Anirudh vs Anirudh, Vijay across tt_ and saavn_ must collapse to 1');
+});
+
+test('Pool eviction never evicts protected seed songs', async () => {
+  resetPoolCacheForTests();
+  const items = Array.from({ length: 12 }, (_, i) => ({
+    id: `p_${i}`,
+    title: `Track ${i}`,
+    artist: 'Anirudh',
+    language: 'tamil',
+  }));
+  const { songs, stats } = await buildRetrievalPool({
+    seed: items[0],
+    extraPool: items,
+    maxPoolSize: 5,
+    protectedIds: new Set(['p_0', 'p_1']),
+  });
+  assert.equal(songs.length, 5);
+  assert.equal(songs.some((s) => s.id === 'p_0'), true, 'protected seed p_0 must never be evicted');
+  assert.equal(songs.some((s) => s.id === 'p_1'), true, 'protected seed p_1 must never be evicted');
+  assert.equal(stats.evictedCount, 7);
+});

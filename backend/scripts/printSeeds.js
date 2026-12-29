@@ -82,13 +82,17 @@ async function main() {
     resolvedSeeds.push({ query, seedSong });
   }
 
-  // 2. Build the retrieval pool ONCE and snapshot it so v1 and v2 use the exact same snapshot for every seed
+  // 2. Build the retrieval pool ONCE with cap 2000 (never evicting seed songs) and snapshot it
   resetPoolCacheForTests();
+  const seedSongs = resolvedSeeds.map((r) => r.seedSong).filter(Boolean);
+  const protectedSeedIds = new Set(seedSongs.map((s) => s.id));
   const { songs: builtPool, stats: poolBuildStats } = await buildRetrievalPool({
-    seed: resolvedSeeds.find((r) => r.seedSong)?.seedSong || null,
+    seed: seedSongs[0] || null,
     db,
     provider: musicService,
-    extraPool: resolvedSeeds.map((r) => r.seedSong).filter(Boolean),
+    extraPool: seedSongs,
+    maxPoolSize: 2000,
+    protectedIds: protectedSeedIds,
   });
   totalUpstreamCalls += poolBuildStats.upstreamCalls || 0;
   const poolSnapshot = builtPool.map((s) => ({ ...s }));
@@ -147,6 +151,7 @@ async function main() {
     `TamilTune Smart Queue Seed Report`,
     `Provider: ${musicService.activeProviderName}`,
     `Pool size: ${n}`,
+    `Evicted from pool: ${poolBuildStats.evictedCount || 0}`,
     `With composer: ${withComposer} (${pct(withComposer, n)})`,
     `With singers: ${withSingers} (${pct(withSingers, n)})`,
     `With year: ${withYear} (${pct(withYear, n)})`,

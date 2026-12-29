@@ -112,13 +112,22 @@ export function getCachedPoolSnapshot() {
   return [...poolCache.songs];
 }
 
-function addSongToMap(map, song) {
+function addSongToMap(map, song, { maxPoolSize = MAX_POOL_SIZE, protectedIds = new Set(), onEvict = null } = {}) {
   if (!song || !song.id || !isTamilTrack(song)) return;
   const existing = map.get(song.id);
   if (!existing) {
-    if (map.size >= MAX_POOL_SIZE) {
-      const oldestKey = map.keys().next().value;
-      if (oldestKey !== undefined) map.delete(oldestKey);
+    if (map.size >= maxPoolSize) {
+      let evictKey;
+      for (const k of map.keys()) {
+        if (!protectedIds.has(k)) {
+          evictKey = k;
+          break;
+        }
+      }
+      if (evictKey !== undefined) {
+        map.delete(evictKey);
+        onEvict?.();
+      }
     }
     map.set(song.id, { ...song });
   } else {
@@ -134,11 +143,30 @@ function addSongToMap(map, song) {
   }
 }
 
+export function creditedArtistsSet(song) {
+  return new Set([...splitPeople(song?.artist), ...splitPeople(song?.singers)]);
+}
+
+export function artistsOverlap(setA, setB) {
+  if (setA.size === 0 && setB.size === 0) return true;
+  for (const a of setA) {
+    if (setB.has(a)) return true;
+  }
+  return false;
+}
+
+export function isSameSongTitleAndArtist(a, b) {
+  const t1 = normalizeTitle(a?.title);
+  const t2 = normalizeTitle(b?.title);
+  if (!t1 || !t2 || t1 !== t2) return false;
+  return artistsOverlap(creditedArtistsSet(a), creditedArtistsSet(b));
+}
+
 export function dedupeIdentityKey(song) {
   const title = normalizeTitle(song?.title);
   if (!title) return '';
-  const artist = splitPeople(song?.artist || song?.singers)[0] || '';
-  return `${title}::${artist}`;
+  const artists = [...creditedArtistsSet(song)].sort().join(',');
+  return `${title}::${artists}`;
 }
 
 /**
@@ -151,20 +179,30 @@ export async function buildRetrievalPool({
   provider,
   now = Date.now(),
   extraPool = [],
+  maxPoolSize = MAX_POOL_SIZE,
+  protectedIds = new Set(),
 } = {}) {
   const byId = new Map();
+  let evictedCount = 0;
+  const protectedSet = new Set(protectedIds);
+  if (seed?.id) protectedSet.add(seed.id);
+  const addOpts = {
+    maxPoolSize,
+    protectedIds: protectedSet,
+    onEvict: () => { evictedCount += 1; },
+  };
 
   // 1. Seed from existing DB songs
   if (db?.song?.findMany) {
     try {
-      const dbSongs = await db.song.findMany({ take: 500 });
-      for (const s of dbSongs || []) addSongToMap(byId, s);
+      const dbSongs = await db.song.findMany({ take: maxPoolSize });
+      for (const s of dbSongs || []) addSongToMap(byId, s, addOpts);
     } catch { /* non-fatal */ }
   }
 
   // 2. Seed from caller-supplied cached/fixture pool & in-memory cache
-  for (const s of extraPool || []) addSongToMap(byId, s);
-  for (const s of poolCache.songs) addSongToMap(byId, s);
+  for (const s of extraPool || []) addSongToMap(byId, s, addOpts);
+  for (const s of poolCache.songs) addSongToMap(byId, s, addOpts);
 
   // 3. Up to MAX_UPSTREAM_CALLS (3) provider calls when cache is cold or seed needs neighbors
   let upstreamCalls = 0;
@@ -187,7 +225,7 @@ export async function buildRetrievalPool({
     if (feed && typeof feed === 'object') {
       for (const val of Object.values(feed)) {
         if (Array.isArray(val)) {
-          for (const s of val) addSongToMap(byId, s);
+          for (const s of val) addSongToMap(byId, s, addOpts);
         }
       }
     }
@@ -197,7 +235,7 @@ export async function buildRetrievalPool({
     const creatorQuery = splitPeople(seed.composer || seed.artist)[0];
     if (creatorQuery) {
       const res = await tryCall(() => provider.search?.(creatorQuery, 'songs'));
-      for (const s of res?.songs || []) addSongToMap(byId, s);
+      for (const s of res?.songs || []) addSongToMap(byId, s, addOpts);
     }
   }
 
@@ -205,7 +243,7 @@ export async function buildRetrievalPool({
     const albumQuery = String(seed.album || '').trim();
     if (albumQuery && albumQuery.toLowerCase() !== 'tamil single') {
       const res = await tryCall(() => provider.search?.(albumQuery, 'songs'));
-      for (const s of res?.songs || []) addSongToMap(byId, s);
+      for (const s of res?.songs || []) addSongToMap(byId, s, addOpts);
     }
   }
 
@@ -221,6 +259,7 @@ export async function buildRetrievalPool({
       poolSize: songs.length,
       untaggedMoodCount,
       upstreamCalls,
+      evictedCount,
       usedCachedFallback: upstreamFailed && poolCache.songs.length > 0,
     },
   };
@@ -350,18 +389,12 @@ export async function retrieveCandidates({
   // Sort by retrieval priority before deduping & capping at 200
   enriched.sort((a, b) => b._retrieval.retrievalPriority - a._retrieval.retrievalPriority);
 
-  // Dedupe versions and cross-ID-family duplicates (e.g. tt_ and saavn_ with same normalized title + artist)
-  const seenKeys = new Set();
-  const seedKey = dedupeIdentityKey(seed);
-  if (seedKey) seenKeys.add(seedKey);
-  if (seedNormTitle) seenKeys.add(seedNormTitle);
+  // Dedupe versions and cross-ID-family duplicates only when normalized title matches AND credited artist sets overlap
+  const kept = [seed];
   const deduped = [];
   for (const cand of enriched) {
-    const norm = normalizeTitle(cand.title);
-    const key = dedupeIdentityKey(cand);
-    if ((key && seenKeys.has(key)) || (norm && seenKeys.has(norm))) continue;
-    if (key) seenKeys.add(key);
-    if (norm) seenKeys.add(norm);
+    if (kept.some((k) => isSameSongTitleAndArtist(k, cand))) continue;
+    kept.push(cand);
     deduped.push(cand);
     if (deduped.length >= limit) break;
   }
