@@ -1,0 +1,149 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  ALBUM_RULE_VERSION,
+  TRACKLIST_CACHE_TTL_MS,
+  normalizeFilmName,
+  filmNamesMatch,
+  resolveCanonicalAlbum,
+  verifyAlbumTracksLazy,
+  resetTrackListCacheForTests,
+} from '../src/services/albums/canonicalAlbum.js';
+
+test('normalizeFilmName strips Tamil, OST, From, Vol, punctuation and matches transliteration variants', () => {
+  assert.equal(normalizeFilmName('Roja (Tamil)'), 'roja');
+  assert.equal(normalizeFilmName('Roja (Original Motion Picture Soundtrack)'), 'roja');
+  assert.equal(normalizeFilmName('From "Nayakan"'), 'nayakan');
+  assert.equal(normalizeFilmName('Vol. 2 - Gunaa!'), 'gunaa');
+  assert.equal(filmNamesMatch('Roja (Tamil)', 'Roja'), true);
+  assert.equal(filmNamesMatch('Vaaranam Aayiram', 'Varanam Ayiram'), true);
+
+  // Tamil-language album with "(Tamil)" must NOT be rejected as dubbed
+  const song = { id: 's1', title: 'Pudhu Vellai Mazhai', artist: 'Sujatha', language: 'tamil' };
+  const res = resolveCanonicalAlbum(song, [
+    {
+      albumId: 'alb_roja',
+      albumName: 'Roja (Tamil)',
+      year: 1992,
+      label: 'Lahari Music',
+      language: 'tamil',
+      tracks: [{ title: 'Pudhu Vellai Mazhai' }],
+    },
+  ]);
+  assert.equal(res.status, 'verified');
+  assert.equal(res.albumId, 'alb_roja');
+  assert.equal(res.albumRuleVersion, ALBUM_RULE_VERSION);
+});
+
+test('Rejects compilation, jukebox, remix, dubbed-language, and English-soundtrack candidates', () => {
+  const song = { id: 's2', title: 'Vaseegara (From "Minnale")', artist: 'Bombay Jayashri', language: 'tamil' };
+  const res = resolveCanonicalAlbum(song, [
+    { albumId: 'c1', albumName: '2 - In - 1 Hits Of Maddy', year: 2001, tracks: [{ title: 'Vaseegara' }] },
+    { albumId: 'c2', albumName: 'Best of Harris Jayaraj Jukebox', year: 2010, tracks: [{ title: 'Vaseegara' }] },
+    { albumId: 'c3', albumName: 'Minnale (Hindi)', year: 2001, language: 'hindi', tracks: [{ title: 'Vaseegara' }] },
+    { albumId: 'c4', albumName: 'Minnale Remix', year: 2015, tracks: [{ title: 'Vaseegara' }] },
+    { albumId: 'c5', albumName: 'Minnale', year: 2001, label: 'English Soundtrack', tracks: [{ title: 'Vaseegara' }] },
+    { albumId: 'ost1', albumName: 'Minnale', year: 2001, label: 'Saregama', language: 'tamil', tracks: [{ title: 'Vaseegara' }] },
+  ]);
+  assert.equal(res.status, 'verified');
+  assert.equal(res.albumId, 'ost1');
+  assert.ok(res.reasons.some((r) => r.startsWith('rejected_compilation:')));
+  assert.ok(res.reasons.some((r) => r.startsWith('rejected_dubbed_language:')));
+  assert.ok(res.reasons.some((r) => r.startsWith('rejected_english_soundtrack:')));
+});
+
+test('Requires song in album provider track list and picks earliest year then official label', () => {
+  const song = { id: 's3', title: 'Ninnukori Varanam', artist: 'Chitra', language: 'tamil' };
+  const res = resolveCanonicalAlbum(song, [
+    {
+      albumId: 'wrong_tracks',
+      albumName: 'Agni Natchathiram',
+      year: 1988,
+      label: 'Echo',
+      tracks: [{ title: 'Raja Rajadhi' }],
+    },
+    {
+      albumId: 'reissue_2022',
+      albumName: 'Agni Natchathiram',
+      year: 2022,
+      label: 'Some Label',
+      tracks: [{ title: 'Ninnukori Varanam' }],
+    },
+    {
+      albumId: 'orig_1988_unofficial',
+      albumName: 'Agni Natchathiram',
+      year: 1988,
+      label: '',
+      tracks: [{ title: 'Ninnukori Varanam' }],
+    },
+    {
+      albumId: 'orig_1988_official',
+      albumName: 'Agni Natchathiram',
+      year: 1988,
+      label: 'Echo',
+      tracks: [{ title: 'Ninnukori Varanam' }],
+    },
+  ]);
+
+  assert.equal(res.status, 'verified');
+  assert.equal(res.albumId, 'orig_1988_official');
+  assert.equal(res.year, 1988);
+  assert.ok(res.reasons.some((r) => r.startsWith('rejected_not_in_track_list:')));
+});
+
+test('Indie / single songs receive status "single" with filmName null and are never forced into a film', () => {
+  const enjoy = { id: 'ind1', title: 'Enjoy Enjaami', artist: 'Dhee, Arivu', album: 'Enjoy Enjaami', language: 'tamil', year: 2021 };
+  const r1 = resolveCanonicalAlbum(enjoy, [{ albumId: 'a_ind1', albumName: 'Enjoy Enjaami', year: 2021, tracks: [{ title: 'Enjoy Enjaami' }] }]);
+  assert.equal(r1.status, 'single');
+  assert.equal(r1.filmName, null);
+
+  const katchi = { id: 'ind2', title: 'Katchi Sera (From "Think Indie")', artist: 'Sai Abhyankkar', album: 'Katchi Sera (From "Think Indie")', language: 'tamil', year: 2024 };
+  const r2 = resolveCanonicalAlbum(katchi, [{ albumId: 'a_ind2', albumName: 'Katchi Sera (From "Think Indie")', year: 2024, tracks: [{ title: 'Katchi Sera' }] }]);
+  assert.equal(r2.status, 'single');
+  assert.equal(r2.filmName, null);
+});
+
+test('verifyAlbumTracksLazy caps at 10 provider calls per batch and caches 30 days', async () => {
+  resetTrackListCacheForTests();
+  let calls = 0;
+  let sleeps = 0;
+  const mockProvider = {
+    getAlbum: async (id) => {
+      calls += 1;
+      return { id, year: 2023, label: 'Sony Music', songs: [{ title: `Song ${id}` }] };
+    },
+  };
+  const albums = Array.from({ length: 14 }, (_, i) => ({ albumId: `alb_${i}`, albumName: `Film ${i}` }));
+  const t0 = 1_700_000_000_000;
+
+  const b1 = await verifyAlbumTracksLazy({
+    albums,
+    provider: mockProvider,
+    maxPerBatch: 10,
+    rateLimitMs: 5,
+    now: t0,
+    sleepFn: async () => { sleeps += 1; },
+  });
+  assert.equal(b1.providerCalls, 10);
+  assert.equal(calls, 10);
+  assert.equal(sleeps, 9);
+
+  // Within 30 days, cached albums hit cache (0 calls for those 10)
+  const b2 = await verifyAlbumTracksLazy({
+    albums: albums.slice(0, 10),
+    provider: mockProvider,
+    now: t0 + 1000,
+    rateLimitMs: 0,
+  });
+  assert.equal(b2.providerCalls, 0);
+  assert.equal(b2.cacheHits, 10);
+
+  // After 30 days, cache expires
+  const b3 = await verifyAlbumTracksLazy({
+    albums: albums.slice(0, 2),
+    provider: mockProvider,
+    now: t0 + TRACKLIST_CACHE_TTL_MS + 1,
+    rateLimitMs: 0,
+  });
+  assert.equal(b3.providerCalls, 2);
+});

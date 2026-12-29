@@ -1,0 +1,347 @@
+/**
+ * Canonical Film Album Resolver
+ * Links Tamil songs to their original film OST album or marks them single/unverified/conflict.
+ * Zero per-song hardcoding in rules; overrides live in data/albumOverrides.json (Step 2).
+ */
+
+export const ALBUM_RULE_VERSION = 1;
+export const TRACKLIST_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const MAX_TRACKLIST_BATCH = 10;
+
+const COMPILATION_RE = /\b(compilation|jukebox|best\s+of|greatest\s+hits|hits\s+of|2\s*-?\s*in\s*-?\s*1|golden\s+classic|love\s+notes|lullabies|tribute|mashup|megamix|dj\s+mix|remix|edm\s+version|cover\s+version|unplugged|lo-?fi|slowed|reverb|karaoke|instrumental|vol\.?\s*\d+|volume\s+\d+|non-?stop|top\s+\d+|super\s*hits|evergreen\s+hits)\b/i;
+const DUBBED_LANG_RE = /\b(hindi|telugu|malayalam|kannada|bengali|bhojpuri|marathi|punjabi|gujarati|dubbed)\b/i;
+const ENGLISH_SOUNDTRACK_RE = /\benglish\s+(?:soundtrack|ost|motion\s+picture|version)\b/i;
+const INDIE_CUE_RE = /\b(think\s+indie|indie\s+single|independent\s+single)\b/i;
+
+const OFFICIAL_LABELS = new Set([
+  'sony music',
+  'sony music india',
+  'sony music south',
+  'think music',
+  't-series',
+  'lahari music',
+  'saregama',
+  'saregama tamil',
+  'aditya music',
+  'sun pictures',
+  'wunderbar studios',
+  'muzik 247',
+  'dillywood',
+  'divo',
+  'ayngaran',
+  'pyramid',
+  'echo',
+  'agi music',
+  'five star audio',
+  'star music',
+]);
+
+const trackListCache = new Map(); // albumId -> { tracks, expiresAt }
+
+export function resetTrackListCacheForTests() {
+  trackListCache.clear();
+}
+
+export function normalizeText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/&amp;|&/g, ' and ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeSongTitle(title) {
+  return String(title || '')
+    .replace(/&quot;|&#039;|&amp;/g, ' ')
+    .replace(/\(from\s+["']?[^)"']+["']?\)/gi, '')
+    .replace(/\[from\s+["']?[^\]"']+["']?\]/gi, '')
+    .replace(/\s*-\s*from\s+["']?[^"']+["']?$/gi, '')
+    .replace(/\([^)]*(?:remix|lo-?fi|slowed|reverb|unplugged|acoustic|karaoke|instrumental|edm|version)[^)]*\)/gi, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractFromFilmCue(title) {
+  const m = String(title || '').match(/(?:\(|\[|\b)from\s+["']?([^)"'\]]+)["']?(?:\)|\])?/i);
+  return m ? m[1].trim() : '';
+}
+
+/**
+ * Normalize a film / OST album name:
+ * strips "(Tamil)", "(Original Motion Picture Soundtrack)", "From ...", "Vol. N", punctuation.
+ * Tamil-language "(Tamil)" is stripped cleanly and NOT treated as dubbed.
+ */
+export function normalizeFilmName(name) {
+  let s = String(name || '')
+    .replace(/&quot;|&#039;/g, '"')
+    .replace(/&amp;/g, '&');
+
+  // Extract inner film name if wrapped as From "..."
+  const fromCue = extractFromFilmCue(s);
+  if (fromCue && /^from\s+/i.test(s.trim())) {
+    s = fromCue;
+  }
+
+  s = s
+    .replace(/\((?:tamil|original\s+motion\s+picture\s+soundtrack|ost|soundtrack|motion\s+picture\s+soundtrack|deluxe|remastered|special\s+edition)\)/gi, ' ')
+    .replace(/\[(?:tamil|original\s+motion\s+picture\s+soundtrack|ost|soundtrack)\]/gi, ' ')
+    .replace(/\boriginal\s+motion\s+picture\s+soundtrack\b/gi, ' ')
+    .replace(/\bvol(?:ume)?\.?\s*\d+\b/gi, ' ')
+    .replace(/\bfrom\s+["']?([^"']+)["']?/gi, '$1')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return s;
+}
+
+/** Loose transliteration key so "Vaaranam Aayiram" matches "Varanam Ayiram". */
+export function looseTranslitKey(name) {
+  const norm = normalizeFilmName(name);
+  if (!norm) return '';
+  return norm
+    .replace(/aa+/g, 'a')
+    .replace(/ee+/g, 'i')
+    .replace(/ii+/g, 'i')
+    .replace(/oo+/g, 'u')
+    .replace(/uu+/g, 'u')
+    .replace(/zh/g, 'l')
+    .replace(/th/g, 't')
+    .replace(/dh/g, 'd')
+    .replace(/sh/g, 's')
+    .replace(/ph/g, 'f')
+    .replace(/ck/g, 'k')
+    .replace(/(.)\1+/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function filmNamesMatch(a, b) {
+  const na = normalizeFilmName(a);
+  const nb = normalizeFilmName(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const la = looseTranslitKey(a);
+  const lb = looseTranslitKey(b);
+  return Boolean(la && lb && la === lb);
+}
+
+function parseYear(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const m = String(v).match(/\b(19\d\d|20\d\d)\b/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  return y >= 1900 && y <= 2100 ? y : null;
+}
+
+function isOfficialLabel(label) {
+  const norm = normalizeText(label);
+  if (!norm) return false;
+  for (const official of OFFICIAL_LABELS) {
+    if (norm === official || norm.includes(official)) return true;
+  }
+  return false;
+}
+
+function trackAppearsInAlbum(song, candidate) {
+  const tracks = candidate?.tracks || candidate?.songs;
+  if (!Array.isArray(tracks)) return { checked: false, found: true };
+  const targetTitle = normalizeSongTitle(song?.title);
+  if (!targetTitle) return { checked: true, found: false };
+
+  const found = tracks.some((t) => {
+    const tTitle = normalizeSongTitle(typeof t === 'string' ? t : t?.title || t?.name);
+    if (!tTitle) return false;
+    return tTitle === targetTitle || tTitle.includes(targetTitle) || targetTitle.includes(tTitle);
+  });
+  return { checked: true, found };
+}
+
+function classifyCandidateRejection(candidate) {
+  const name = String(candidate?.albumName || candidate?.name || candidate?.album || '');
+  const label = String(candidate?.label || '');
+  const lang = String(candidate?.language || '').toLowerCase().trim();
+
+  if (COMPILATION_RE.test(name)) return 'rejected_compilation';
+  if (DUBBED_LANG_RE.test(name)) return 'rejected_dubbed_language';
+  if (lang && lang !== 'tamil' && lang !== 'unknown') return 'rejected_non_tamil_language';
+  if (ENGLISH_SOUNDTRACK_RE.test(name) || ENGLISH_SOUNDTRACK_RE.test(label)) return 'rejected_english_soundtrack';
+  return null;
+}
+
+function isIndieSingleSong(song, validCandidates) {
+  const rawAlbum = String(song?.album || '');
+  const titleCue = extractFromFilmCue(song?.title);
+  if (INDIE_CUE_RE.test(rawAlbum) || INDIE_CUE_RE.test(String(song?.title || ''))) {
+    return !titleCue || INDIE_CUE_RE.test(titleCue);
+  }
+  const normTitle = normalizeSongTitle(song?.title);
+  const normAlbum = normalizeFilmName(rawAlbum);
+  if (!titleCue && normTitle && normAlbum && normTitle === normAlbum) {
+    // Self-titled single unless a verified multi-track film OST says otherwise
+    const hasMultiTrackFilm = validCandidates.some((c) => {
+      const tracks = c?.tracks || c?.songs;
+      return Array.isArray(tracks) && tracks.length >= 3 && !filmNamesMatch(c.albumName || c.name, song?.title);
+    });
+    if (!hasMultiTrackFilm) return true;
+  }
+  return false;
+}
+
+/**
+ * Resolve the canonical film album for a song from candidate albums.
+ * @param {object} song
+ * @param {Array<object>} candidates
+ * @param {object} [opts] Optional { itunesMatch, override, corpusHint }
+ */
+export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
+  const reasons = [];
+  const list = Array.isArray(candidates) ? candidates : [];
+
+  // 1. Filter candidates by compilation/dubbed/English-soundtrack/track-list rules
+  const valid = [];
+  for (const cand of list) {
+    const rej = classifyCandidateRejection(cand);
+    if (rej) {
+      reasons.push(`${rej}:${cand.albumName || cand.name || cand.albumId || 'unknown'}`);
+      continue;
+    }
+    const tl = trackAppearsInAlbum(song, cand);
+    if (tl.checked && !tl.found) {
+      reasons.push(`rejected_not_in_track_list:${cand.albumName || cand.name || cand.albumId || 'unknown'}`);
+      continue;
+    }
+    valid.push({ ...cand, _trackListVerified: tl.checked && tl.found });
+  }
+
+  // 2. Indie / single check (never force indie into a film)
+  if (isIndieSingleSong(song, valid)) {
+    const first = valid[0] || list[0] || {};
+    return {
+      albumId: first.albumId || first.id || song?.albumId || null,
+      albumName: first.albumName || first.name || song?.album || null,
+      filmName: null,
+      year: parseYear(first.year) || parseYear(song?.year),
+      label: first.label || song?.label || null,
+      artwork: first.artwork || first.image || song?.image || null,
+      status: 'single',
+      albumRuleVersion: ALBUM_RULE_VERSION,
+      reasons: [...reasons, 'indie_or_single'],
+    };
+  }
+
+  if (valid.length === 0) {
+    return {
+      albumId: song?.albumId || null,
+      albumName: song?.album || null,
+      filmName: null,
+      year: parseYear(song?.year),
+      label: song?.label || null,
+      artwork: song?.image || null,
+      status: 'unverified',
+      albumRuleVersion: ALBUM_RULE_VERSION,
+      reasons: [...reasons, 'no_valid_ost_candidate'],
+    };
+  }
+
+  // 3. Rank valid candidates: film cue / OST match -> earliest year -> official label
+  const cueFilm = extractFromFilmCue(song?.title) || opts?.corpusHint?.movie || '';
+  valid.sort((a, b) => {
+    const aName = a.albumName || a.name || a.album || '';
+    const bName = b.albumName || b.name || b.album || '';
+    const aCue = cueFilm ? (filmNamesMatch(aName, cueFilm) ? 1 : 0) : 0;
+    const bCue = cueFilm ? (filmNamesMatch(bName, cueFilm) ? 1 : 0) : 0;
+    if (bCue !== aCue) return bCue - aCue;
+
+    const aYear = parseYear(a.year) ?? 9999;
+    const bYear = parseYear(b.year) ?? 9999;
+    if (aYear !== bYear) return aYear - bYear;
+
+    const aOff = isOfficialLabel(a.label) ? 1 : 0;
+    const bOff = isOfficialLabel(b.label) ? 1 : 0;
+    if (bOff !== aOff) return bOff - aOff;
+
+    const aLbl = a.label ? 1 : 0;
+    const bLbl = b.label ? 1 : 0;
+    return bLbl - aLbl;
+  });
+
+  const best = valid[0];
+  const bestName = best.albumName || best.name || best.album || '';
+  const filmName = best.filmName || normalizeFilmName(bestName) || null;
+  const bestYear = parseYear(best.year) || parseYear(song?.year);
+
+  const hasTrackEvidence = best._trackListVerified === true;
+  const status = hasTrackEvidence ? 'verified' : 'unverified';
+  if (hasTrackEvidence) reasons.push('track_list_verified');
+  else reasons.push('missing_track_list_verification');
+
+  if (isOfficialLabel(best.label)) reasons.push('official_label');
+
+  return {
+    albumId: best.albumId || best.id || null,
+    albumName: bestName || null,
+    filmName: best.filmName || bestName.replace(/\((?:tamil|original\s+motion\s+picture\s+soundtrack|ost)\)/gi, '').trim() || filmName,
+    year: bestYear,
+    label: best.label || null,
+    artwork: best.artwork || best.image || song?.image || null,
+    status,
+    albumRuleVersion: ALBUM_RULE_VERSION,
+    reasons,
+  };
+}
+
+const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Lazy background track-list verification (max 10 provider calls/batch, 30-day cache).
+ * Never called synchronously in request paths.
+ */
+export async function verifyAlbumTracksLazy({
+  albums = [],
+  provider = null,
+  maxPerBatch = MAX_TRACKLIST_BATCH,
+  rateLimitMs = 80,
+  cacheTtlMs = TRACKLIST_CACHE_TTL_MS,
+  now = Date.now(),
+  sleepFn = defaultSleep,
+} = {}) {
+  if (!provider || typeof provider.getAlbum !== 'function') {
+    return { providerCalls: 0, cacheHits: 0, verified: [] };
+  }
+  const cap = Math.min(MAX_TRACKLIST_BATCH, Math.max(0, Number(maxPerBatch) || MAX_TRACKLIST_BATCH));
+  let providerCalls = 0;
+  let cacheHits = 0;
+  const verified = [];
+
+  for (const album of albums) {
+    const albumId = album?.albumId || album?.id;
+    if (!albumId) continue;
+
+    const cached = trackListCache.get(albumId);
+    if (cached && cached.expiresAt > now) {
+      cacheHits += 1;
+      verified.push({ ...album, tracks: cached.tracks });
+      continue;
+    }
+
+    if (providerCalls >= cap) break;
+    if (providerCalls > 0 && rateLimitMs > 0) await sleepFn(rateLimitMs);
+
+    providerCalls += 1;
+    try {
+      const detail = await provider.getAlbum(albumId);
+      const tracks = detail?.songs || detail?.tracks || [];
+      trackListCache.set(albumId, { tracks, expiresAt: now + cacheTtlMs });
+      verified.push({ ...album, tracks, label: album.label || detail?.label, year: album.year || detail?.year });
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  return { providerCalls, cacheHits, verified };
+}
