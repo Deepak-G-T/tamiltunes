@@ -158,8 +158,8 @@ export function createPrismaSignals(prisma) {
         take: 1500,
         orderBy: { playedAt: 'desc' },
       }).catch(() => []);
-      const favGroups = await prisma.favorite.groupBy({ by: ['songId'], _count: { _all: true }, take: 200 }).catch(() => []);
-      const plGroups = await prisma.playlistSong.groupBy({ by: ['songId'], _count: { _all: true }, take: 200 }).catch(() => []);
+      const favGroups = await prisma.favorite.groupBy({ by: ['songId'], _count: { _all: true }, orderBy: { _count: { songId: 'desc' } }, take: 200 }).catch(() => []);
+      const plGroups = await prisma.playlistSong.groupBy({ by: ['songId'], _count: { _all: true }, orderBy: { _count: { songId: 'desc' } }, take: 200 }).catch(() => []);
       return {
         events,
         favoritesCount: new Map(favGroups.map((r) => [r.songId, r._count._all])),
@@ -171,13 +171,18 @@ export function createPrismaSignals(prisma) {
       const [historyRows, favRows, eventRows, plRows] = await Promise.all([
         prisma.listeningHistory.findMany({ where: { userId }, orderBy: { playedAt: 'desc' }, take: 80, include: { song: true } }).catch(() => []),
         prisma.favorite.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 80, include: { song: true } }).catch(() => []),
-        prisma.playEvent.findMany({ where: { userId, playedAt: { gte: since(WINDOWS.tasteDays, now) } }, orderBy: { playedAt: 'desc' }, take: 250, include: { song: true } }).catch(() => []),
+        prisma.playEvent.findMany({ where: { userId, playedAt: { gte: since(WINDOWS.tasteDays, now) } }, orderBy: { playedAt: 'desc' }, take: 250 }).catch(() => []),
         prisma.playlist.findMany({ where: { userId }, take: 15, include: { songs: { take: 30, include: { song: true } } } }).catch(() => []),
       ]);
+      const eventSongIds = [...new Set(eventRows.map((e) => e.songId).filter(Boolean))];
+      const eventSongs = eventSongIds.length && prisma.song?.findMany
+        ? await prisma.song.findMany({ where: { id: { in: eventSongIds } } }).catch(() => [])
+        : [];
+      const eventSongMap = new Map(eventSongs.map((s) => [s.id, s]));
       return {
         history: historyRows.map((h) => ({ ...h, song: toFeedSong(h.song) })).filter((h) => h.song),
         favorites: favRows.map((f) => ({ ...f, song: toFeedSong(f.song) })).filter((f) => f.song),
-        playEvents: eventRows.map((e) => ({ ...e, song: toFeedSong(e.song) })),
+        playEvents: eventRows.map((e) => ({ ...e, song: toFeedSong(eventSongMap.get(e.songId) || null) })),
         playlists: plRows.map((p) => ({ ...p, songs: (p.songs || []).map((ps) => toFeedSong(ps.song)).filter(Boolean) })),
       };
     },
