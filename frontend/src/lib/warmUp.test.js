@@ -35,7 +35,9 @@ describe('server warm-up', () => {
   it('never throws: offline, a refused connection or a missing fetch just does nothing', async () => {
     expect(await warmUpServer({ fetchFn: async () => { throw new Error('offline'); }, now: 20_000_000 })).toBe(false);
     resetWarmUpForTests();
-    expect(await warmUpServer({ fetchFn: undefined, now: 30_000_000 })).toBe(false);
+    expect(await warmUpServer({ fetchFn: async () => { throw new TypeError('Failed to fetch'); }, now: 25_000_000 })).toBe(false);
+    resetWarmUpForTests();
+    expect(await warmUpServer({ fetchFn: null, now: 30_000_000 })).toBe(false);
   });
   it('pings at start and again when the app comes back to the front, and can stop', async () => {
     const calls = [];

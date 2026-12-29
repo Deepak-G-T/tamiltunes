@@ -11,8 +11,8 @@ await initDb();
 musicService.setProvider('mock');
 const CLIENT = 'test-web-client.apps.googleusercontent.com';
 const ANDROID = 'test-android-client.apps.googleusercontent.com';
-const ADMIN_EMAIL = 'owner.admin@example.com';
 const tag = Math.random().toString(36).slice(2, 7);
+const ADMIN_EMAIL = `owner.admin.${tag}@example.com`;
 
 // ---- a fake Google: our own RSA key, published as the "Google keys"
 const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });

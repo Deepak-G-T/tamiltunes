@@ -160,7 +160,7 @@ try {
   const songId = 'test_song_' + Math.random().toString(36).substring(2, 8);
   await db.song.upsert({
     where: { id: songId },
-    create: { title: 'Test Melody', artist: 'Test Singer', movie: 'Test Movie' },
+    create: { id: songId, title: 'Test Melody', artist: 'Test Singer', movie: 'Test Movie' },
     update: {}
   });
 

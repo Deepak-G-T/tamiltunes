@@ -11,8 +11,10 @@ export const discoveryApi = {
     api.post('/discovery/mood-session', { mood, intensity, journeySteps, excludeIds }).then((r) => r.data.data),
   getMemories: (q = '') => api.get('/discovery/memories', { params: q ? { q } : {} }).then((r) => r.data.data),
   getTimeMachine: (params = {}) => api.get('/discovery/time-machine', { params }).then((r) => r.data.data),
-  askAssistant: (message, currentTrackId = null) =>
-    api.post('/discovery/assistant', { message, currentTrackId }).then((r) => r.data.data),
+  askAssistant: (message, currentTrackId = null, { sessionId = null, reset = false, filterPatch = null } = {}) =>
+    api.post('/discovery/assistant', { message, currentTrackId, sessionId, reset, filterPatch }).then((r) => r.data.data),
+  resetAssistantSession: (sessionId = null) =>
+    api.delete('/discovery/assistant/session', { data: { sessionId } }).then((r) => r.data),
   getLivingPlaylist: (mood = null) =>
     api.get('/discovery/living-playlist', { params: mood ? { mood } : {} }).then((r) => r.data.data),
   getPreferences: () => api.get('/discovery/preferences').then((r) => r.data.data),

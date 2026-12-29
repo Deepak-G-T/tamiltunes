@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import app from '../src/app.js';
 import { initDb, db } from '../src/prisma/client.js';
-import { config } from '../src/config/env.js';
+import { config, parseRequireLogin } from '../src/config/env.js';
 import { musicService } from '../src/services/music/providerManager.js';
 import jwt from 'jsonwebtoken';
 
@@ -148,6 +148,26 @@ try {
 
   const healthRaw = await fetch(`${BASE}/health`);
   assert.equal(healthRaw.headers.get('x-robots-tag'), 'noindex, nofollow', 'X-Robots-Tag prevents search engine indexing');
+  const healthJson = await healthRaw.json();
+  assert.equal(healthJson.status, 'ok');
+  assert.equal(healthJson.databaseUrl, undefined, '/health never exposes databaseUrl');
+
+  // 7. Local-dev-only guest mode & production auth protection
+  assert.equal(parseRequireLogin({ NODE_ENV: 'development' }), false, 'development defaults to guest access');
+  assert.equal(parseRequireLogin({ NODE_ENV: 'development', REQUIRE_LOGIN: 'true' }), true, 'REQUIRE_LOGIN=true overrides development default');
+  assert.equal(parseRequireLogin({ NODE_ENV: 'production' }), true, 'production always defaults to requireLogin=true');
+  assert.equal(parseRequireLogin({ NODE_ENV: 'test' }), true, 'test env defaults to requireLogin=true');
+
+  config.requireLogin = false;
+  const guestAssistant = await call('POST', '/discovery/assistant', {
+    body: { message: 'Play Vijay songs', sessionId: 'guest_sess_1' }
+  });
+  assert.equal(guestAssistant.status, 200, 'guest can use /api/discovery/assistant when requireLogin=false');
+  const guestAdmin = await call('GET', '/admin/users');
+  assert.equal(guestAdmin.status, 401, 'guest cannot access /api/admin/users even when requireLogin=false');
+  const guestFeedback = await call('GET', '/discovery/feedback');
+  assert.equal(guestFeedback.status, 401, 'guest cannot access user-owned /api/discovery/feedback');
+  config.requireLogin = true;
 
   // Clean up throwaway user if delete method exists
   if (typeof db.user.delete === 'function') {

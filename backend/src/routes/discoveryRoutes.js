@@ -11,6 +11,7 @@ import {
   getMusicMemories,
   getTimeMachine,
   postDiscoveryAssistant,
+  deleteAssistantSession,
   getLivingPlaylist,
   getPreferences,
   updatePreferences,
@@ -26,6 +27,7 @@ router.get('/song-dna/:trackId', optionalAuth, getSongDna);
 router.get('/time-machine', optionalAuth, getTimeMachine);
 router.get('/living-playlist', optionalAuth, getLivingPlaylist);
 router.post('/assistant', optionalAuth, postDiscoveryAssistant);
+router.delete('/assistant/session', optionalAuth, deleteAssistantSession);
 
 // User-owned & consent-gated endpoints
 router.get('/feedback', requireAuth, getDiscoveryFeedback);

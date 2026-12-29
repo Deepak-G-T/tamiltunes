@@ -71,7 +71,22 @@ const Login = () => {
     >
       <FormError>{error}</FormError>
       {!configured ? (
-        <p role="alert" data-testid="google-not-configured" className="text-sm text-amber-300 text-center">Google sign-in is not set up for this build yet.</p>
+        <div className="space-y-3 text-center">
+          <p role="alert" data-testid="google-not-configured" className="text-sm text-amber-300 text-center">Google sign-in is not set up for this build yet.</p>
+          {import.meta.env.DEV && import.meta.env.MODE === 'development' && (
+            <button
+              type="button"
+              data-testid="dev-guest-continue"
+              onClick={() => {
+                localStorage.setItem('tamiltunes_require_login', 'false');
+                navigate(redirectParam && redirectParam !== '/login' ? redirectParam : '/discovery', { replace: true });
+              }}
+              className="press w-full min-h-11 rounded-full bg-white/10 hover:bg-white/15 text-white text-sm font-semibold"
+            >
+              Continue as Guest (Local Dev)
+            </button>
+          )}
+        </div>
       ) : native ? (
         <button type="button" onClick={nativeSignIn} disabled={busy} data-testid="google-signin"
           className="press w-full min-h-12 inline-flex items-center justify-center gap-3 rounded-full bg-white text-black font-semibold text-sm disabled:opacity-60">

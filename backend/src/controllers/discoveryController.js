@@ -14,7 +14,7 @@ import { buildCatalogueAuditReport, isStagingDiagnosticsEnabled } from '../servi
 import { MOOD_UNIVERSE, buildMoodJourney, classifyTrackMoods, filterStrictTamilTracks, resolveMood } from '../services/discovery/moodUniverse.js';
 import { buildSongDna } from '../services/discovery/songDna.js';
 import { analyzeMusicMemory, buildTimeMachine } from '../services/discovery/memoryAndTimeMachine.js';
-import { generateLivingPlaylist, runDiscoveryAssistant } from '../services/discovery/livingPlaylistAndAssistant.js';
+import { generateLivingPlaylist, runDiscoveryAssistant, resetAssistantSession } from '../services/discovery/livingPlaylistAndAssistant.js';
 
 const VALID_FEEDBACK = new Set(['like', 'unlike', 'skip', 'hide', 'replay', 'queue']);
 
@@ -383,6 +383,9 @@ export const postDiscoveryAssistant = async (req, res, next) => {
   try {
     const userId = req.user?.id || null;
     const message = String(req.body?.message || '').trim();
+    const reset = Boolean(req.body?.reset);
+    const filterPatch = req.body?.filterPatch && typeof req.body.filterPatch === 'object' ? req.body.filterPatch : null;
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim().slice(0, 80) : null;
     if (!message || message.length > 300) {
       return res.status(400).json({ success: false, message: 'Message must be 1-300 characters' });
     }
@@ -390,6 +393,9 @@ export const postDiscoveryAssistant = async (req, res, next) => {
     const { songs, songsById, seedTrack, history, playEvents, favorites } = await loadCatalogAndUserContext(userId, currentTrackId);
     const data = await runDiscoveryAssistant({
       userId,
+      sessionId,
+      reset,
+      filterPatch,
       message,
       catalog: songs,
       currentTrack: seedTrack,
@@ -397,11 +403,24 @@ export const postDiscoveryAssistant = async (req, res, next) => {
       playEvents,
       favorites,
       songsById,
+      searchTracksFn: async (q) => {
+        const res = await musicService.searchTracks(q, { limit: 20, lang: 'tamil' });
+        const list = res?.results || res?.songs || [];
+        return list.map(normalizeDiscoveryTrack).filter((s) => s?.id);
+      },
     });
     res.json({ success: true, data });
   } catch (err) {
     next(err);
   }
+};
+
+export const deleteAssistantSession = async (req, res) => {
+  const userId = req.user?.id || null;
+  const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim().slice(0, 80) : null;
+  const sessionKey = userId ? `user:${userId}` : sessionId ? `anon:${sessionId}` : null;
+  if (sessionKey) resetAssistantSession(sessionKey);
+  res.json({ success: true, message: 'Conversation reset.' });
 };
 
 export const getLivingPlaylist = async (req, res, next) => {

@@ -8,62 +8,49 @@ vi.mock('../context/AudioContext', () => ({
   useAudio: () => ({
     currentSong: { id: 's1', title: 'Munbe Vaa', artist: 'Shreya Ghoshal' },
     playSong: vi.fn(),
+    updateDiscoveryQueue: vi.fn(),
     addToQueue: vi.fn(),
     showToast: vi.fn(),
+    playbackError: null,
   }),
 }));
 
 vi.mock('../services/discoveryApi', () => ({
   discoveryApi: {
-    getHome: vi.fn().mockResolvedValue({ moods: [], recommendedForYou: [] }),
-    getPreferences: vi.fn().mockResolvedValue({
-      personalizationConsent: true,
-      preferredArtists: ['A. R. Rahman'],
-      preferredGenres: ['Melody'],
-      preferredMoods: ['romantic'],
-    }),
-    updatePreferences: vi.fn().mockResolvedValue({
-      personalizationConsent: true,
-      preferredArtists: ['A. R. Rahman'],
-      preferredGenres: ['Melody'],
-      preferredMoods: ['romantic'],
-    }),
-    sendFeedback: vi.fn().mockResolvedValue({ id: 'fb1', feedbackType: 'like' }),
-    startMoodSession: vi.fn().mockResolvedValue({ tracks: [] }),
-    getSongDna: vi.fn().mockResolvedValue(null),
-    getMemories: vi.fn().mockResolvedValue(null),
-    getTimeMachine: vi.fn().mockResolvedValue({ tracks: [] }),
-    getLivingPlaylist: vi.fn().mockResolvedValue({ tracks: [] }),
     askAssistant: vi.fn().mockResolvedValue({ reply: 'ok', tracks: [] }),
   },
 }));
 
-describe('Discovery AI Hub Page', () => {
-  it('renders all 6 TamilTune AI Discovery tabs cleanly', () => {
+describe('Discovery AI Assistant Only Page', () => {
+  it('renders only the AI Assistant experience and removes old discovery tabs', () => {
     const html = renderToString(
-      <MemoryRouter initialEntries={['/discover?tab=moods']}>
+      <MemoryRouter initialEntries={['/discover']}>
         <Discovery />
       </MemoryRouter>
     );
-    expect(html).toContain('TamilTune AI Discovery');
-    expect(html).toContain('Mood Universe');
-    expect(html).toContain('Song DNA');
-    expect(html).toContain('Music Memory');
-    expect(html).toContain('Time Machine');
-    expect(html).toContain('Living Mix');
-    expect(html).toContain('AI Assistant');
+    expect(html).toContain('TamilTune AI Assistant');
+    expect(html).toContain('ai-assistant-panel');
+    expect(html).toContain('Play Vijay songs');
+    expect(html).toContain('Play songs composed by A.R. Rahman');
+    expect(html).toContain('Play songs from Ghilli');
+
+    // Old tabs must not appear in the visible UI
+    expect(html).not.toContain('Mood Universe');
+    expect(html).not.toContain('Song DNA');
+    expect(html).not.toContain('Music Memory');
+    expect(html).not.toContain('Time Machine');
+    expect(html).not.toContain('Living Mix');
   });
 
-  it('renders AI Taste Preferences controls on the Music Memory tab', () => {
+  it('renders chat input, send button, and conversation container', () => {
     const html = renderToString(
-      <MemoryRouter initialEntries={['/discover?tab=memory']}>
+      <MemoryRouter initialEntries={['/discover']}>
         <Discovery />
       </MemoryRouter>
     );
-    expect(html).toContain('AI Taste Preferences');
-    expect(html).toContain('Preferred Artists');
-    expect(html).toContain('Preferred Genres');
-    expect(html).toContain('Preferred Moods');
-    expect(html).toContain('Save Preferences');
+    expect(html).toContain('assistant-input');
+    expect(html).toContain('assistant-send');
+    expect(html).toContain('assistant-reset');
+    expect(html).toContain('assistant-conversation');
   });
 });

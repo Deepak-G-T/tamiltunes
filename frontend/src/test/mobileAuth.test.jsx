@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AuthShell, FormError } from '../components/auth/AuthParts';
-import { SplashLoader } from '../components/auth/LoginGate';
+import { SplashLoader, isLoginRequired } from '../components/auth/LoginGate';
 
 describe('Sign-in screen parts', () => {
   it('the shell shows the title, the subtitle, its content and the footer', () => {
@@ -25,5 +25,12 @@ describe('Login-First Gate Guard', () => {
     expect(html).toContain('data-testid="gate-splash-loader"');
     expect(html).toContain('TamilTunes');
     expect(html).toContain('Checking session...');
+  });
+
+  it('isLoginRequired allows guest mode only in local dev by default and keeps production protected', () => {
+    expect(isLoginRequired({ isDev: true, requireLoginEnv: undefined, storageOverride: null })).toBe(false);
+    expect(isLoginRequired({ isDev: false, requireLoginEnv: undefined, storageOverride: null })).toBe(true);
+    expect(isLoginRequired({ isDev: true, requireLoginEnv: 'true', storageOverride: null })).toBe(true);
+    expect(isLoginRequired({ isDev: false, requireLoginEnv: undefined, storageOverride: 'false' })).toBe(false);
   });
 });

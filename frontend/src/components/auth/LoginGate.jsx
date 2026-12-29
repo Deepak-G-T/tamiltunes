@@ -48,12 +48,16 @@ export const SplashLoader = ({ error = '', onRetry, onContinueToLogin }) => (
   </div>
 );
 
-export const isLoginRequired = () => {
-  if (typeof window !== 'undefined') {
-    const override = localStorage.getItem('tamiltunes_require_login');
-    if (override !== null) return override === 'true';
+export const isLoginRequired = ({
+  isDev = Boolean(import.meta.env.DEV && import.meta.env.MODE === 'development'),
+  requireLoginEnv = import.meta.env.VITE_REQUIRE_LOGIN,
+  storageOverride = typeof window !== 'undefined' ? localStorage.getItem('tamiltunes_require_login') : null,
+} = {}) => {
+  if (storageOverride !== null) return storageOverride === 'true';
+  if (requireLoginEnv !== undefined && requireLoginEnv !== '') {
+    return requireLoginEnv !== 'false';
   }
-  return import.meta.env.VITE_REQUIRE_LOGIN !== 'false';
+  return !isDev;
 };
 
 export const LoginGate = ({ children }) => {

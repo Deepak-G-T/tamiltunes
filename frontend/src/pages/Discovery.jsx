@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { MessageSquare, Play, Plus, Loader2, Send, Sparkles } from 'lucide-react';
+import { MessageSquare, Play, Plus, Loader2, Send, Sparkles, RotateCcw } from 'lucide-react';
 import { discoveryApi } from '../services/discoveryApi';
 import api from '../services/api';
 import { useAudio } from '../context/AudioContext';
@@ -78,6 +78,12 @@ const Discovery = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [messages, setMessages] = useState([]);
+  const [activeFilters, setActiveFilters] = useState(null);
+  const sessionIdRef = useRef(
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `sess_${Math.random().toString(36).slice(2, 12)}`
+  );
   const reqSeqRef = useRef(0);
   const endRef = useRef(null);
 
@@ -111,8 +117,21 @@ const Discovery = () => {
     [playSong, showToast]
   );
 
+  const handleReset = useCallback(async () => {
+    reqSeqRef.current += 1;
+    setMessages([]);
+    setActiveFilters(null);
+    setError('');
+    setLoading(false);
+    try {
+      await discoveryApi.resetAssistantSession?.(sessionIdRef.current);
+    } catch {
+      // Local state cleared even if offline
+    }
+  }, []);
+
   const ask = useCallback(
-    async (override) => {
+    async (override, filterPatch = null) => {
       const q = String(override ?? prompt).trim();
       if (!q || loading) return;
 
@@ -124,13 +143,36 @@ const Discovery = () => {
       const seq = ++reqSeqRef.current;
 
       try {
-        const res = await discoveryApi.askAssistant(q, currentSong?.id || null);
+        const res = await discoveryApi.askAssistant(q, currentSong?.id || null, {
+          sessionId: sessionIdRef.current,
+          filterPatch,
+        });
         if (seq !== reqSeqRef.current) return;
+        if (res?.activeFilters) setActiveFilters(res.activeFilters);
+
+        // Execute verified backend-approved playback/queue actions via AudioContext only
+        if (res?.clientAction?.type === 'queue_tracks' && Array.isArray(res.clientAction.tracks)) {
+          for (const t of res.clientAction.tracks) {
+            addToQueue?.(t);
+          }
+          const addedCount = res.clientAction.tracks.length;
+          const requestedCount = res.clientAction.requestedCount || addedCount;
+          showToast?.(
+            addedCount < requestedCount
+              ? `Added ${addedCount} of ${requestedCount} verified tracks to queue.`
+              : `Added ${addedCount} verified ${addedCount === 1 ? 'track' : 'tracks'} to queue.`
+          );
+        } else if (res?.clientAction?.type === 'play_track' && res.clientAction.track) {
+          await playAssistantTrack(res.clientAction.track, res.clientAction.list || res.tracks || []);
+        }
+
         const assistantMsg = {
           id: `a_${Date.now()}`,
           role: 'assistant',
           text: res?.reply || 'Here are your Tamil music results.',
           clarification: res?.clarification || null,
+          broadenOptions: Array.isArray(res?.broadenOptions) ? res.broadenOptions : [],
+          stateSummary: res?.stateSummary || null,
           tracks: Array.isArray(res?.tracks) ? res.tracks : [],
         };
         setMessages((prev) => [...prev, assistantMsg]);
@@ -142,23 +184,120 @@ const Discovery = () => {
         if (seq === reqSeqRef.current) setLoading(false);
       }
     },
-    [prompt, loading, currentSong?.id]
+    [prompt, loading, currentSong?.id, addToQueue, showToast, playAssistantTrack]
   );
 
   return (
     <div className="max-w-4xl mx-auto pb-28 space-y-5" data-testid="discovery-page">
-      <header className="rounded-2xl bg-gradient-to-br from-rose-950/60 via-surface-2 to-black border border-white/10 p-5 sm:p-6">
-        <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-[#e11d48]">
-          <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>TamilTune AI Assistant</span>
+      <header className="rounded-2xl bg-gradient-to-br from-rose-950/60 via-surface-2 to-black border border-white/10 p-5 sm:p-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-[#e11d48]">
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>TamilTune AI Assistant</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">
+            Ask for Any Tamil Song, Actor, Composer, or Movie
+          </h1>
+          <p className="text-sm text-zinc-300 mt-1">
+            Search naturally in Tamil, English, or Tanglish using verified Tamil music metadata.
+          </p>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">
-          Ask for Any Tamil Song, Actor, Composer, or Movie
-        </h1>
-        <p className="text-sm text-zinc-300 mt-1">
-          Search naturally by actor, film, composer, singer, or mood using verified Tamil music metadata.
-        </p>
+        <button
+          type="button"
+          onClick={handleReset}
+          data-testid="assistant-reset"
+          className="press min-h-10 px-3.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Reset Chat</span>
+        </button>
       </header>
+      {activeFilters && (activeFilters.actors?.length > 0 || activeFilters.composer || activeFilters.singer || activeFilters.movie || activeFilters.mood || activeFilters.yearFrom) && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]" data-testid="active-filters">
+          {activeFilters.actors?.map((a) => (
+            <button
+              key={a}
+              type="button"
+              disabled={loading}
+              data-testid="remove-filter-actors"
+              onClick={() => ask(`Remove actor filter`, { removeField: 'actors' })}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#e11d48]/15 border border-[#e11d48]/30 text-rose-200 hover:bg-[#e11d48]/25 disabled:opacity-50"
+            >
+              <span>Actor: {a}</span>
+              <span aria-hidden="true">×</span>
+            </button>
+          ))}
+          {activeFilters.composer && (
+            <button
+              type="button"
+              disabled={loading}
+              data-testid="remove-filter-composer"
+              onClick={() => ask(`Remove composer filter`, { removeField: 'composer' })}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-zinc-200 hover:bg-white/20 disabled:opacity-50"
+            >
+              <span>Composer: {activeFilters.composer}</span>
+              <span aria-hidden="true">×</span>
+            </button>
+          )}
+          {activeFilters.singer && (
+            <button
+              type="button"
+              disabled={loading}
+              data-testid="remove-filter-singer"
+              onClick={() => ask(`Remove singer filter`, { removeField: 'singer' })}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-zinc-200 hover:bg-white/20 disabled:opacity-50"
+            >
+              <span>Singer: {activeFilters.singer}</span>
+              <span aria-hidden="true">×</span>
+            </button>
+          )}
+          {activeFilters.movie && (
+            <button
+              type="button"
+              disabled={loading}
+              data-testid="remove-filter-movie"
+              onClick={() => ask(`Remove movie filter`, { removeField: 'movie' })}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-zinc-200 hover:bg-white/20 disabled:opacity-50"
+            >
+              <span>Movie: {activeFilters.movie}</span>
+              <span aria-hidden="true">×</span>
+            </button>
+          )}
+          {activeFilters.moodLabel && (
+            <button
+              type="button"
+              disabled={loading}
+              data-testid="remove-filter-mood"
+              onClick={() => ask(`Remove mood filter`, { removeField: 'mood' })}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-zinc-200 hover:bg-white/20 disabled:opacity-50"
+            >
+              <span>Mood: {activeFilters.moodLabel}</span>
+              <span aria-hidden="true">×</span>
+            </button>
+          )}
+          {activeFilters.yearFrom && (
+            <button
+              type="button"
+              disabled={loading}
+              data-testid="remove-filter-year"
+              onClick={() => ask(`Remove year filter`, { removeField: 'year' })}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-zinc-200 hover:bg-white/20 disabled:opacity-50"
+            >
+              <span>From {activeFilters.yearFrom}+</span>
+              <span aria-hidden="true">×</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={loading}
+            data-testid="assistant-reset-filters"
+            onClick={handleReset}
+            className="px-2.5 py-1 rounded-full border border-white/15 text-zinc-400 hover:text-white hover:border-white/30 disabled:opacity-50"
+          >
+            Reset all
+          </button>
+        </div>
+      )}
 
       <section className="space-y-4" data-testid="ai-assistant-panel">
         <div className="flex flex-wrap gap-2" data-testid="suggested-prompts">
@@ -206,10 +345,40 @@ const Discovery = () => {
               <div key={msg.id} className="space-y-3">
                 <div className="max-w-[92%] sm:max-w-xl rounded-2xl rounded-bl-sm bg-surface-2 border border-white/10 px-4 py-3 space-y-1.5">
                   <p className="text-sm text-zinc-100" data-testid="assistant-reply">{msg.text}</p>
+                  {msg.stateSummary && (
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-2.5 text-[11px] text-zinc-300 space-y-1" data-testid="assistant-state-summary">
+                      <div className="flex flex-wrap gap-1.5">
+                        {msg.stateSummary.constraints?.map((c) => (
+                          <span key={c} className="px-2 py-0.5 rounded-full bg-white/10 text-zinc-200">{c}</span>
+                        ))}
+                      </div>
+                      {msg.stateSummary.previousRequest && (
+                        <p className="text-zinc-400">
+                          Previous request: &ldquo;{msg.stateSummary.previousRequest}&rdquo;
+                          {typeof msg.stateSummary.resultCount === 'number' ? ` · Preserved results: ${msg.stateSummary.resultCount}` : ''}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   {msg.clarification && (
                     <p className="text-xs text-amber-300/90" data-testid="assistant-clarification">
                       {msg.clarification}
                     </p>
+                  )}
+                  {msg.broadenOptions?.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1" data-testid="broaden-options">
+                      {msg.broadenOptions.map((opt) => (
+                        <button
+                          key={opt.field}
+                          type="button"
+                          disabled={loading}
+                          onClick={() => ask(opt.label, { removeField: opt.field })}
+                          className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-[#e11d48]/20 border border-white/15 text-[11px] text-zinc-200 disabled:opacity-50"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
                 {msg.tracks?.length > 0 && (
