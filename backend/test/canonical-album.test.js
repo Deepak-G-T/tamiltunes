@@ -207,9 +207,9 @@ test('iTunes cross-check: no match is neutral, disagreement on film or year (>1)
   assert.equal(neutral.status, 'verified');
   assert.ok(neutral.reasons.includes('itunes_no_match'));
 
-  // Disagreement on film name -> conflict
+  // Disagreement on film soundtrack -> conflict
   const filmConflict = resolveCanonicalAlbum(song, ost, {
-    itunesMatch: { matched: true, albumName: 'Varisu', filmName: 'Varisu', year: 2020 },
+    itunesMatch: { matched: true, albumName: 'Varisu (Original Motion Picture Soundtrack)', filmName: 'Varisu', year: 2020 },
   });
   assert.equal(filmConflict.status, 'conflict');
   assert.ok(filmConflict.reasons.includes('itunes_conflict'));
@@ -350,4 +350,49 @@ test('Real album_report.txt cases: Single/EP/From extraction, iTunes compilation
   );
   assert.equal(rereleasePrimary.albumId, 'orig_1988');
   assert.equal(rereleasePrimary.year, 1988);
+});
+
+test('Pathala Pathala (From "Vikram") rejects Gym Blast & unverified candidates over track-list verified OST', () => {
+  const song = { id: 'saavn_-enkV8dF', title: 'Pathala Pathala (From "Vikram")', artist: 'Anirudh Ravichander, Kamal Haasan', language: 'tamil' };
+  const itunesMatch = { matched: true, albumName: 'Pathala Pathala (From "Vikram") - Single', filmName: 'vikram', year: 2022 };
+
+  // Gym Blast (Tamil) 2025 without track-list verification must be rejected, never win over Vikram or iTunes
+  const resOnlyGym = resolveCanonicalAlbum(
+    song,
+    [{ albumId: 'gym_1', albumName: 'Gym Blast (Tamil)', year: 2025, language: 'tamil' }],
+    { itunesMatch }
+  );
+  assert.notEqual(resOnlyGym.albumId, 'gym_1');
+  assert.equal(resOnlyGym.status, 'unverified');
+
+  // Track-list verified Vikram beats any unverified candidate
+  const resWithVikram = resolveCanonicalAlbum(
+    song,
+    [
+      { albumId: 'gym_1', albumName: 'Gym Blast (Tamil)', year: 2025, language: 'tamil' },
+      { albumId: 'unver_1', albumName: 'Random Album', year: 2022, language: 'tamil' },
+      { albumId: 'ost_vikram', albumName: 'Vikram', year: 2022, label: 'Sony Music', language: 'tamil', tracks: [{ title: 'Pathala Pathala' }] },
+    ],
+    { itunesMatch }
+  );
+  assert.equal(resWithVikram.status, 'verified');
+  assert.equal(resWithVikram.albumId, 'ost_vikram');
+  assert.equal(resWithVikram.filmName, 'Vikram');
+});
+
+test('Thuli Thuli: verified primary film album treats differently named non-OST iTunes album as neutral, OST disagreement as conflict', () => {
+  const song = { id: 'saavn_6okFZZRr', title: 'Thuli Thuli', artist: 'Yuvan Shankar Raja, Haricharan', language: 'tamil' };
+  const primary = [{ albumId: 'ost_paiya', albumName: 'Paiya', year: 2010, label: 'Sony Music', tracks: [{ title: 'Thuli Thuli' }] }];
+
+  const neutral = resolveCanonicalAlbum(song, primary, {
+    itunesMatch: { matched: true, albumName: 'Mazhaiyum Naanum: Saaral', filmName: 'mazhaiyum naanum saaral', year: 2009 },
+  });
+  assert.equal(neutral.status, 'verified');
+  assert.ok(neutral.reasons.includes('itunes_no_match'));
+
+  const realOstConflict = resolveCanonicalAlbum(song, primary, {
+    itunesMatch: { matched: true, albumName: 'Sarvam (Original Motion Picture Soundtrack)', filmName: 'sarvam', year: 2009 },
+  });
+  assert.equal(realOstConflict.status, 'conflict');
+  assert.ok(realOstConflict.reasons.includes('itunes_conflict'));
 });

@@ -17,7 +17,7 @@ export const ALBUM_RULE_VERSION = 1;
 export const TRACKLIST_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_TRACKLIST_BATCH = 10;
 
-const COMPILATION_RE = /\b(compilation|jukebox|best\s+of|greatest\s+hits|hits\s+of|tamil\s+hits|2\s*-?\s*in\s*-?\s*1|golden\s+classic|love\s+notes|lullabies|tribute|mashup|megamix|dj\s+mix|remix|edm\s+version|cover\s+version|instrumental\s+cover|unplugged|lo-?fi|slowed(?:\s+and\s+reverbed?)?|reverb(?:ed)?|karaoke|instrumental|vol\.?\s*\d+|volume\s+\d+|non-?stop|top\s+\d+|super\s*hits|evergreen(?:\s+sad|\s+hits)?|bangers|mixtape|vibration|celebrating|all\s+about|in\s+the\s+words\s+of|love\s+diaries|weekend\s+songs|kondattam|ultimate\s+mass)\b/i;
+const COMPILATION_RE = /\b(compilation|jukebox|best\s+of|greatest\s+hits|hits\s+of|tamil\s+hits|2\s*-?\s*in\s*-?\s*1|golden\s+classic|love\s+notes|lullabies|tribute|mashup|megamix|dj\s+mix|remix|edm\s+version|cover\s+version|instrumental\s+cover|unplugged|lo-?fi|slowed(?:\s+and\s+reverbed?)?|reverb(?:ed)?|karaoke|instrumental|vol\.?\s*\d+|volume\s+\d+|non-?stop|top\s+\d+|super\s*hits|evergreen(?:\s+sad|\s+hits)?|bangers|mixtape|vibration|celebrating|all\s+about|in\s+the\s+words\s+of|love\s+diaries|weekend\s+songs|kondattam|ultimate\s+mass|gym\s+blast|workout|fitness|cardio)\b/i;
 const ANTHOLOGY_THEME_RE = /^(?:this\s+is\s+|best\s+of\s+|hits\s+of\s+|all\s+about\s*:?\s*|celebrating\s+|in\s+the\s+words\s+of\s+)/i;
 const CREATOR_ANTHOLOGY_RE = /\b(?:a\.?\s*r\.?\s*rahman|rahman|anirudh|ilaiyaraaja|yuvan|harris|sujatha|dhanush|thalapathy\s+vijay|vijay|suriya|maddy|na\.?\s*muthukumar)\b/i;
 const ANTHOLOGY_MOOD_PAIR_RE = /^[^-]+\s*&\s*[^-]+$/i;
@@ -337,6 +337,10 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
   // 1. Filter candidates by compilation/dubbed/English-soundtrack/track-list rules
   const rejectedReasons = [];
   const prelim = [];
+  const cueFilm = extractFromFilmCue(song?.title) || opts?.corpusHint?.movie || '';
+  const itunesYear = opts?.itunesMatch?.matched ? parseYear(opts.itunesMatch.year) : null;
+  const itunesFilm = opts?.itunesMatch?.matched ? (opts.itunesMatch.filmName || opts.itunesMatch.albumName || '') : '';
+
   for (const cand of list) {
     const rej = classifyCandidateRejection(cand, song);
     if (rej) {
@@ -348,12 +352,20 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
       rejectedReasons.push(`rejected_not_in_track_list:${cand.albumName || cand.name || cand.albumId || 'unknown'}`);
       continue;
     }
+    const cName = cand.albumName || cand.name || cand.album || '';
+    const cYear = parseYear(cand.year);
+    // If song has a 'From "<Film>"' cue and candidate does not match it while either failing track-list check or being a much later year than a matching iTunes film, reject
+    if (cueFilm && !filmNamesMatch(cName, cueFilm)) {
+      const laterThanItunes = Boolean(itunesYear && cYear && (cYear - itunesYear) >= 2 && itunesFilm && filmNamesMatch(itunesFilm, cueFilm));
+      if (!tl.checked || laterThanItunes) {
+        rejectedReasons.push(`rejected_mismatch_from_cue:${cName}`);
+        continue;
+      }
+    }
     prelim.push({ ...cand, _trackListVerified: tl.checked && tl.found });
   }
 
   // Reject re-releases (>= 2024) when another candidate or iTunes has the same film in a much earlier year
-  const itunesYear = opts?.itunesMatch?.matched ? parseYear(opts.itunesMatch.year) : null;
-  const itunesFilm = opts?.itunesMatch?.matched ? (opts.itunesMatch.filmName || opts.itunesMatch.albumName || '') : '';
   const valid = prelim.filter((cand) => {
     const y = parseYear(cand.year);
     if (!y || y < 2024) return true;
@@ -406,9 +418,12 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
     };
   }
 
-  // 3. Rank valid candidates: film cue / OST match -> earliest year -> official label
-  const cueFilm = extractFromFilmCue(song?.title) || opts?.corpusHint?.movie || '';
+  // 3. Rank valid candidates: track-list verified -> film cue / OST match -> earliest year -> official label
   valid.sort((a, b) => {
+    const aVer = a._trackListVerified ? 1 : 0;
+    const bVer = b._trackListVerified ? 1 : 0;
+    if (bVer !== aVer) return bVer - aVer;
+
     const aName = a.albumName || a.name || a.album || '';
     const bName = b.albumName || b.name || b.album || '';
     const aCue = cueFilm ? (filmNamesMatch(aName, cueFilm) ? 1 : 0) : 0;

@@ -48,30 +48,70 @@ const SEED_QUERIES = [
   'Maruvaarthai Enai Noki Paayum Thota',
 ];
 
-async function collect100Songs(provider) {
+const DISJOINT_SEED_QUERIES = [
+  '96 Kadhale Kadhale',
+  'Kadhalar Dhinam',
+  'Alaipayuthey Pachai Nirame',
+  'Kandukondain Kandukondain',
+  'Kaththi Selfie Pulla',
+  'Thuppakki Google Google',
+  'Ghilli Appadi Podu',
+  'Sivaji Balleilakka',
+  'Enthiran Kadhal Anukkal',
+  'Anniyan Kannum Kannum',
+  'Maryan Nenje Ezhu',
+  '3 Po Nee Po',
+  'Vada Chennai Ennadi Maayavi',
+  'Asuran Pollatha Bhoomi',
+  'Soorarai Pottru Veyyon Silli',
+  'Aayirathil Oruvan Un Mela Aasadhaan',
+  'Paruthiveeran Oororam Puliyamaram',
+  'Pithamagan Elangaathu Veesudhey',
+  'Moonu Idhazhin Oram',
+  'Remo Sirikkadhey',
+  'Doctor Chellamma',
+  'Don Jalabulajangu',
+  'Kantara Varaha Roopam Tamil',
+  'Ponniyin Selvan Ponni Nadhi',
+  'Amaran Hey Minnale',
+  'Vettaiyan Manasilayo',
+  'GOAT Whistle Podu',
+  'Lubber Pandhu Chillanjirukkiye',
+  'Meiyazhagan Poraen Naa Poraen',
+  'Vidaamuyarchi Sawadeeka',
+  'Raayan Adangaatha Asuran',
+  'Indian 2 Paaraa',
+  'Thangalaan Minikki Minikki',
+  'Maharaja Thaaye Thaaye',
+];
+
+async function collect100Songs(provider, { excludeIds = new Set(), useDisjointQueries = false } = {}) {
   const byId = new Map();
   let providerCalls = 0;
 
-  try {
-    const feed = await provider.getHomeFeed();
-    providerCalls += 1;
-    if (feed && typeof feed === 'object') {
-      for (const arr of Object.values(feed)) {
-        if (!Array.isArray(arr)) continue;
-        for (const s of arr) {
-          if (s?.id && isTamilTrack(s) && !byId.has(s.id)) byId.set(s.id, s);
+  if (!useDisjointQueries) {
+    try {
+      const feed = await provider.getHomeFeed();
+      providerCalls += 1;
+      if (feed && typeof feed === 'object') {
+        for (const arr of Object.values(feed)) {
+          if (!Array.isArray(arr)) continue;
+          for (const s of arr) {
+            if (s?.id && !excludeIds.has(s.id) && isTamilTrack(s) && !byId.has(s.id)) byId.set(s.id, s);
+          }
         }
       }
-    }
-  } catch { /* continue to queries */ }
+    } catch { /* continue to queries */ }
+  }
 
-  for (const q of SEED_QUERIES) {
+  const queries = useDisjointQueries ? DISJOINT_SEED_QUERIES : SEED_QUERIES;
+  for (const q of queries) {
     if (byId.size >= 100) break;
     try {
       const res = await provider.search(q, 'songs');
       providerCalls += 1;
       for (const s of res?.songs || []) {
-        if (s?.id && isTamilTrack(s) && !byId.has(s.id)) {
+        if (s?.id && !excludeIds.has(s.id) && isTamilTrack(s) && !byId.has(s.id)) {
           byId.set(s.id, s);
           if (byId.size >= 100) break;
         }
@@ -87,7 +127,18 @@ async function main() {
     musicService.setProvider('jiosaavn');
   }
 
-  const { songs, providerCalls: collectCalls } = await collect100Songs(musicService);
+  const useDisjoint = process.env.ALBUM_SET === 'disjoint';
+  let excludeIds = new Set();
+  if (useDisjoint) {
+    const prev = await collect100Songs(musicService);
+    excludeIds = new Set(prev.songs.map((s) => s.id));
+  }
+
+  const { songs, providerCalls: collectCalls } = await collect100Songs(musicService, {
+    excludeIds,
+    useDisjointQueries: useDisjoint,
+  });
+  const overlapCount = songs.filter((s) => excludeIds.has(s.id)).length;
   let providerCalls = collectCalls;
   let itunesCalls = 0;
 
@@ -153,7 +204,14 @@ async function main() {
 
   const counts = { verified: 0, unverified: 0, conflict: 0, single: 0 };
   const conflictCauses = { film_name_mismatch: 0, no_candidates: 0, compilation_only: 0 };
+  const unverifiedCauses = {
+    no_candidates: [],
+    all_rejected: [],
+    track_list_missing: [],
+    call_budget_exhausted: [],
+  };
   const conflicts = [];
+  const allSongRows = [];
 
   for (const song of songs) {
     const rawCands = candidatesBySong.get(song.id) || [];
@@ -167,6 +225,32 @@ async function main() {
 
     const resolved = resolveCanonicalAlbum(song, enrichedCands, { itunesMatch });
     counts[resolved.status] = (counts[resolved.status] || 0) + 1;
+
+    allSongRows.push({
+      songId: song.id,
+      title: song.title,
+      album: resolved.albumName || song.album || '-',
+      film: resolved.filmName || '-',
+      year: resolved.year || '-',
+      status: resolved.status,
+    });
+
+    if (resolved.status === 'unverified') {
+      let cause = 'track_list_missing';
+      if (rawCands.length === 0) {
+        cause = 'no_candidates';
+      } else if (resolved.reasons?.includes('compilation_only') || resolved.reasons?.includes('no_valid_ost_candidate')) {
+        cause = 'all_rejected';
+      } else if (rawCands.some((c) => c.albumId && !verifiedTracksMap.has(c.albumId))) {
+        cause = 'call_budget_exhausted';
+      }
+      unverifiedCauses[cause].push({
+        title: song.title,
+        artist: song.artist || song.singers || '',
+        candidatesSeen: rawCands.map((c) => c.albumName).filter(Boolean).slice(0, 4),
+        reason: [...(resolved.reasons || []), ...(resolved.rejectedReasons || []).slice(0, 2)].join('; '),
+      });
+    }
 
     if (resolved.status === 'conflict') {
       let cause = resolved.conflictCause || 'film_name_mismatch';
@@ -196,6 +280,7 @@ async function main() {
   const lines = [
     'TamilTune Canonical Album Report',
     `Provider: ${providerName}`,
+    `Song set: ${useDisjoint ? 'disjoint_v3' : 'baseline'} (overlap with v1/v2: ${overlapCount})`,
     `Songs evaluated: ${songs.length}`,
     `Verified: ${counts.verified}`,
     `Unverified: ${counts.unverified}`,
@@ -205,9 +290,19 @@ async function main() {
     `Provider calls per song: ${callsPerSong}`,
     `iTunes calls used: ${itunesCalls}`,
     `Conflicts by cause: film_name_mismatch=${conflictCauses.film_name_mismatch}, no_candidates=${conflictCauses.no_candidates}, compilation_only=${conflictCauses.compilation_only}`,
+    `Unverified by cause: no_candidates=${unverifiedCauses.no_candidates.length}, all_rejected=${unverifiedCauses.all_rejected.length}, track_list_missing=${unverifiedCauses.track_list_missing.length}, call_budget_exhausted=${unverifiedCauses.call_budget_exhausted.length}`,
     '',
-    `=== CONFLICTS (${conflicts.length}) ===`,
+    `=== UNVERIFIED BY CAUSE (up to 3 examples each) ===`,
   ];
+
+  for (const [cause, items] of Object.entries(unverifiedCauses)) {
+    lines.push(`* ${cause} (${items.length})`);
+    for (const ex of items.slice(0, 3)) {
+      lines.push(`  - "${ex.title}" (${ex.artist}) | candidates=[${ex.candidatesSeen.join(' | ')}] | reason=${ex.reason}`);
+    }
+  }
+
+  lines.push('', `=== CONFLICTS (${conflicts.length}) ===`);
 
   for (const c of conflicts) {
     lines.push(
@@ -218,10 +313,16 @@ async function main() {
     );
   }
 
+  lines.push('', `=== ALL SONGS (${allSongRows.length}) ===`);
+  allSongRows.forEach((r, idx) => {
+    lines.push(`${String(idx + 1).padStart(3, ' ')}. [${r.songId}] "${r.title}" | album="${r.album}" | film="${r.film}" | year=${r.year} | status=${r.status}`);
+  });
+
   const reportText = lines.join('\n') + '\n';
   fs.mkdirSync(path.dirname(REPORT_PATH), { recursive: true });
   fs.writeFileSync(REPORT_PATH, reportText, 'utf8');
-  console.log(reportText);
+  console.log(lines.slice(0, 30).join('\n'));
+  console.log(`\nSaved full report (${allSongRows.length} songs) to ${REPORT_PATH}`);
 }
 
 main().catch((err) => {

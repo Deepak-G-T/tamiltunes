@@ -116,6 +116,16 @@ export function scheduleItunesCrossCheck(opts = {}) {
   return p;
 }
 
+const ITUNES_OST_CUE_RE = /\b(?:original\s+(?:motion\s+picture\s+)?sound\s*track|ost|sound\s*track)\b|\(from\s+["']?[^)"']+["']?\)/i;
+
+function looksLikeDifferentFilmSoundtrack(albumName) {
+  const s = String(albumName || '').trim();
+  if (!s) return false;
+  // Colon-separated mood/theme collections (e.g. "Mazhaiyum Naanum: Saaral") are not film soundtracks
+  if (/:/.test(s)) return false;
+  return ITUNES_OST_CUE_RE.test(s);
+}
+
 export function applyItunesCrossCheck(resolved, itunesMatch) {
   if (!itunesMatch || !itunesMatch.matched) {
     return {
@@ -149,6 +159,14 @@ export function applyItunesCrossCheck(resolved, itunesMatch) {
       ...resolved,
       year: earlierYear,
       reasons: [...(resolved.reasons || []), yearUpdated ? 'itunes_earlier_year' : 'itunes_confirmed'],
+    };
+  }
+
+  // If primary is already a verified film album and iTunes returns a differently named non-OST album (e.g. "Mazhaiyum Naanum: Saaral"), treat as neutral
+  if (resolved.status === 'verified' && !looksLikeDifferentFilmSoundtrack(itunesMatch.albumName)) {
+    return {
+      ...resolved,
+      reasons: [...(resolved.reasons || []), 'itunes_no_match'],
     };
   }
 
