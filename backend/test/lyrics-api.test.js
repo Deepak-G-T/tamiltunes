@@ -89,6 +89,14 @@ assert.equal(unavailPayload.lyrics, null);
 
     const badRes = await fetch(`${baseUrl}/invalid%20id!`);
     assert.ok([400, 401].includes(badRes.status));
+
+    // Null provider lyrics function return must never throw 500
+    const saavnNull = await resolveSongLyrics('saavn_null_test', {
+      getSongFn: async () => null,
+      getProviderLyricsFn: () => null,
+    });
+    assert.equal(saavnNull.success, true);
+    assert.equal(saavnNull.available, false);
   } finally {
     musicService.getSong = origGetSong;
     await new Promise((resolve) => server.close(resolve));

@@ -76,6 +76,8 @@ try {
   assert.equal((await call('PUT', '/me/queue', { token: A, body: payload([{ id: s1, o: 'u', title: 'Hacked', streamUrl: 'http://evil' }]) })).status, 400);
   assert.equal((await call('PUT', '/me/queue', { token: A, body: { ...payload([{ id: s1, o: 'u' }]), role: 'admin' } })).status, 400);
   assert.equal((await call('GET', '/me/queue', { token: A })).json.songs[s3].title, `Song ${s3}`);
+  // client persistence metadata (version, sessionId, strictLanguage) from toSaved() is accepted
+  assert.equal((await call('PUT', '/me/queue', { token: A, body: { ...payload([{ id: s1, o: 'u' }]), version: 2, sessionId: 'sess_1', strictLanguage: 'tamil' } })).status, 200);
 
   // validation
   const bad = [

@@ -413,7 +413,7 @@ const Discovery = () => {
               <span>Searching verified Tamil music catalogue...</span>
             </div>
           )}
-          <div ref={endRef} />
+          <div ref={endRef} className="h-20 md:h-12" />
         </div>
 
         <form

@@ -95,7 +95,7 @@ export async function resolveSongLyrics(
 
       // 2. Authorized JioSaavn lyrics endpoint for saavn_ tracks
       if (cleanId.startsWith('saavn_') && typeof getProviderLyricsFn === 'function') {
-        const raw = await getProviderLyricsFn(cleanId.slice('saavn_'.length)).catch(() => null);
+        const raw = await Promise.resolve(getProviderLyricsFn(cleanId.slice('saavn_'.length))).catch(() => null);
         const payload = formatLyricsPayload(cleanId, raw, 'jiosaavn');
         if (payload.available) {
           cache.set(cleanId, payload, 3600);
