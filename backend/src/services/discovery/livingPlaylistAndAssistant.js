@@ -9,6 +9,7 @@ import { filterFullLengthTracks, filterStrictTamilTracks, resolveMood, scoreTrac
 import { analyzeMusicMemory, buildTimeMachine } from './memoryAndTimeMachine.js';
 import { isValidSongArtworkUrl } from '../music/songMetadata.js';
 import { parseIntentWithOllama } from './ollamaClient.js';
+import { parseIntentWithAiProviders } from './providers/aiProviderRouter.js';
 
 export const ACTOR_FILMOGRAPHY = {
   vijay: [
@@ -791,7 +792,8 @@ export async function runDiscoveryAssistant({
   favorites = [],
   songsById = {},
   searchTracksFn = null,
-  ollamaParseFn = parseIntentWithOllama,
+  ollamaParseFn = null,
+  aiParseFn = parseIntentWithAiProviders,
 }) {
   const sessionKey = userId ? `user:${userId}` : sessionId ? `anon:${String(sessionId).slice(0, 80)}` : null;
   if (reset && sessionKey) {
@@ -812,21 +814,23 @@ export async function runDiscoveryAssistant({
     };
   }
 
-  // Ask Ollama Qwen for structured intent/tool plan when available; always validate & guard against hallucinations
+  // Ask Gemini (primary) -> Groq (fallback) -> optional custom parser -> deterministic fallback
   let modelUsed = 'deterministic';
   let effectiveParsed = detParsed;
+  const activeParseFn = typeof ollamaParseFn === 'function' ? ollamaParseFn : aiParseFn;
   if (
-    typeof ollamaParseFn === 'function' &&
+    typeof activeParseFn === 'function' &&
     detParsed.operation !== 'queue_tracks' &&
     detParsed.operation !== 'play_track' &&
     detParsed.operation !== 'inspect_state'
   ) {
-    const llmPlan = await ollamaParseFn(message, {
+    const llmRaw = await activeParseFn(message, {
       activeFilters: prevSession?.activeFilters || null,
       hasPreviousTracks: Boolean(prevSession?.lastVerifiedTracks?.length),
     }).catch(() => null);
+    const llmPlan = llmRaw?.plan || (llmRaw && llmRaw.operation ? llmRaw : null);
     if (llmPlan) {
-      modelUsed = 'ollama-qwen';
+      modelUsed = llmRaw?.modelUsed || llmRaw?.providerUsed || (typeof ollamaParseFn === 'function' ? 'ollama-qwen' : 'ai-provider');
       if (llmPlan.reset && sessionKey) resetAssistantSession(sessionKey);
       const resolvedMood = llmPlan.mood ? resolveMood(llmPlan.mood) : null;
       const lowerMsg = String(message || '').toLowerCase();

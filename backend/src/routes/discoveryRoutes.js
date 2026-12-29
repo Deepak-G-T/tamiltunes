@@ -12,6 +12,7 @@ import {
   getTimeMachine,
   postDiscoveryAssistant,
   deleteAssistantSession,
+  getDiscoveryAiHealth,
   getLivingPlaylist,
   getPreferences,
   updatePreferences,
@@ -28,6 +29,7 @@ router.get('/time-machine', optionalAuth, getTimeMachine);
 router.get('/living-playlist', optionalAuth, getLivingPlaylist);
 router.post('/assistant', optionalAuth, postDiscoveryAssistant);
 router.delete('/assistant/session', optionalAuth, deleteAssistantSession);
+router.get('/ai-health', optionalAuth, getDiscoveryAiHealth);
 
 // User-owned & consent-gated endpoints
 router.get('/feedback', requireAuth, getDiscoveryFeedback);

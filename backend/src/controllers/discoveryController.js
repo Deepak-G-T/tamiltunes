@@ -15,6 +15,7 @@ import { MOOD_UNIVERSE, buildMoodJourney, classifyTrackMoods, filterStrictTamilT
 import { buildSongDna } from '../services/discovery/songDna.js';
 import { analyzeMusicMemory, buildTimeMachine } from '../services/discovery/memoryAndTimeMachine.js';
 import { generateLivingPlaylist, runDiscoveryAssistant, resetAssistantSession } from '../services/discovery/livingPlaylistAndAssistant.js';
+import { getAiProviderHealth } from '../services/discovery/providers/aiProviderRouter.js';
 
 const VALID_FEEDBACK = new Set(['like', 'unlike', 'skip', 'hide', 'replay', 'queue']);
 
@@ -421,6 +422,22 @@ export const deleteAssistantSession = async (req, res) => {
   const sessionKey = userId ? `user:${userId}` : sessionId ? `anon:${sessionId}` : null;
   if (sessionKey) resetAssistantSession(sessionKey);
   res.json({ success: true, message: 'Conversation reset.' });
+};
+
+export const getDiscoveryAiHealth = async (req, res) => {
+  const health = getAiProviderHealth();
+  res.json({
+    success: true,
+    activeProviderMode: health.mode,
+    gemini: {
+      configured: Boolean(health.gemini?.configured),
+      status: !health.gemini?.configured ? 'unconfigured' : health.gemini.healthy ? 'operational' : 'degraded',
+    },
+    groq: {
+      configured: Boolean(health.groq?.configured),
+      status: !health.groq?.configured ? 'unconfigured' : health.groq.healthy ? 'operational' : 'degraded',
+    },
+  });
 };
 
 export const getLivingPlaylist = async (req, res, next) => {
