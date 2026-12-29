@@ -55,9 +55,9 @@ test('Rejects compilation, jukebox, remix, dubbed-language, and English-soundtra
   ]);
   assert.equal(res.status, 'verified');
   assert.equal(res.albumId, 'ost1');
-  assert.ok(res.reasons.some((r) => r.startsWith('rejected_compilation:')));
-  assert.ok(res.reasons.some((r) => r.startsWith('rejected_dubbed_language:')));
-  assert.ok(res.reasons.some((r) => r.startsWith('rejected_english_soundtrack:')));
+  assert.ok(res.rejectedReasons.some((r) => r.startsWith('rejected_compilation:')));
+  assert.ok(res.rejectedReasons.some((r) => r.startsWith('rejected_dubbed_language:')));
+  assert.ok(res.rejectedReasons.some((r) => r.startsWith('rejected_english_soundtrack:')));
 });
 
 test('Requires song in album provider track list and picks earliest year then official label', () => {
@@ -96,7 +96,7 @@ test('Requires song in album provider track list and picks earliest year then of
   assert.equal(res.status, 'verified');
   assert.equal(res.albumId, 'orig_1988_official');
   assert.equal(res.year, 1988);
-  assert.ok(res.reasons.some((r) => r.startsWith('rejected_not_in_track_list:')));
+  assert.ok(res.rejectedReasons.some((r) => r.startsWith('rejected_not_in_track_list:')));
 });
 
 test('Indie / single songs receive status "single" with filmName null and are never forced into a film', () => {
@@ -209,18 +209,21 @@ test('iTunes cross-check: no match is neutral, disagreement on film or year (>1)
 
   // Disagreement on film name -> conflict
   const filmConflict = resolveCanonicalAlbum(song, ost, {
-    itunesMatch: { matched: true, albumName: 'Thalapathy Hits', filmName: 'Thalapathy Hits', year: 2020 },
+    itunesMatch: { matched: true, albumName: 'Varisu', filmName: 'Varisu', year: 2020 },
   });
   assert.equal(filmConflict.status, 'conflict');
   assert.ok(filmConflict.reasons.includes('itunes_conflict'));
-  assert.equal(filmConflict.conflictCandidate.filmName, 'Thalapathy Hits');
+  assert.equal(filmConflict.conflictCandidate.filmName, 'Varisu');
 
-  // Disagreement on year (>1) -> conflict
-  const yearConflict = resolveCanonicalAlbum(song, ost, {
-    itunesMatch: { matched: true, albumName: 'Master', filmName: 'Master', year: 2023 },
-  });
-  assert.equal(yearConflict.status, 'conflict');
-  assert.ok(yearConflict.reasons.includes('itunes_conflict'));
+  // Re-release rule: same film name with different years takes earlier year and stays verified
+  const rerelease = resolveCanonicalAlbum(
+    { id: 'av_1', title: 'Thendral Vanthu Theendum Pothu', artist: 'Ilaiyaraaja, S. Janaki', language: 'tamil' },
+    [{ albumId: 'alb_av', albumName: 'Avatharam', year: 2017, tracks: [{ title: 'Thendral Vanthu Theendum Pothu' }] }],
+    { itunesMatch: { matched: true, albumName: 'Avathaaram (Original Motion Picture Soundtrack)', filmName: 'avathaaram', year: 1991 } }
+  );
+  assert.equal(rerelease.status, 'verified');
+  assert.equal(rerelease.year, 1991);
+  assert.ok(rerelease.reasons.includes('itunes_earlier_year'));
 
   // Mock fetch: max 3 calls per request and 7-day cache
   let fetchCalls = 0;
@@ -264,4 +267,87 @@ test('persistCanonicalAlbum saves canonicalAlbumId, filmName, albumStatus, album
 
   const verifiedRows = await db.song.findMany({ where: { albumStatus: 'verified', filmName: 'Vikram' } });
   assert.ok(verifiedRows.some((r) => r.id === 'persist_song_1'));
+});
+
+test('Real album_report.txt cases: Single/EP/From extraction, iTunes compilation neutrality, primary anthology & re-release rejection', () => {
+  assert.equal(normalizeFilmName('Badass (From "Leo") - Single'), 'leo');
+  assert.equal(filmNamesMatch('Badass (From "Leo") - Single', 'Leo'), true);
+  assert.equal(normalizeFilmName('Hukum - Thalaivar Alappara (From "Jailer") - Single'), 'jailer');
+  assert.equal(filmNamesMatch('Hukum - Thalaivar Alappara (From "Jailer") - Single', 'Jailer'), true);
+  assert.equal(normalizeFilmName('Paiya (Original Motion Picture Soundtrack)'), 'paiya');
+  assert.equal(filmNamesMatch('Paiya (Original Motion Picture Soundtrack)', 'Paiya'), true);
+
+  // iTunes compilation/anthology results must be treated as itunes_no_match (neutral)
+  const itunesCompilations = [
+    'Anirudh Certified Bangers',
+    'Best Of Dhanush',
+    'Hits of A.R.Rahman - Isai Saral',
+    'Celebrating Thalapathy Vijay',
+    'Evergreen Sad',
+    'Sujatha - Tamil Hits',
+    'A. R. Rahman Vibration',
+    'All About Love: Suriya',
+    'The Ultimate Feel Good Mixtape',
+  ];
+  for (const albumName of itunesCompilations) {
+    const r = resolveCanonicalAlbum(
+      { id: 't_1', title: 'Rowdy Baby', artist: 'Dhanush', language: 'tamil' },
+      [{ albumId: 'ost_m2', albumName: 'Maari 2', year: 2018, tracks: [{ title: 'Rowdy Baby' }] }],
+      { itunesMatch: { matched: true, albumName, filmName: normalizeFilmName(albumName), year: 2018 } }
+    );
+    assert.equal(r.status, 'verified', `iTunes "${albumName}" must be neutral, not conflict`);
+    assert.ok(r.reasons.includes('itunes_no_match'), `expected itunes_no_match for "${albumName}"`);
+  }
+
+  // Primary anthology/mood/theme/creator albums and >=2024 re-releases are rejected
+  const badPrimaryAlbums = [
+    'Mazhai & Kaadhal',
+    'This is Kaadhal',
+    'The Love Diaries of Rahman & Harris',
+    'Thalapathy Vijay Kondattam',
+    'Romantic Weekend Songs',
+    'In the Words of Na. Muthukumar',
+    'Anirudh Certified Bangers',
+    'Ultimate Mass Songs - Anirudh Ravichander',
+  ];
+  for (const albumName of badPrimaryAlbums) {
+    const r = resolveCanonicalAlbum(
+      { id: 't_bad', title: 'Vaathi Coming (From "Master")', artist: 'Anirudh Ravichander', language: 'tamil' },
+      [
+        { albumId: 'bad_1', albumName, year: 2026, tracks: [{ title: 'Vaathi Coming' }] },
+        { albumId: 'ost_master', albumName: 'Master', year: 2020, tracks: [{ title: 'Vaathi Coming' }] },
+      ]
+    );
+    assert.equal(r.albumId, 'ost_master', `should reject "${albumName}" and pick Master`);
+    assert.equal(r.reasons.some((x) => x.startsWith('rejected_')), false, 'reasons must show only chosen album reasons');
+  }
+
+  // Multi-film track list rejected
+  const multiFilm = resolveCanonicalAlbum(
+    { id: 't_mf', title: 'Munbe Vaa', artist: 'A.R. Rahman', language: 'tamil' },
+    [
+      {
+        albumId: 'mf_1',
+        albumName: 'Tamil Breeze',
+        year: 2015,
+        tracks: [
+          { title: 'Munbe Vaa (From "Sillunu Oru Kadhal")' },
+          { title: 'Vaseegara (From "Minnale")' },
+        ],
+      },
+      { albumId: 'ost_sok', albumName: 'Sillunu Oru Kadhal', year: 2006, tracks: [{ title: 'Munbe Vaa' }] },
+    ]
+  );
+  assert.equal(multiFilm.albumId, 'ost_sok');
+
+  // >= 2024 re-release rejected when earlier candidate exists
+  const rereleasePrimary = resolveCanonicalAlbum(
+    { id: 't_rr', title: 'Ninnukori Varanam', artist: 'Ilaiyaraaja', language: 'tamil' },
+    [
+      { albumId: 'rr_2025', albumName: 'Agni Natchathiram', year: 2025, tracks: [{ title: 'Ninnukori Varanam' }] },
+      { albumId: 'orig_1988', albumName: 'Agni Natchathiram', year: 1988, tracks: [{ title: 'Ninnukori Varanam' }] },
+    ]
+  );
+  assert.equal(rereleasePrimary.albumId, 'orig_1988');
+  assert.equal(rereleasePrimary.year, 1988);
 });

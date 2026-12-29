@@ -5,7 +5,7 @@
  * - Never blocks responses (background/lazy batching)
  * - No match is neutral ("itunes_no_match"); real match disagreeing on film name or year (>1) gives "conflict".
  */
-import { normalizeSongTitle, normalizeText, normalizeFilmName, filmNamesMatch } from './canonicalAlbum.js';
+import { normalizeSongTitle, normalizeText, normalizeFilmName, filmNamesMatch, classifyCandidateRejection } from './canonicalAlbum.js';
 
 export const ITUNES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_ITUNES_CALLS_PER_REQUEST = 3;
@@ -127,15 +127,37 @@ export function applyItunesCrossCheck(resolved, itunesMatch) {
     return resolved;
   }
 
+  // Apply provider compilation/anthology/dubbed rules to iTunes results
+  const itunesRejection = classifyCandidateRejection({ albumName: itunesMatch.albumName, language: 'tamil' });
+  if (itunesRejection) {
+    return {
+      ...resolved,
+      reasons: [...(resolved.reasons || []), 'itunes_no_match'],
+    };
+  }
+
   const resolvedFilm = resolved.filmName || resolved.albumName || '';
   const itunesFilm = itunesMatch.filmName || itunesMatch.albumName || '';
-  const filmDisagrees = Boolean(resolvedFilm && itunesFilm && !filmNamesMatch(resolvedFilm, itunesFilm));
-  const yearDisagrees = Boolean(resolved.year && itunesMatch.year && Math.abs(resolved.year - itunesMatch.year) > 1);
+  const filmMatches = Boolean(resolvedFilm && itunesFilm && filmNamesMatch(resolvedFilm, itunesFilm));
 
-  if (filmDisagrees || yearDisagrees) {
+  if (filmMatches) {
+    const earlierYear = (resolved.year && itunesMatch.year)
+      ? Math.min(resolved.year, itunesMatch.year)
+      : (resolved.year || itunesMatch.year || null);
+    const yearUpdated = Boolean(resolved.year && itunesMatch.year && itunesMatch.year < resolved.year);
+    return {
+      ...resolved,
+      year: earlierYear,
+      reasons: [...(resolved.reasons || []), yearUpdated ? 'itunes_earlier_year' : 'itunes_confirmed'],
+    };
+  }
+
+  const filmDisagrees = Boolean(resolvedFilm && itunesFilm && !filmMatches);
+  if (filmDisagrees) {
     return {
       ...resolved,
       status: 'conflict',
+      conflictCause: 'film_name_mismatch',
       conflictCandidate: {
         source: 'itunes',
         albumName: itunesMatch.albumName,
@@ -148,6 +170,6 @@ export function applyItunesCrossCheck(resolved, itunesMatch) {
 
   return {
     ...resolved,
-    reasons: [...(resolved.reasons || []), 'itunes_confirmed'],
+    reasons: [...(resolved.reasons || []), 'itunes_no_match'],
   };
 }

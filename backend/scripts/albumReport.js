@@ -21,7 +21,9 @@ import { lookupItunesAlbum } from '../src/services/albums/itunesCrossCheck.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const REPORT_PATH = path.resolve(__dirname, '../../audit/album_report.txt');
+const REPORT_PATH = process.env.ALBUM_REPORT_OUT
+  ? path.resolve(process.cwd(), process.env.ALBUM_REPORT_OUT)
+  : path.resolve(__dirname, '../../audit/album_report.txt');
 
 const SEED_QUERIES = [
   'Naa Ready Leo',
@@ -150,6 +152,7 @@ async function main() {
   }
 
   const counts = { verified: 0, unverified: 0, conflict: 0, single: 0 };
+  const conflictCauses = { film_name_mismatch: 0, no_candidates: 0, compilation_only: 0 };
   const conflicts = [];
 
   for (const song of songs) {
@@ -166,10 +169,16 @@ async function main() {
     counts[resolved.status] = (counts[resolved.status] || 0) + 1;
 
     if (resolved.status === 'conflict') {
+      let cause = resolved.conflictCause || 'film_name_mismatch';
+      if (rawCands.length === 0) cause = 'no_candidates';
+      else if (resolved.reasons?.includes('compilation_only')) cause = 'compilation_only';
+      conflictCauses[cause] = (conflictCauses[cause] || 0) + 1;
+
       conflicts.push({
         songId: song.id,
         title: song.title,
         artist: song.artist || song.singers || '',
+        cause,
         primary: {
           albumId: resolved.albumId,
           albumName: resolved.albumName,
@@ -182,16 +191,20 @@ async function main() {
     }
   }
 
+  const providerName = musicService.activeProviderName || process.env.MUSIC_PROVIDER || 'jiosaavn';
+  const callsPerSong = (providerCalls / (songs.length || 1)).toFixed(2);
   const lines = [
     'TamilTune Canonical Album Report',
-    `Provider: ${musicService.activeProviderName}`,
+    `Provider: ${providerName}`,
     `Songs evaluated: ${songs.length}`,
     `Verified: ${counts.verified}`,
     `Unverified: ${counts.unverified}`,
     `Conflict: ${counts.conflict}`,
     `Single: ${counts.single}`,
     `Provider calls used: ${providerCalls}`,
+    `Provider calls per song: ${callsPerSong}`,
     `iTunes calls used: ${itunesCalls}`,
+    `Conflicts by cause: film_name_mismatch=${conflictCauses.film_name_mismatch}, no_candidates=${conflictCauses.no_candidates}, compilation_only=${conflictCauses.compilation_only}`,
     '',
     `=== CONFLICTS (${conflicts.length}) ===`,
   ];

@@ -17,7 +17,10 @@ export const ALBUM_RULE_VERSION = 1;
 export const TRACKLIST_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_TRACKLIST_BATCH = 10;
 
-const COMPILATION_RE = /\b(compilation|jukebox|best\s+of|greatest\s+hits|hits\s+of|2\s*-?\s*in\s*-?\s*1|golden\s+classic|love\s+notes|lullabies|tribute|mashup|megamix|dj\s+mix|remix|edm\s+version|cover\s+version|unplugged|lo-?fi|slowed|reverb|karaoke|instrumental|vol\.?\s*\d+|volume\s+\d+|non-?stop|top\s+\d+|super\s*hits|evergreen\s+hits)\b/i;
+const COMPILATION_RE = /\b(compilation|jukebox|best\s+of|greatest\s+hits|hits\s+of|tamil\s+hits|2\s*-?\s*in\s*-?\s*1|golden\s+classic|love\s+notes|lullabies|tribute|mashup|megamix|dj\s+mix|remix|edm\s+version|cover\s+version|instrumental\s+cover|unplugged|lo-?fi|slowed(?:\s+and\s+reverbed?)?|reverb(?:ed)?|karaoke|instrumental|vol\.?\s*\d+|volume\s+\d+|non-?stop|top\s+\d+|super\s*hits|evergreen(?:\s+sad|\s+hits)?|bangers|mixtape|vibration|celebrating|all\s+about|in\s+the\s+words\s+of|love\s+diaries|weekend\s+songs|kondattam|ultimate\s+mass)\b/i;
+const ANTHOLOGY_THEME_RE = /^(?:this\s+is\s+|best\s+of\s+|hits\s+of\s+|all\s+about\s*:?\s*|celebrating\s+|in\s+the\s+words\s+of\s+)/i;
+const CREATOR_ANTHOLOGY_RE = /\b(?:a\.?\s*r\.?\s*rahman|rahman|anirudh|ilaiyaraaja|yuvan|harris|sujatha|dhanush|thalapathy\s+vijay|vijay|suriya|maddy|na\.?\s*muthukumar)\b/i;
+const ANTHOLOGY_MOOD_PAIR_RE = /^[^-]+\s*&\s*[^-]+$/i;
 const DUBBED_LANG_RE = /\b(hindi|telugu|malayalam|kannada|bengali|bhojpuri|marathi|punjabi|gujarati|dubbed)\b/i;
 const ENGLISH_SOUNDTRACK_RE = /\benglish\s+(?:soundtrack|ost|motion\s+picture|version)\b/i;
 const INDIE_CUE_RE = /\b(think\s+indie|indie\s+single|independent\s+single)\b/i;
@@ -119,26 +122,30 @@ export function extractFromFilmCue(title) {
 
 /**
  * Normalize a film / OST album name:
- * strips "(Tamil)", "(Original Motion Picture Soundtrack)", "From ...", "Vol. N", punctuation.
+ * strips trailing "- Single" / "- EP", song title before 'From "X"',
+ * "(Tamil)", "(Original Motion Picture Soundtrack)", "From ...", "Vol. N", punctuation.
  * Tamil-language "(Tamil)" is stripped cleanly and NOT treated as dubbed.
  */
 export function normalizeFilmName(name) {
   let s = String(name || '')
     .replace(/&quot;|&#039;/g, '"')
-    .replace(/&amp;/g, '&');
+    .replace(/&amp;/g, '&')
+    .replace(/\s*-\s*(?:single|ep)\s*$/gi, '');
 
-  // Extract inner film name if wrapped as From "..."
+  // If 'From "X"' is present anywhere (e.g. 'Badass (From "Leo") - Single'), use X as the film name
   const fromCue = extractFromFilmCue(s);
-  if (fromCue && /^from\s+/i.test(s.trim())) {
+  if (fromCue) {
     s = fromCue;
   }
 
   s = s
-    .replace(/\((?:tamil|original\s+motion\s+picture\s+soundtrack|ost|soundtrack|motion\s+picture\s+soundtrack|deluxe|remastered|special\s+edition)\)/gi, ' ')
-    .replace(/\[(?:tamil|original\s+motion\s+picture\s+soundtrack|ost|soundtrack)\]/gi, ' ')
-    .replace(/\boriginal\s+motion\s+picture\s+soundtrack\b/gi, ' ')
+    .replace(/\((?:tamil|original\s+(?:motion\s+picture\s+)?sound\s*track|ost|sound\s*track|deluxe|remastered|special\s+edition)\)/gi, ' ')
+    .replace(/\[(?:tamil|original\s+(?:motion\s+picture\s+)?sound\s*track|ost|sound\s*track|slowed\s+and\s+reverbed?)\]/gi, ' ')
+    .replace(/-\s*original\s+(?:motion\s+picture\s+)?sound\s*track\b/gi, ' ')
+    .replace(/\boriginal\s+(?:motion\s+picture\s+)?sound\s*track\b/gi, ' ')
     .replace(/\bvol(?:ume)?\.?\s*\d+\b/gi, ' ')
     .replace(/\bfrom\s+["']?([^"']+)["']?/gi, '$1')
+    .replace(/\s*-\s*(?:single|ep)\s*$/gi, '')
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -209,12 +216,61 @@ function trackAppearsInAlbum(song, candidate) {
   return { checked: true, found };
 }
 
-function classifyCandidateRejection(candidate) {
+export function hasMultiFilmTrackList(tracks) {
+  if (!Array.isArray(tracks) || tracks.length < 2) return false;
+  const films = new Set();
+  for (const t of tracks) {
+    if (!t || typeof t === 'string') {
+      const cue = extractFromFilmCue(typeof t === 'string' ? t : '');
+      const nf = normalizeFilmName(cue);
+      if (nf) films.add(looseTranslitKey(nf));
+      continue;
+    }
+    const cue = extractFromFilmCue(t.title || t.name || '');
+    const raw = cue || t.filmName || t.album || '';
+    const nf = normalizeFilmName(raw);
+    if (nf && !COMPILATION_RE.test(raw)) {
+      films.add(looseTranslitKey(nf));
+    }
+  }
+  return films.size >= 2;
+}
+
+export function isCompilationOrAnthology({ albumName = '', tracks = null, song = null } = {}) {
+  const name = String(albumName || '').trim();
+  if (!name) return false;
+  if (COMPILATION_RE.test(name) || ANTHOLOGY_THEME_RE.test(name)) return true;
+  if (hasMultiFilmTrackList(tracks)) return true;
+
+  // Mood/theme "&" pairs (e.g. "Mazhai & Kaadhal", "The Love Diaries of Rahman & Harris")
+  const songCue = extractFromFilmCue(song?.title || '');
+  if (ANTHOLOGY_MOOD_PAIR_RE.test(name) && (!songCue || !filmNamesMatch(name, songCue))) {
+    if (/\b(?:kaadhal|mazhai|love|sad|melody|mass|rahman|harris|yuvan|anirudh|ilaiyaraaja)\b/i.test(name)) {
+      return true;
+    }
+  }
+
+  // Creator / actor name in album title (e.g. "Sujatha - Tamil Hits", "All About Love: Suriya", "Thalapathy Vijay Kondattam")
+  if (CREATOR_ANTHOLOGY_RE.test(name)) {
+    // Allow only if the film itself is explicitly named in From "..." or it's a single matching the song title
+    if (!songCue || !filmNamesMatch(name, songCue)) {
+      if (/[-:]/.test(name) || /\b(?:kondattam|hits|bangers|diaries|words|vibration|celebrating|all\s+about|special|collection|songs|themes|classics)\b/i.test(name)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function classifyCandidateRejection(candidate, song = null) {
   const name = String(candidate?.albumName || candidate?.name || candidate?.album || '');
   const label = String(candidate?.label || '');
   const lang = String(candidate?.language || '').toLowerCase().trim();
+  const tracks = candidate?.tracks || candidate?.songs || null;
 
-  if (COMPILATION_RE.test(name)) return 'rejected_compilation';
+  if (COMPILATION_RE.test(name) || isCompilationOrAnthology({ albumName: name, tracks, song })) {
+    return 'rejected_compilation';
+  }
   if (DUBBED_LANG_RE.test(name)) return 'rejected_dubbed_language';
   if (lang && lang !== 'tamil' && lang !== 'unknown') return 'rejected_non_tamil_language';
   if (ENGLISH_SOUNDTRACK_RE.test(name) || ENGLISH_SOUNDTRACK_RE.test(label)) return 'rejected_english_soundtrack';
@@ -279,20 +335,43 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
   }
 
   // 1. Filter candidates by compilation/dubbed/English-soundtrack/track-list rules
-  const valid = [];
+  const rejectedReasons = [];
+  const prelim = [];
   for (const cand of list) {
-    const rej = classifyCandidateRejection(cand);
+    const rej = classifyCandidateRejection(cand, song);
     if (rej) {
-      reasons.push(`${rej}:${cand.albumName || cand.name || cand.albumId || 'unknown'}`);
+      rejectedReasons.push(`${rej}:${cand.albumName || cand.name || cand.albumId || 'unknown'}`);
       continue;
     }
     const tl = trackAppearsInAlbum(song, cand);
     if (tl.checked && !tl.found) {
-      reasons.push(`rejected_not_in_track_list:${cand.albumName || cand.name || cand.albumId || 'unknown'}`);
+      rejectedReasons.push(`rejected_not_in_track_list:${cand.albumName || cand.name || cand.albumId || 'unknown'}`);
       continue;
     }
-    valid.push({ ...cand, _trackListVerified: tl.checked && tl.found });
+    prelim.push({ ...cand, _trackListVerified: tl.checked && tl.found });
   }
+
+  // Reject re-releases (>= 2024) when another candidate or iTunes has the same film in a much earlier year
+  const itunesYear = opts?.itunesMatch?.matched ? parseYear(opts.itunesMatch.year) : null;
+  const itunesFilm = opts?.itunesMatch?.matched ? (opts.itunesMatch.filmName || opts.itunesMatch.albumName || '') : '';
+  const valid = prelim.filter((cand) => {
+    const y = parseYear(cand.year);
+    if (!y || y < 2024) return true;
+    const cName = cand.albumName || cand.name || cand.album || '';
+    const hasEarlierSibling = prelim.some((other) => {
+      if (other === cand) return false;
+      const oy = parseYear(other.year);
+      return oy && oy < 2024 && (y - oy) >= 5 && filmNamesMatch(cName, other.albumName || other.name || other.album || '');
+    });
+    const hasEarlierItunes = Boolean(
+      itunesYear && itunesYear < 2024 && (y - itunesYear) >= 5 && itunesFilm && filmNamesMatch(cName, itunesFilm)
+    );
+    if (hasEarlierSibling || hasEarlierItunes) {
+      rejectedReasons.push(`rejected_rerelease_year:${cName}(${y})`);
+      return false;
+    }
+    return true;
+  });
 
   // 2. Indie / single check (never force indie into a film)
   if (isIndieSingleSong(song, valid)) {
@@ -306,11 +385,13 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
       artwork: first.artwork || first.image || song?.image || null,
       status: 'single',
       albumRuleVersion: ALBUM_RULE_VERSION,
-      reasons: [...reasons, 'indie_or_single'],
+      reasons: ['indie_or_single'],
+      rejectedReasons,
     };
   }
 
   if (valid.length === 0) {
+    const allCompilationRejected = list.length > 0 && rejectedReasons.every((r) => r.startsWith('rejected_compilation:'));
     return {
       albumId: song?.albumId || null,
       albumName: song?.album || null,
@@ -320,7 +401,8 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
       artwork: song?.image || null,
       status: 'unverified',
       albumRuleVersion: ALBUM_RULE_VERSION,
-      reasons: [...reasons, 'no_valid_ost_candidate'],
+      reasons: [allCompilationRejected ? 'compilation_only' : 'no_valid_ost_candidate'],
+      rejectedReasons,
     };
   }
 
@@ -368,6 +450,7 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
     status,
     albumRuleVersion: ALBUM_RULE_VERSION,
     reasons,
+    rejectedReasons,
   };
 
   return opts.itunesMatch ? applyItunesCrossCheck(resolved, opts.itunesMatch) : resolved;
