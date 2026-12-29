@@ -1,6 +1,9 @@
 name: Staging Unified Docker Verification
 
 on:
+  push:
+    branches:
+      - staging/ai-discovery-ml
   workflow_dispatch:
 
 jobs:
