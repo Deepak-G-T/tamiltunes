@@ -8,7 +8,9 @@ import {
   resolveCanonicalAlbum,
   verifyAlbumTracksLazy,
   resetTrackListCacheForTests,
+  persistCanonicalAlbum,
 } from '../src/services/albums/canonicalAlbum.js';
+import { initDb, db } from '../src/prisma/client.js';
 import {
   lookupItunesAlbum,
   crossCheckSongsWithItunes,
@@ -245,4 +247,21 @@ test('iTunes cross-check: no match is neutral, disagreement on film or year (>1)
   // After 7 days, cache expires
   await lookupItunesAlbum(songs[0], { fetchFn: mockFetch, now: t0 + ITUNES_CACHE_TTL_MS + 1 });
   assert.equal(fetchCalls, 4);
+});
+
+test('persistCanonicalAlbum saves canonicalAlbumId, filmName, albumStatus, albumCheckedAt, and albumRuleVersion in fallback store', async () => {
+  await initDb();
+  const song = { id: 'persist_song_1', title: 'Pathala Pathala', artist: 'Kamal Haasan', album: 'Vikram', language: 'tamil', duration: 210 };
+  const resolved = resolveCanonicalAlbum(song, [
+    { albumId: 'alb_vikram', albumName: 'Vikram', year: 2022, label: 'Sony Music', tracks: [{ title: 'Pathala Pathala' }] },
+  ]);
+  const saved = await persistCanonicalAlbum(db, song, resolved, { now: new Date('2026-12-29T00:00:00Z') });
+  assert.equal(saved.canonicalAlbumId, 'alb_vikram');
+  assert.equal(saved.filmName, 'Vikram');
+  assert.equal(saved.albumStatus, 'verified');
+  assert.equal(saved.albumRuleVersion, ALBUM_RULE_VERSION);
+  assert.ok(saved.albumCheckedAt instanceof Date);
+
+  const verifiedRows = await db.song.findMany({ where: { albumStatus: 'verified', filmName: 'Vikram' } });
+  assert.ok(verifiedRows.some((r) => r.id === 'persist_song_1'));
 });

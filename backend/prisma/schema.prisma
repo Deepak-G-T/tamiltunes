@@ -41,14 +41,20 @@ model Song {
   duration      Int      @default(0)
   image         String?
   streamUrl     String?
-  isPlayable    Boolean  @default(true)
-  licenseNotice String?
-  createdAt     DateTime @default(now())
+  isPlayable       Boolean   @default(true)
+  licenseNotice    String?
+  canonicalAlbumId String?   @map("canonical_album_id")
+  filmName         String?   @map("film_name")
+  albumStatus      String?   @map("album_status")
+  albumCheckedAt   DateTime? @map("album_checked_at")
+  albumRuleVersion Int?      @map("album_rule_version")
+  createdAt        DateTime  @default(now())
 
   playlistSongs    PlaylistSong[]
   favorites        Favorite[]
   listeningHistory ListeningHistory[]
 
+  @@index([albumStatus, filmName])
   @@map("songs")
 }
 

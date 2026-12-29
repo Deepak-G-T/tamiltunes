@@ -52,9 +52,25 @@ class InMemoryDb {
       const s = this.songs.get(where.id);
       return s ? { ...s } : null;
     },
-    findMany: async ({ take } = {}) => {
-      const all = Array.from(this.songs.values()).map((s) => ({ ...s }));
+    findMany: async ({ where, take } = {}) => {
+      let all = Array.from(this.songs.values());
+      if (where) {
+        all = all.filter((s) => {
+          if (where.albumStatus !== undefined && s.albumStatus !== where.albumStatus) return false;
+          if (where.filmName !== undefined && s.filmName !== where.filmName) return false;
+          if (where.canonicalAlbumId !== undefined && s.canonicalAlbumId !== where.canonicalAlbumId) return false;
+          return true;
+        });
+      }
+      all = all.map((s) => ({ ...s }));
       return take !== undefined ? all.slice(0, take) : all;
+    },
+    update: async ({ where, data }) => {
+      const existing = this.songs.get(where.id);
+      if (!existing) throw new Error(`Song not found: ${where.id}`);
+      const updated = { ...existing, ...data };
+      this.songs.set(where.id, updated);
+      return { ...updated };
     },
     upsert: async ({ where, create, update }) => {
       const existing = this.songs.get(where.id);
@@ -63,7 +79,16 @@ class InMemoryDb {
         this.songs.set(where.id, updated);
         return { ...updated };
       }
-      const newSong = { id: where.id, ...create, createdAt: new Date() };
+      const newSong = {
+        canonicalAlbumId: null,
+        filmName: null,
+        albumStatus: null,
+        albumCheckedAt: null,
+        albumRuleVersion: null,
+        id: where.id,
+        ...create,
+        createdAt: new Date()
+      };
       this.songs.set(where.id, newSong);
       return { ...newSong };
     }

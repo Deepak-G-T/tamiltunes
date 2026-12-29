@@ -423,3 +423,32 @@ export async function verifyAlbumTracksLazy({
 
   return { providerCalls, cacheHits, verified };
 }
+
+/**
+ * Persist canonical album resolution on a song record (works with Prisma and in-memory fallback).
+ */
+export async function persistCanonicalAlbum(database, song, resolved, { now = new Date() } = {}) {
+  if (!database?.song?.upsert || !song?.id || !resolved) return null;
+  const payload = {
+    canonicalAlbumId: resolved.albumId ?? null,
+    filmName: resolved.filmName ?? null,
+    albumStatus: resolved.status || 'unverified',
+    albumCheckedAt: now instanceof Date ? now : new Date(now),
+    albumRuleVersion: resolved.albumRuleVersion ?? ALBUM_RULE_VERSION,
+  };
+  return database.song.upsert({
+    where: { id: song.id },
+    create: {
+      id: song.id,
+      title: song.title || 'Unknown',
+      artist: song.artist || song.singers || 'Unknown',
+      album: song.album || null,
+      year: song.year ? Number(song.year) || null : null,
+      language: song.language || 'tamil',
+      duration: Number(song.duration) || 0,
+      image: song.image || null,
+      ...payload,
+    },
+    update: payload,
+  });
+}
