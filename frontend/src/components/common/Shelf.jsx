@@ -1,5 +1,5 @@
-import React from 'react';
-import { Play, Shuffle, RefreshCw } from 'lucide-react';
+import React, { useRef } from 'react';
+import { Play, Shuffle, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
 
 // Fixed card width so a row scrolls horizontally (Spotify-style shelf)
 const ITEM_CLASS = 'w-[150px] sm:w-[170px] md:w-[188px] flex-shrink-0 snap-start';
@@ -27,8 +27,16 @@ const Shelf = ({
   loading = false,
   children,
 }) => {
+  const trackRef = useRef(null);
   const items = React.Children.toArray(children).filter(Boolean);
   if (!loading && !error && items.length === 0) return null;
+
+  const scrollTrack = (dir) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const step = Math.max(260, Math.round(el.clientWidth * 0.72));
+    el.scrollBy({ left: dir * step, behavior: 'smooth' });
+  };
 
   return (
     <section aria-label={title}>
@@ -74,10 +82,30 @@ const Shelf = ({
             <button
               type="button"
               onClick={onShowAll}
-              className="text-sm font-bold text-zinc-400 hover:text-white hover:underline px-1.5 py-1"
+              className="text-xs sm:text-sm font-semibold text-zinc-400 hover:text-white hover:underline px-1.5 py-1"
             >
               Show all
             </button>
+          )}
+          {!loading && items.length > 2 && (
+            <div className="hidden md:flex items-center gap-1 ml-1">
+              <button
+                type="button"
+                onClick={() => scrollTrack(-1)}
+                aria-label={`Scroll ${title} left`}
+                className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/15 border border-white/[0.08] inline-flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
+              >
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollTrack(1)}
+                aria-label={`Scroll ${title} right`}
+                className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/15 border border-white/[0.08] inline-flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
+              >
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -97,7 +125,10 @@ const Shelf = ({
           )}
         </div>
       ) : (
-        <div className="-mx-4 md:-mx-6 px-4 md:px-6 flex gap-3 md:gap-4 overflow-x-auto scrollbar-none snap-x snap-mandatory scroll-px-4 md:scroll-px-6 pb-2 stagger">
+        <div
+          ref={trackRef}
+          className="-mx-4 md:-mx-6 px-4 md:px-6 flex gap-3 md:gap-4 overflow-x-auto overscroll-x-contain scrollbar-none snap-x snap-mandatory scroll-px-4 md:scroll-px-6 pb-2 stagger"
+        >
           {loading
             ? Array.from({ length: 6 }, (_, i) => <SkeletonCard key={i} />)
             : items.map((child, i) => (

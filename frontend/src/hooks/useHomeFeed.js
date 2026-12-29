@@ -34,6 +34,7 @@ export function useHomeFeed({ tab, ready, excludeIds, artists = [], userId = 'gu
   const gen = useRef(0);
   const visit = useRef(newVisit());
   const lastUserRef = useRef(userId);
+  const lastTabRef = useRef(tab);
   const avoid = useRef(readShown(typeof window === 'undefined' ? null : window.localStorage));
   const [retryTick, setRetryTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -58,9 +59,10 @@ export function useHomeFeed({ tab, ready, excludeIds, artists = [], userId = 'gu
     const langs = getPreferredLanguages();
     if (langs.length) params.langs = langs.join(',');
     const cached = readCachedFeed(tab, userId);
+    const sameContext = lastUserRef.current === userId && lastTabRef.current === tab;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setState((s) => {
-      if (s.sections.length && lastUserRef.current === userId) {
+      if (s.sections.length && sameContext) {
         return { ...s, status: 'refreshing' };
       }
       return cached
@@ -68,6 +70,7 @@ export function useHomeFeed({ tab, ready, excludeIds, artists = [], userId = 'gu
         : { status: 'loading', hero: null, sections: [], generatedAt: null, stale: false };
     });
     lastUserRef.current = userId;
+    lastTabRef.current = tab;
     api.get('/home', { params })
       .then(({ data }) => {
         if (mine !== gen.current) return;

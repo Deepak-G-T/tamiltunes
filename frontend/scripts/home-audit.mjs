@@ -94,7 +94,7 @@ async function run(browser) {
   check('the featured song is shown once and not repeated', (await page.locator('text=Hit Song 10').count()) >= 1 && !all.includes('Hit Song 10'));
 
   // a category chip asks for its own pool, without Speed Dial
-  await page.getByRole('button', { name: '💖 Melodies' }).click();
+  await page.getByRole('button', { name: 'Melodies', exact: true }).click();
   await page.waitForSelector('section[aria-label="Heartfelt melodies & love songs"]');
   const tabCall = calls.at(-1);
   check('a category chip asks for that category', tabCall.tab === 'melodies', JSON.stringify(tabCall));
@@ -102,7 +102,7 @@ async function run(browser) {
   check('Speed Dial is hidden on a category page', (await page.locator('section[aria-label="Speed dial"]').count()) === 0);
 
   // an error shows a retry, not a blank page
-  await page.getByRole('button', { name: '🥁 Folk & Kuthu' }).click();
+  await page.getByRole('button', { name: 'Folk & Kuthu' }).click();
   await page.waitForSelector('text=Could not load the home page shelves.');
   check('a failed feed shows a message and a retry button', await page.getByRole('button', { name: /retry|try again/i }).count() >= 1);
   failFolk = false;

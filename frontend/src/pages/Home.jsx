@@ -9,6 +9,10 @@ import SpeedDial from '../components/home/SpeedDial';
 import WrappedBanner from '../components/home/WrappedBanner';
 import Shelf from '../components/common/Shelf';
 import FeaturedHero from '../components/cards/FeaturedHero';
+import MovieSoundtracksSection from '../components/home/MovieSoundtracksSection';
+import MoodDiscoverySection from '../components/home/MoodDiscoverySection';
+import DecadeCollectionsSection from '../components/home/DecadeCollectionsSection';
+import HomeFooter from '../components/home/HomeFooter';
 import { useAuth } from '../context/AuthContext';
 import { useAudio } from '../context/AudioContext';
 import { useSpeedDial } from '../hooks/useSpeedDial';
@@ -22,16 +26,16 @@ import api from '../services/api';
 
 const CATEGORIES = [
   { id: 'all', label: 'All Tamil Music' },
-  { id: 'trending', label: '🔥 Trending' },
-  { id: 'new', label: '✨ New Releases' },
-  { id: 'melodies', label: '💖 Melodies' },
-  { id: 'gana', label: '🪘 Film Gaana' },
-  { id: '90s', label: '📻 90s Hits' },
-  { id: '2000s', label: '📀 2000s Hits' },
-  { id: 'love', label: '💌 Love Songs' },
-  { id: 'folk', label: '🥁 Folk & Kuthu' },
-  { id: 'instrumental', label: '🎻 Instrumental' },
-  { id: 'videos', label: '🎬 Videos' }
+  { id: 'trending', label: 'Trending' },
+  { id: 'new', label: 'New Releases' },
+  { id: 'melodies', label: 'Melodies' },
+  { id: 'gana', label: 'Film Gaana' },
+  { id: '90s', label: '90s Hits' },
+  { id: '2000s', label: '2000s Hits' },
+  { id: 'love', label: 'Love Songs' },
+  { id: 'folk', label: 'Folk & Kuthu' },
+  { id: 'instrumental', label: 'Instrumental' },
+  { id: 'videos', label: 'Videos' }
 ];
 
 const greeting = () => {
@@ -267,16 +271,19 @@ const Home = () => {
         ? () => navigate('/search?q=Tamil')
         : undefined;
 
+    const isTrending = section.id === 'trending';
+    const subtitle = section.subtitle || (isTrending ? 'Songs making their mark right now.' : undefined);
+
     return (
       <React.Fragment key={section.id}>
-        {section.id === 'trending' && mixSeeds.length > 0 && (
+        {isTrending && mixSeeds.length > 0 && (
           <Shelf title="Radio mixes">
             {mixSeeds.map((song) => <RadioMixCard key={song.id} song={song} onStart={startRadio} />)}
           </Shelf>
         )}
         <Shelf
           title={section.title}
-          subtitle={section.subtitle}
+          subtitle={subtitle}
           onShowAll={showAllTarget}
           onPlayAll={() => playSection(section.items, false)}
           onShuffle={() => playSection(section.items, true)}
@@ -289,8 +296,47 @@ const Home = () => {
     );
   };
 
+  const heroSlides = useMemo(() => {
+    const candidates = [feed.hero, ...fillPool].filter(Boolean);
+    const seenImg = new Set();
+    const seenId = new Set();
+    const out = [];
+    for (const item of candidates) {
+      if (!item?.id || seenId.has(item.id)) continue;
+      if (item.image && seenImg.has(item.image)) continue;
+      seenId.add(item.id);
+      if (item.image) seenImg.add(item.image);
+      out.push(item);
+      if (out.length >= 4) break;
+    }
+    return out;
+  }, [feed.hero, fillPool]);
+
+  const hasAlbumsSection = feed.sections.some((s) => s.kind === 'albums');
+  const hasArtistsSection = feed.sections.some((s) => s.kind === 'artists');
+
+  const hiddenGems = useMemo(() => {
+    const usedIds = new Set([
+      ...speedDial.items.map((i) => i.id),
+      ...heroSlides.map((i) => i.id),
+      ...feed.sections.flatMap((sec) => (sec.items || []).map((i) => i.id)),
+    ]);
+    return ['melodies', 'nineties', 'twoThousands', 'gana', 'folk']
+      .flatMap((k) => homeData[k] || [])
+      .filter((s) => s?.id && s.streamUrl && !usedIds.has(s.id) && usedIds.add(s.id))
+      .slice(0, 12);
+  }, [speedDial.items, heroSlides, feed.sections, homeData]);
+
+  const decadeArtwork = useMemo(() => ({
+    '1980s': homeData.nineties?.[1]?.image || homeData.melodies?.[1]?.image || null,
+    '1990s': homeData.nineties?.[0]?.image || null,
+    '2000s': homeData.twoThousands?.[0]?.image || null,
+    '2010s': homeData.melodies?.[0]?.image || homeData.trending?.[2]?.image || null,
+    '2020s': homeData.trending?.[0]?.image || null,
+  }), [homeData]);
+
   return (
-    <div ref={pageRef} className="space-y-8 md:space-y-10 animate-in fade-in duration-300" style={pull ? { transform: `translateY(${pull}px)`, transition: 'none' } : { transition: 'transform 0.2s' }}>
+    <div ref={pageRef} className="space-y-8 md:space-y-11 animate-in fade-in duration-300" style={pull ? { transform: `translateY(${pull}px)`, transition: 'none' } : { transition: 'transform 0.2s' }}>
       {(pull > 0 || feed.refreshing) && (
         <div role="status" aria-live="polite" data-testid="pull-indicator" className="absolute left-0 right-0 -top-9 flex justify-center pointer-events-none" style={{ transform: `translateY(${-pull}px)` }}>
           <span className="inline-flex items-center gap-2 rounded-full bg-surface-3 px-3 py-1.5 text-xs font-semibold text-zinc-200 shadow-lg">
@@ -303,22 +349,22 @@ const Home = () => {
       <div className="space-y-4">
         <div className="flex items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight" dir="auto">
+            <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-bold text-[#FAFAFA] tracking-tight" dir="auto">
               Hello{firstName ? `, ${firstName}` : ''}
             </h1>
-            <p className="text-sm md:text-base font-semibold text-accent-400">
-              {greeting()}
+            <p className="text-xs sm:text-sm font-medium text-[#A1A1AA] mt-0.5">
+              {greeting()} · Curated Tamil Cinema &amp; Independent Soundtracks
             </p>
           </div>
           {updatedLabel && (
-            <span data-testid="home-last-updated" className="text-[11px] text-zinc-400 whitespace-nowrap">
+            <span data-testid="home-last-updated" className="text-[11px] text-[#71717A] whitespace-nowrap">
               {feed.stale ? `${updatedLabel} · cached` : updatedLabel}
             </span>
           )}
         </div>
         <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
           <button type="button" onClick={feed.refresh} disabled={feed.status === 'loading' || feed.refreshing} aria-label="Refresh for a fresh mix"
-            className="flex-shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white disabled:opacity-40 press">
+            className="flex-shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-lg bg-[#18181B] border border-white/[0.08] hover:border-white/20 text-[#FAFAFA] disabled:opacity-40 press">
             <RefreshCw className={`w-4 h-4 ${feed.refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>
           {CATEGORIES.map((cat) => (
@@ -326,10 +372,10 @@ const Home = () => {
               key={cat.id}
               onClick={() => setActiveTab(cat.id)}
               aria-pressed={activeTab === cat.id}
-              className={`min-h-11 px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
+              className={`min-h-10 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors border ${
                 activeTab === cat.id
-                  ? 'bg-white text-black'
-                  : 'bg-white/10 text-white hover:bg-white/20'
+                  ? 'bg-[#E11D48] border-[#E11D48] text-white'
+                  : 'bg-[#18181B] border-white/[0.08] text-[#A1A1AA] hover:text-white hover:border-white/20'
               }`}
             >
               {cat.label}
@@ -338,25 +384,50 @@ const Home = () => {
         </div>
       </div>
 
-      {activeTab === 'all' && <SpeedDial {...speedDial} loadingHome={loading} />}
+      {activeTab === 'all' && heroSlides.length > 0 && (
+        <FeaturedHero song={heroSlides[0]} slides={heroSlides} playlist={heroSlides} />
+      )}
 
-      {activeTab === 'all' && feed.hero && <FeaturedHero song={feed.hero} playlist={[feed.hero]} />}
+      {activeTab === 'all' && <SpeedDial {...speedDial} loadingHome={loading} />}
 
       {feedLoading && [0, 1, 2].map((i) => <Shelf key={`sk-${i}`} title="" loading />)}
       {feed.status === 'error' && <ErrorState compact message="Could not load the home page shelves." onRetry={feed.retry} />}
       {!feedLoading && feed.sections.map(renderSection)}
+      {!feedLoading && activeTab === 'all' && !hasAlbumsSection && (homeData.albums || []).length > 0 && (
+        <MovieSoundtracksSection albums={homeData.albums} />
+      )}
+      {!feedLoading && activeTab === 'all' && !hasArtistsSection && (homeData.artists || []).length > 0 && (
+        <Shelf title="Composer & Artist Spotlight" subtitle="Verified creators from the TamilTune catalogue." onShowAll={() => navigate('/explore')}>
+          {homeData.artists.slice(0, 12).map((artist) => (
+            <ArtistCard key={artist.id || artist.name} artist={artist} />
+          ))}
+        </Shelf>
+      )}
+      {!feedLoading && activeTab === 'all' && hiddenGems.length >= 3 && (
+        <Shelf
+          title="Hidden Gems"
+          subtitle="Deeper cuts from the verified Tamil catalogue."
+          onPlayAll={() => playSection(hiddenGems, false)}
+          onShuffle={() => playSection(hiddenGems, true)}
+        >
+          {hiddenGems.map((song) => songCard(song, hiddenGems))}
+        </Shelf>
+      )}
+      {activeTab === 'all' && <MoodDiscoverySection artworkPool={fillPool} />}
+      {activeTab === 'all' && <DecadeCollectionsSection artworkByEra={decadeArtwork} />}
       {feed.status === 'ready' && feed.sections.length === 0 && (
         <div className="py-10 text-center space-y-3">
           <p className="text-sm text-zinc-400">Nothing new to show right now. Try searching for a song or artist.</p>
           <button
             type="button"
             onClick={() => navigate('/search')}
-            className="px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors"
+            className="px-5 py-2.5 rounded-lg bg-[#18181B] border border-white/[0.12] hover:border-white/25 text-white text-xs font-semibold transition-colors"
           >
             Search Tamil music
           </button>
         </div>
       )}
+      <HomeFooter />
     </div>
   );
 };

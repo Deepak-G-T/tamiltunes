@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { MessageSquare, Play, Plus, Loader2, Send, Sparkles, RotateCcw } from 'lucide-react';
 import { discoveryApi } from '../services/discoveryApi';
 import api from '../services/api';
@@ -74,6 +75,8 @@ const AssistantSongCard = ({ song, onPlay, onQueue }) => {
 
 const Discovery = () => {
   const { currentSong, playSong, addToQueue, showToast, playbackError } = useAudio();
+  const [searchParams] = useSearchParams();
+  const initialQueryRef = useRef(searchParams.get('q') || '');
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -186,6 +189,13 @@ const Discovery = () => {
     },
     [prompt, loading, currentSong?.id, addToQueue, showToast, playAssistantTrack]
   );
+
+  useEffect(() => {
+    const q = initialQueryRef.current.trim();
+    if (!q) return;
+    initialQueryRef.current = '';
+    ask(q);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="max-w-4xl mx-auto pb-28 space-y-5" data-testid="discovery-page">

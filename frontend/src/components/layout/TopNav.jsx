@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, NavLink } from 'react-router-dom';
 import {
   ChevronLeft,
   ChevronRight,
@@ -7,6 +7,7 @@ import {
   User,
   LogOut,
   Music,
+  Music2,
   Menu,
   ShieldAlert,
   Mic
@@ -31,38 +32,59 @@ const TopNav = ({ onToggleMobileSidebar }) => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const topNavLinkClass = ({ isActive }) =>
+    `relative px-2 py-1.5 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap ${
+      isActive
+        ? 'text-white after:absolute after:inset-x-1 after:-bottom-0.5 after:h-0.5 after:rounded-full after:bg-[#e11d48]'
+        : 'text-zinc-400 hover:text-white'
+    }`;
+
   return (
-    <header className="h-16 shrink-0 bg-transparent relative z-30 px-4 md:px-6 flex items-center justify-between">
-      {/* Left controls: Back / Forward & Mobile menu */}
-      <div className="flex items-center gap-2">
+    <header className="h-16 shrink-0 bg-[#09090B]/85 backdrop-blur-md border-b border-white/[0.08] relative z-30 px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 sm:gap-3">
+      {/* Left controls: Mobile menu + Brand (mobile) / Back-Forward + Primary Links (desktop) */}
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <button
+          type="button"
           onClick={onToggleMobileSidebar}
           aria-label="Open menu"
-          className="md:hidden p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800/60"
+          className="md:hidden min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg text-zinc-300 hover:text-white hover:bg-white/10"
         >
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="hidden sm:flex items-center gap-1.5">
+        <NavLink to="/" className="md:hidden inline-flex items-center gap-2 min-w-0">
+          <span className="w-7 h-7 rounded-md bg-gradient-to-tr from-[#be123c] to-[#e11d48] flex items-center justify-center flex-shrink-0">
+            <Music2 className="w-4 h-4 text-white" aria-hidden="true" />
+          </span>
+          <span className="font-bold text-sm tracking-tight text-white truncate">TamilTune</span>
+        </NavLink>
+
+        <div className="hidden sm:flex items-center gap-1">
           <button
             type="button"
             onClick={() => navigate(-1)}
             title="Go back"
             aria-label="Go back"
-            className="w-11 h-11 rounded-full bg-black/60 flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
+            className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
           >
-            <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={() => navigate(1)}
             title="Go forward"
             aria-label="Go forward"
-            className="w-11 h-11 rounded-full bg-black/60 flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
+            className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
           >
-            <ChevronRight className="w-5 h-5" aria-hidden="true" />
+            <ChevronRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
+
+        <nav aria-label="Primary sections" className="hidden lg:flex items-center gap-3 ml-1">
+          <NavLink to="/" end className={topNavLinkClass}>Home</NavLink>
+          <NavLink to="/discover" className={topNavLinkClass}>Discover</NavLink>
+          <NavLink to="/favorites" className={topNavLinkClass}>Library</NavLink>
+        </nav>
       </div>
 
       {/* Quick Search (desktop/tablet) */}
@@ -73,31 +95,41 @@ const TopNav = ({ onToggleMobileSidebar }) => {
             const q = navQuery.trim();
             navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
           }}
-          className="hidden sm:flex flex-1 max-w-md mx-4 items-center gap-2 px-3.5 min-h-11 rounded-full bg-surface-2/90 border border-zinc-800/80 focus-within:border-brand-500/70 transition-colors"
+          className="hidden sm:flex flex-1 max-w-md mx-2 items-center gap-2 px-3.5 min-h-10 rounded-full bg-[#111114] border border-white/[0.08] focus-within:border-[#e11d48]/70 transition-colors"
         >
           <Search className="w-4 h-4 text-zinc-400 flex-shrink-0" aria-hidden="true" />
           <input
             type="search"
             value={navQuery}
             onChange={(e) => setNavQuery(e.target.value)}
-            placeholder="Search songs, albums, artists, videos..."
+            placeholder="Search Tamil songs, movies, composers..."
             aria-label="Quick search"
-            className="w-full bg-transparent text-xs sm:text-sm text-white placeholder:text-zinc-400 focus:outline-none"
+            className="w-full bg-transparent text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
           />
           <button
             type="button"
             onClick={() => navigate('/search?voice=1')}
             aria-label="Voice search"
             title="Voice search"
-            className="min-w-11 min-h-11 -my-2 -mr-2 inline-flex items-center justify-center rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition-colors flex-shrink-0"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition-colors flex-shrink-0"
           >
             <Mic className="w-4 h-4" aria-hidden="true" />
           </button>
         </form>
       )}
 
-      {/* Right controls: User Profile or Auth */}
-      <div className="flex items-center gap-3">
+      {/* Right controls: Mobile Search + User Profile or Auth */}
+      <div className="flex items-center gap-2 flex-shrink-0">
+        {location.pathname !== '/search' && (
+          <button
+            type="button"
+            onClick={() => navigate('/search')}
+            aria-label="Search"
+            className="sm:hidden min-w-10 min-h-10 inline-flex items-center justify-center rounded-full bg-white/[0.06] text-zinc-200 hover:bg-white/10"
+          >
+            <Search className="w-4 h-4" aria-hidden="true" />
+          </button>
+        )}
         {isAuthenticated ? (
           <div className="relative" ref={dropdownRef}>
             <button
@@ -172,10 +204,11 @@ const TopNav = ({ onToggleMobileSidebar }) => {
         ) : (
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => navigate('/login')}
-              className="px-6 py-2 text-sm font-bold text-black bg-white hover:bg-zinc-100 rounded-full transition-all hover:scale-105"
+              className="px-3.5 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-white bg-[#18181B] hover:bg-[#202026] border border-white/[0.12] rounded-full transition-colors whitespace-nowrap"
             >
-              Sign in with Google
+              Sign in
             </button>
           </div>
         )}
