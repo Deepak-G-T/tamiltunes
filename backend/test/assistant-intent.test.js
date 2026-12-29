@@ -631,4 +631,109 @@ const testCatalog = [
   assert.equal(providerCalls, callsBeforeInspect);
 }
 
+// 50-result target & deduplication validation across 4 core scenarios
+{
+  resetAllAssistantSessionsForTests();
+  const largeCatalog = [];
+  for (let i = 1; i <= 60; i++) {
+    largeCatalog.push({
+      id: `arr_rom_${i}`,
+      title: `Rahman Love Song ${i}`,
+      composer: 'A. R. Rahman',
+      artist: 'A. R. Rahman, Shreya Ghoshal',
+      album: `Film ${i}`,
+      mood: 'romantic',
+      year: 2010 + (i % 16),
+      language: 'tamil',
+      duration: 240,
+    });
+  }
+  // Duplicate canonical track should be removed
+  largeCatalog.push({ ...largeCatalog[0], id: 'arr_rom_dup_1', canonicalId: 'arr_rom_1' });
+
+  for (let i = 1; i <= 55; i++) {
+    largeCatalog.push({
+      id: `vj_50_${i}`,
+      title: `Vijay Track ${i}`,
+      movie: i % 2 === 0 ? 'Leo' : 'Master',
+      album: i % 2 === 0 ? 'Leo' : 'Master',
+      artist: 'Anirudh Ravichander',
+      year: i % 2 === 0 ? 2023 : 2020,
+      language: 'tamil',
+      duration: 230,
+    });
+  }
+
+  for (let i = 1; i <= 55; i++) {
+    largeCatalog.push({
+      id: `sad_50_${i}`,
+      title: `Sad Melody ${i}`,
+      artist: 'Yuvan Shankar Raja',
+      mood: 'heartbreak',
+      year: 2012 + (i % 10),
+      language: 'tamil',
+      duration: 260,
+    });
+  }
+
+  let providerCalls50 = 0;
+  const spy50Search = async () => {
+    providerCalls50 += 1;
+    return [];
+  };
+
+  // 1. Tamil romantic songs by A.R. Rahman -> exactly 50 unique tracks, 0 provider calls needed when local pool >= 50
+  const arrRes = await runDiscoveryAssistant({
+    sessionId: 'sess_50_arr',
+    message: 'Tamil romantic songs by A.R. Rahman.',
+    catalog: largeCatalog,
+    searchTracksFn: spy50Search,
+    ollamaParseFn: null,
+  });
+  assert.equal(arrRes.tracks.length, 50);
+  assert.equal(new Set(arrRes.tracks.map((t) => t.id)).size, 50);
+  assert.equal(providerCalls50, 0, 'should not make unnecessary provider calls once 50 unique matches exist');
+
+  // 2. Tamil Vijay movie songs -> 50 tracks
+  const vjRes = await runDiscoveryAssistant({
+    sessionId: 'sess_50_vj',
+    message: 'Tamil Vijay movie songs.',
+    catalog: largeCatalog,
+    searchTracksFn: spy50Search,
+    ollamaParseFn: null,
+  });
+  assert.equal(vjRes.tracks.length, 50);
+
+  // 3. Tamil sad songs -> 50 tracks
+  const sadRes = await runDiscoveryAssistant({
+    sessionId: 'sess_50_sad',
+    message: 'Tamil sad songs.',
+    catalog: largeCatalog,
+    searchTracksFn: spy50Search,
+    ollamaParseFn: null,
+  });
+  assert.equal(sadRes.tracks.length, 50);
+
+  // 4. Tamil songs from 2010-2026 -> 50 tracks, all within year range
+  const yearRes = await runDiscoveryAssistant({
+    sessionId: 'sess_50_year',
+    message: 'Tamil songs from 2010 to 2026.',
+    catalog: largeCatalog,
+    searchTracksFn: spy50Search,
+    ollamaParseFn: null,
+  });
+  assert.equal(yearRes.tracks.length, 50);
+  assert.ok(yearRes.tracks.every((t) => t.year >= 2010 && t.year <= 2026));
+
+  // Fewer than 50 matches handled gracefully
+  const smallRes = await runDiscoveryAssistant({
+    sessionId: 'sess_small',
+    message: 'Play songs from Ghilli',
+    catalog: testCatalog,
+    searchTracksFn: spy50Search,
+    ollamaParseFn: null,
+  });
+  assert.ok(smallRes.tracks.length > 0 && smallRes.tracks.length < 50);
+}
+
 console.log('✓ assistant-intent: actor/composer/singer/movie/combo/disambiguation/missing-metadata verified');

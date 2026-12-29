@@ -19,7 +19,7 @@ export const assistantToolPlanZodSchema = z.object({
   yearTo: z.number().int().min(1940).max(2035).nullable().optional().default(null),
   decade: z.string().max(12).nullable().optional().default(null),
   language: z.enum(['tamil', 'all']).optional().default('tamil'),
-  count: z.number().int().min(1).max(20).nullable().optional().default(null),
+  count: z.number().int().min(1).max(50).nullable().optional().default(null),
   targetIndex: z.number().int().min(0).max(19).nullable().optional().default(null),
   followUp: z.boolean().optional().default(false),
   reset: z.boolean().optional().default(false),

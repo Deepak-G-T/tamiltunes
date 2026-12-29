@@ -65,10 +65,10 @@ export function normalizeDiscoveryTrack(song) {
 
 async function loadCatalogAndUserContext(userId, seedTrackId = null, { targetMood = null } = {}) {
   const moodDef = targetMood ? resolveMood(targetMood) : null;
-  let songs = await db.song.findMany({ where: { isHidden: false }, take: 150 }).catch(() => []);
+  let songs = await db.song.findMany({ where: { isHidden: false }, take: 300 }).catch(() => []);
   if (!songs.length) {
     try {
-      const res = await musicService.searchTracks('Tamil hits', { limit: 30 });
+      const res = await musicService.searchTracks('Tamil hits', { limit: 50 });
       songs = res?.results || res?.songs || [];
     } catch {
       songs = [];
@@ -405,7 +405,7 @@ export const postDiscoveryAssistant = async (req, res, next) => {
       favorites,
       songsById,
       searchTracksFn: async (q) => {
-        const res = await musicService.searchTracks(q, { limit: 20, lang: 'tamil' });
+        const res = await musicService.searchTracks(q, { limit: 50, lang: 'tamil' });
         const list = res?.results || res?.songs || [];
         return list.map(normalizeDiscoveryTrack).filter((s) => s?.id);
       },

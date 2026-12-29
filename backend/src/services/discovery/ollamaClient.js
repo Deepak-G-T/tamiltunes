@@ -72,7 +72,7 @@ export function validateAssistantToolPlan(raw) {
     .slice(0, 3);
 
   const countNum = Number(raw.count);
-  const count = Number.isInteger(countNum) && countNum >= 1 && countNum <= 20 ? countNum : null;
+  const count = Number.isInteger(countNum) && countNum >= 1 && countNum <= 50 ? countNum : null;
 
   const idxNum = Number(raw.targetIndex);
   const targetIndex = Number.isInteger(idxNum) && idxNum >= 0 && idxNum < 20 ? idxNum : null;

@@ -154,7 +154,8 @@ const NUMBER_WORDS = {
 
 const MAX_SESSIONS = 200;
 const MAX_HISTORY_PER_SESSION = 12;
-const MAX_PROVIDER_CALLS = 2;
+const MAX_PROVIDER_CALLS = 4;
+export const ASSISTANT_RESULT_LIMIT = 50;
 const assistantSessions = new Map();
 
 export function resetAllAssistantSessionsForTests() {
@@ -201,7 +202,7 @@ function parseCount(lower) {
   const numMatch =
     lower.match(/\b(?:first|top|add|queue)\s+(\d{1,2})\b/) ||
     lower.match(/\b(\d{1,2})\s+(?:[a-z]+\s+){0,3}(?:songs?|tracks?)\b/);
-  if (numMatch) return Math.min(20, Math.max(1, Number(numMatch[1])));
+  if (numMatch) return Math.min(ASSISTANT_RESULT_LIMIT, Math.max(1, Number(numMatch[1])));
   const wordMatch =
     lower.match(/\b(?:first|top|add|queue)\s+(one|two|three|four|five|six|seven|eight|nine|ten)\b/) ||
     lower.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[a-z]+\s+){0,3}(?:songs?|tracks?)\b/);
@@ -380,7 +381,7 @@ export function parseAssistantIntent(message) {
   const fromMatch = positiveLower.match(/\bfrom\s+(?:the\s+)?(?:movie\s+)?([a-z0-9\s'-]+?)(?:\s+(?:movie|film|songs?|tracks?)|$)/i);
   if (fromMatch?.[1]) {
     const candidate = fromMatch[1].trim().replace(/\s+movies?$/, '').trim();
-    const isYearPhrase = /^(?:19\d{2}|20\d{2}|90s|1990s|2000s|2010s|2020s)(?:\s+onwards?)?$/.test(candidate);
+    const isYearPhrase = /^(?:19\d{2}|20\d{2}|90s|1990s|2000s|2010s|2020s)(?:\s*(?:to|-)\s*(?:19\d{2}|20\d{2})|\s+onwards?)?$/.test(candidate);
     const isActorMoviesPhrase = /\bmovies?\b/i.test(fromMatch[0]) && Boolean(matchFromList(candidate, ACTOR_ALIASES));
     if (candidate && !isYearPhrase && !isActorMoviesPhrase && candidate !== 'my' && candidate !== 'your') {
       movie = candidate;
@@ -688,9 +689,18 @@ function buildProviderQueries(filters, maxCalls = MAX_PROVIDER_CALLS) {
     }
   } else if (filters.composer) {
     queries.push(`${filters.composer} Tamil hits`);
+    if (filters.mood) queries.push(`${filters.composer} Tamil ${filters.mood} songs`);
+    queries.push(`${filters.composer} Tamil songs`);
+    queries.push(`${filters.composer} Tamil melodies`);
   } else if (filters.mood) {
     const mDef = resolveMood(filters.mood);
     if (mDef?.query) queries.push(mDef.query);
+    queries.push(`Tamil ${filters.mood} songs`);
+    queries.push(`Tamil ${filters.mood} hits`);
+  } else if (filters.yearFrom) {
+    queries.push(`Tamil hits ${filters.yearFrom}`);
+    queries.push(`Tamil songs ${filters.yearFrom}`);
+    if (filters.yearTo && filters.yearTo >= 2020) queries.push('Latest Tamil hits 2024 2025');
   }
   return [...new Set(queries)].slice(0, maxCalls);
 }
@@ -1060,7 +1070,7 @@ function dedupeByCanonicalAndExclude(tracks = [], { excludeId = null } = {}) {
 
   const executedQueries = [];
   let providerFetchedCount = 0;
-  const targetMatchCount = isQueueOp ? requestedQueueCount : 5;
+  const targetMatchCount = isQueueOp ? requestedQueueCount : ASSISTANT_RESULT_LIMIT;
   const maxProviderQueries = isQueueOp ? 5 : MAX_PROVIDER_CALLS;
 
   const currentUniqueCount = () =>
@@ -1101,15 +1111,16 @@ function dedupeByCanonicalAndExclude(tracks = [], { excludeId = null } = {}) {
 
   if (hasStructuredFilters) {
     const mDef = activeFilters.mood ? resolveMood(activeFilters.mood) : null;
-    finalTracks = matched
-      .map((t) => attachVerifiedActorIfMatched(t, activeFilters.actors))
-      .map((t) => {
-        if (!activeFilters.mood) return t;
-        const verifiedMood = t.mood && String(t.mood).toLowerCase() === activeFilters.mood;
-        const inferredMood = !verifiedMood && mDef && scoreTrackForMood(t, mDef, 0.7) >= 0.15;
-        return { ...t, moodProvenance: verifiedMood ? 'verified' : inferredMood ? 'inferred' : 'unknown' };
-      })
-      .slice(0, 15);
+    finalTracks = dedupeByCanonicalAndExclude(
+      matched
+        .map((t) => attachVerifiedActorIfMatched(t, activeFilters.actors))
+        .map((t) => {
+          if (!activeFilters.mood) return t;
+          const verifiedMood = t.mood && String(t.mood).toLowerCase() === activeFilters.mood;
+          const inferredMood = !verifiedMood && mDef && scoreTrackForMood(t, mDef, 0.7) >= 0.15;
+          return { ...t, moodProvenance: verifiedMood ? 'verified' : inferredMood ? 'inferred' : 'unknown' };
+        })
+    ).slice(0, ASSISTANT_RESULT_LIMIT);
 
     const parts = [];
     if (activeFilters.moodLabel) parts.push(`${activeFilters.moodLabel.toLowerCase()} mood`);
@@ -1135,19 +1146,19 @@ function dedupeByCanonicalAndExclude(tracks = [], { excludeId = null } = {}) {
       catalog: pool,
       seedTracks: currentTrack ? [currentTrack] : [],
       targetMood: activeFilters.mood,
-      limit: 15,
+      limit: ASSISTANT_RESULT_LIMIT,
     });
-    finalTracks = rec.items.map((t) => ({
+    finalTracks = dedupeByCanonicalAndExclude(rec.items).map((t) => ({
       ...t,
       moodProvenance: t.mood && String(t.mood).toLowerCase() === activeFilters.mood ? 'verified' : 'inferred',
-    }));
+    })).slice(0, ASSISTANT_RESULT_LIMIT);
     reply = finalTracks.length
       ? `Curated ${finalTracks.length} verified Tamil tracks for "${activeFilters.moodLabel}".`
       : rec.notice || `No verified Tamil tracks matched "${activeFilters.moodLabel}" closely enough.`;
   } else {
     const seed = currentTrack ? [currentTrack] : [];
-    const rec = await getPersonalizedRecommendations({ userId, catalog: pool, seedTracks: seed, limit: 15 });
-    finalTracks = rec.items;
+    const rec = await getPersonalizedRecommendations({ userId, catalog: pool, seedTracks: seed, limit: ASSISTANT_RESULT_LIMIT });
+    finalTracks = dedupeByCanonicalAndExclude(rec.items).slice(0, ASSISTANT_RESULT_LIMIT);
     reply = finalTracks.length
       ? `Here are ${finalTracks.length} verified Tamil recommendations based on your request.`
       : 'No verified Tamil tracks matched your request.';
