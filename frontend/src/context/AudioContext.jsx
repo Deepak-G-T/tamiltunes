@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useRef, useEffect, useCallback } from 'react';
 import api from '../services/api';
+import { sendQueueEvent, fetchSmartQueue } from '../services/queueEvents';
 import YouTubePlayer from '../components/player/YouTubePlayer';
 import {
   getNextTrackIndex,
@@ -37,6 +38,8 @@ export const AudioProvider = ({ children }) => {
   // Race condition & adaptive streaming refs
   const playPromiseRef = useRef(null);
   const playRequestIdRef = useRef(0);
+  const radioSeedRef = useRef(null);
+  const refillInFlightRef = useRef(false);
   const activeCandidatesRef = useRef([]);
   const candidateIndexRef = useRef(0);
   const currentSongRef = useRef(null);
@@ -317,7 +320,49 @@ export const AudioProvider = ({ children }) => {
       seek(0);
       resume();
     } else {
-      nextTrack();
+      if (currentSongRef.current?.id) {
+        sendQueueEvent({
+          songId: currentSongRef.current.id,
+          type: 'complete',
+          playedSeconds: Math.floor(duration || currentSongRef.current.duration || 0),
+          source: radioSeedRef.current ? 'radio' : 'queue',
+        });
+      }
+      nextTrack({ reason: 'complete' });
+    }
+  };
+
+  // Auto-fetch more smart queue tracks when 3 or fewer songs remain
+  const maybeRefillSmartQueue = async (seedId, currentQueue, currentIdx) => {
+    if (!seedId || refillInFlightRef.current) return;
+    const remaining = currentQueue.length - 1 - currentIdx;
+    if (remaining > 3) return;
+    refillInFlightRef.current = true;
+    try {
+      const items = await fetchSmartQueue({ seedId, limit: 20, explain: Boolean(import.meta.env?.DEV) });
+      if (items.length > 0) {
+        setQueue((prev) => {
+          const existingIds = new Set(prev.map((s) => s.id));
+          const fresh = items.filter((s) => s?.id && !existingIds.has(s.id));
+          return fresh.length ? [...prev, ...fresh] : prev;
+        });
+      }
+    } finally {
+      refillInFlightRef.current = false;
+    }
+  };
+
+  const startRadio = async (song) => {
+    if (!song?.id) return;
+    radioSeedRef.current = song.id;
+    await playSong(song, [song]);
+    const items = await fetchSmartQueue({ seedId: song.id, limit: 20, explain: Boolean(import.meta.env?.DEV) });
+    if (items.length > 0) {
+      setQueue((prev) => {
+        const existingIds = new Set(prev.map((s) => s.id));
+        const fresh = items.filter((s) => s?.id && !existingIds.has(s.id));
+        return fresh.length ? [...prev, ...fresh] : prev;
+      });
     }
   };
 
@@ -343,6 +388,13 @@ export const AudioProvider = ({ children }) => {
       setQueue((prev) => [...prev, song]);
       setQueueIndex(queue.length);
     }
+
+    sendQueueEvent({
+      songId: song.id,
+      type: 'play',
+      playedSeconds: 0,
+      source: radioSeedRef.current ? 'radio' : 'queue',
+    });
 
     const isYT = isYouTubeSong(song);
 
@@ -580,8 +632,18 @@ export const AudioProvider = ({ children }) => {
     }
   };
 
-  const nextTrack = () => {
+  const nextTrack = (opts = {}) => {
     if (queue.length === 0) return;
+
+    const reason = opts?.reason || 'skip';
+    if (reason === 'skip' && currentSongRef.current?.id) {
+      sendQueueEvent({
+        songId: currentSongRef.current.id,
+        type: 'skip',
+        playedSeconds: Math.floor(currentTime || 0),
+        source: radioSeedRef.current ? 'radio' : 'queue',
+      });
+    }
 
     const nextIndex = getNextTrackIndex(queueIndex, queue.length, {
       isShuffle,
@@ -595,6 +657,8 @@ export const AudioProvider = ({ children }) => {
 
     setQueueIndex(nextIndex);
     playSong(queue[nextIndex]);
+    const seedId = radioSeedRef.current || queue[nextIndex]?.id;
+    maybeRefillSmartQueue(seedId, queue, nextIndex);
   };
 
   const previousTrack = () => {
@@ -777,6 +841,7 @@ export const AudioProvider = ({ children }) => {
         isFullScreen,
         isQueueOpen,
         playSong,
+        startRadio,
         togglePlay,
         pause,
         resume,

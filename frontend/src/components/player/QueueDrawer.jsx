@@ -1,8 +1,9 @@
-import React from 'react';
-import { X, Trash2, Music, Play, Disc, ChevronUp, ChevronDown } from 'lucide-react';
+import React, { useState } from 'react';
+import { X, Trash2, Music, Play, Disc, ChevronUp, ChevronDown, Bug } from 'lucide-react';
 import { useAudio } from '../../context/AudioContext';
 
 const QueueDrawer = ({ isOpen, onClose }) => {
+  const [showDebug, setShowDebug] = useState(false);
   const {
     queue,
     queueIndex,
@@ -25,6 +26,16 @@ const QueueDrawer = ({ isOpen, onClose }) => {
           <span className="text-xs text-zinc-500">({queue.length} tracks)</span>
         </div>
         <div className="flex items-center gap-1">
+          {import.meta.env.DEV && (
+            <button
+              onClick={() => setShowDebug((v) => !v)}
+              title="Toggle queue debug reasons"
+              aria-label="Toggle queue debug reasons"
+              className={`p-1.5 rounded-md transition-colors ${showDebug ? 'text-purple-400 bg-zinc-800' : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'}`}
+            >
+              <Bug className="w-4 h-4" />
+            </button>
+          )}
           {queue.length > 0 && (
             <button
               onClick={clearQueue}
@@ -105,6 +116,11 @@ const QueueDrawer = ({ isOpen, onClose }) => {
                         <p className="text-[11px] text-zinc-400 truncate">
                           {song.artist || song.singers}
                         </p>
+                        {import.meta.env.DEV && showDebug && Array.isArray(song.reasons) && song.reasons.length > 0 && (
+                          <p className="text-[10px] text-purple-300/90 mt-0.5 break-words" data-testid="queue-debug-reasons">
+                            {song.score !== undefined ? `[${song.score}] ` : ''}{song.reasons.join(' · ')}
+                          </p>
+                        )}
                       </div>
                     </div>
 
