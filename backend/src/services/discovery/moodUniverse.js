@@ -155,7 +155,9 @@ export function scoreTrackForMood(song, moodDef, intensity = 0.7) {
 
   // 1. Explicit mood tag / TrackFeature.mood match
   const trackMood = String(song.mood || song.trackFeature?.mood || '').trim().toLowerCase().replace(/\s+/g, '-');
-  if (trackMood && trackMood === moodDef.id) {
+  const hasExplicitMoodMatch = Boolean(trackMood && trackMood === moodDef.id);
+  const hasConflictingMood = Boolean(trackMood && trackMood !== moodDef.id && trackMood !== moodDef.siblingId);
+  if (hasExplicitMoodMatch) {
     score += 0.55;
   }
 
@@ -215,9 +217,19 @@ export function scoreTrackForMood(song, moodDef, intensity = 0.7) {
     score = Math.max(0, score - 0.35);
   }
 
-  // 7. Provider mood-query match (fetched specifically for this mood)
+  // 7. Provider mood-query match: boost only when intrinsic mood signals exist (never promote unrelated tracks alone)
   if (song._moodQueryMatch === moodDef.id) {
-    score += 0.28;
+    score += score > 0 ? 0.14 : 0.08;
+  }
+
+  // Apply conflicting explicit mood penalty after audio/context scoring
+  if (hasConflictingMood && lyricTitleHits === 0) {
+    score = Math.max(0, score - 0.25);
+  }
+  // Audio features or creator priors alone (without mood tag, keywords, or era match) must not qualify as a confident mood match
+  const hasDirectMoodEvidence = hasExplicitMoodMatch || lyricTitleHits > 0 || contextHits > 0 || Boolean(moodDef.maxYear && year > 0 && year <= moodDef.maxYear);
+  if (!hasDirectMoodEvidence) {
+    score = Math.min(0.15, score);
   }
 
   const bounded = Math.min(1, score);

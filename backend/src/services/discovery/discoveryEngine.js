@@ -130,6 +130,8 @@ export function learnUserTasteSignals({
   return { artistWeights, composerWeights, genreWeights, recentTrackIds };
 }
 
+export const MIN_MOOD_RELEVANCE_SCORE = 0.20;
+
 export function rankInNode({
   candidates = [],
   seedTracks = [],
@@ -168,6 +170,7 @@ export function rankInNode({
       ? Math.max(...seedTokens.map((st) => jaccard(st, cTokens)))
       : 0;
     const moodScore = moodDef ? scoreTrackForMood(c, moodDef, intensity) : 0;
+    if (moodDef && moodScore < MIN_MOOD_RELEVANCE_SCORE) continue;
     const composer = String(c.composer || '').trim();
     const singers = Array.isArray(c.singers) ? c.singers : [];
     const genre = String(c.genre || '').trim().toLowerCase();
@@ -199,16 +202,15 @@ export function rankInNode({
     );
 
     let explanation = 'Recommended Tamil discovery';
-    if (moodDef && moodScore >= 0.22 && (compMatch || artMatch || learnedComp >= 0.12)) {
+    if (moodDef && moodScore >= MIN_MOOD_RELEVANCE_SCORE && (compMatch || artMatch || learnedComp >= 0.12)) {
       explanation = `Matches ${moodDef.label} mood · ${compMatch || learnedComp >= 0.12 ? `Composer: ${composer}` : `Artist: ${singers[0] || c.artist}`}`;
-    } else if (moodDef && moodScore >= 0.22) {
+    } else if (moodDef && moodScore >= MIN_MOOD_RELEVANCE_SCORE) {
       explanation = moodDef.id === 'nostalgia' && Number(c.year) > 0 && Number(c.year) <= 2011
         ? `Matches ${moodDef.label} mood (${c.year} classic)`
         : `Matches ${moodDef.label} mood`;
     } else if (compMatch || learnedComp >= 0.12) explanation = `Matches your favourite composer: ${composer}`;
     else if (artMatch || learnedArt >= 0.1) explanation = `Artist you enjoy: ${singers[0] || c.artist}`;
     else if (contentSim >= 0.25) explanation = 'Inspired by your recent listens';
-    else if (moodDef) explanation = 'Popular Tamil discovery (limited mood metadata)';
     else if (c.movie || c.album) explanation = `From ${c.movie || c.album}`;
 
     scored.push({
@@ -353,11 +355,24 @@ export async function getPersonalizedRecommendations({
     limit,
   });
 
-  const notice = filteredNonTamilCount > 0 && items.length < 5
-    ? (items.length === 0
-        ? `No verified Tamil tracks available (${filteredNonTamilCount} non-Tamil or unknown-language tracks excluded).`
-        : `Showing ${items.length} verified Tamil tracks (${filteredNonTamilCount} non-Tamil or unknown-language tracks excluded).`)
-    : null;
+  const moodDef = targetMood ? resolveMood(targetMood) : null;
+  let notice = null;
+  if (moodDef && items.length < Math.min(limit, 5)) {
+    const excludedWeak = Math.max(0, tamilEligibleCatalog.length - items.length);
+    const reasons = [];
+    if (filteredNonTamilCount > 0) reasons.push(`${filteredNonTamilCount} non-Tamil or unknown-language tracks excluded`);
+    if (excludedWeak > 0) reasons.push(`${excludedWeak} unrelated or low-metadata tracks excluded`);
+    const reasonSuffix = reasons.length ? ` (${reasons.join('; ')})` : '';
+    if (items.length === 0) {
+      notice = `No verified Tamil tracks currently match ${moodDef.label} mood closely enough${reasonSuffix}.`;
+    } else {
+      notice = `Showing ${items.length} verified Tamil tracks matching ${moodDef.label} mood${reasonSuffix}.`;
+    }
+  } else if (filteredNonTamilCount > 0 && items.length < 5) {
+    notice = items.length === 0
+      ? `No verified Tamil tracks available (${filteredNonTamilCount} non-Tamil or unknown-language tracks excluded).`
+      : `Showing ${items.length} verified Tamil tracks (${filteredNonTamilCount} non-Tamil or unknown-language tracks excluded).`;
+  }
 
   return {
     items,

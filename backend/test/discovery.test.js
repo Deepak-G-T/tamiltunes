@@ -265,7 +265,41 @@ const catalog = [
       targetMood: 'rainy-night',
       limit: 1,
     });
-    assert.ok(emptyMetaRec.items[0].explanation.includes('limited mood metadata'));
+    assert.equal(emptyMetaRec.items.length, 0, 'Unrelated track with missing mood metadata must not fill mood slots');
+    assert.ok(emptyMetaRec.notice && emptyMetaRec.notice.includes('No verified Tamil tracks currently match Rainy Night mood'));
+
+    // 8b. Heartbreak, Love, Romantic, Rainy Night & Celebration (Kuthu): never pad with generic popular or missing-metadata tracks
+    const strictMoodMixedCatalog = [
+      { id: 'hb_true_1', title: 'Pirivu Kanneer', artist: 'Sid Sriram', composer: 'Yuvan Shankar Raja', language: 'tamil', mood: 'heartbreak', energy: 0.25, tempo: 72, duration: 245, playCount: 120 },
+      { id: 'hb_true_2', title: 'Kanave Kanave', lyrics: 'En kanneer azhugai pirivu', artist: 'Anirudh Ravichander', language: 'tamil', energy: 0.28, tempo: 74, duration: 260, playCount: 90 },
+      { id: 'pop_unrelated', title: 'Mega Hit Song', artist: 'Popular Star', composer: 'Popular Composer', language: 'tamil', duration: 240, playCount: 999999 },
+      { id: 'kuthu_hit', title: 'Vaathi Kuthu Party Beat', artist: 'Anirudh Ravichander', language: 'tamil', mood: 'celebration', energy: 0.94, tempo: 142, duration: 230, playCount: 800000 },
+      { id: 'love_hit', title: 'Kadhal Anbe Uyire', artist: 'Karthik', composer: 'Harris Jayaraj', language: 'tamil', mood: 'love', energy: 0.56, tempo: 98, duration: 250, playCount: 500000 },
+      { id: 'rom_hit', title: 'Munbe Vaa Duet', artist: 'Shreya Ghoshal', composer: 'A. R. Rahman', language: 'tamil', mood: 'romantic', energy: 0.45, tempo: 88, duration: 270, playCount: 600000 },
+      { id: 'rain_hit', title: 'Mazhai Saral Thuli', artist: 'Pradeep Kumar', composer: 'A. R. Rahman', language: 'tamil', mood: 'rainy-night', energy: 0.34, tempo: 82, duration: 255, playCount: 300000 },
+      { id: 'noisy_query_only', title: 'Random Generic Title', artist: 'Some Singer', language: 'tamil', _moodQueryMatch: 'heartbreak', duration: 220, playCount: 700000 },
+    ];
+    const hbRec = await getPersonalizedRecommendations({
+      userId: null,
+      catalog: strictMoodMixedCatalog,
+      targetMood: 'heartbreak',
+      intensity: 0.7,
+      limit: 10,
+    });
+    assert.deepEqual(hbRec.items.map((x) => x.id), ['hb_true_1', 'hb_true_2'], 'Heartbreak must return only genuine Heartbreak matches');
+    assert.ok(hbRec.items.every((x) => x.explanation.includes('Heartbreak') && !x.explanation.includes('limited mood metadata')));
+    assert.ok(hbRec.notice && hbRec.notice.includes('Showing 2 verified Tamil tracks matching Heartbreak mood'));
+
+    for (const [mId, expectedId] of [['love', 'love_hit'], ['romantic', 'rom_hit'], ['rainy-night', 'rain_hit'], ['celebration', 'kuthu_hit']]) {
+      const mRes = await getPersonalizedRecommendations({
+        userId: null,
+        catalog: strictMoodMixedCatalog,
+        targetMood: mId,
+        limit: 10,
+      });
+      assert.ok(mRes.items.some((x) => x.id === expectedId), `${mId} must include ${expectedId}`);
+      assert.ok(!mRes.items.some((x) => x.id === 'pop_unrelated'), `${mId} must exclude unrelated popular track`);
+    }
 
     // 9. Duplicate suppression, session refresh, Like boost & Skip suppression
     const dupAndRefreshCatalog = [

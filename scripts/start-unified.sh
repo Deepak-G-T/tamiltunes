@@ -5,6 +5,7 @@ ML_HOST="127.0.0.1"
 ML_PORT="${ML_PORT:-8001}"
 NODE_PORT="${PORT:-10000}"
 
+export PORT="${NODE_PORT}"
 export ML_SERVICE_URL="${ML_SERVICE_URL:-http://${ML_HOST}:${ML_PORT}}"
 
 ML_PID=""

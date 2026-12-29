@@ -331,8 +331,8 @@ export const postMoodSession = async (req, res, next) => {
       ? buildMoodJourney(journeySteps, songs)
       : buildMoodJourney([moodDef.id, 'peaceful-morning', 'motivation'], songs);
     const lowConfidenceCount = rec.items.slice(0, 5).filter((it) => classifyTrackMoods(it).isLowConfidence).length;
-    const lowConfidenceNotice = rec.items.length > 0 && lowConfidenceCount >= Math.ceil(Math.min(5, rec.items.length) * 0.6)
-      ? 'Some tracks have limited mood metadata; showing best Tamil matches.'
+    const lowConfidenceNotice = !rec.notice && rec.items.length > 0 && lowConfidenceCount >= Math.ceil(Math.min(5, rec.items.length) * 0.6)
+      ? 'Some matched tracks rely on partial mood signals; no unrelated filler tracks were added.'
       : null;
     res.json({
       success: true,

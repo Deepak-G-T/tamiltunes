@@ -240,6 +240,7 @@ const Discovery = () => {
   useEffect(() => {
     if (tab === 'moods') {
       excludedByMoodRef.current[selectedMood] = [];
+      setMoodResult(null);
       loadMood(selectedMood, intensity, []);
     }
   }, [tab, selectedMood, intensity, loadMood]);
@@ -555,6 +556,11 @@ const Discovery = () => {
               />
             ))}
           </div>
+          {!loading && moodResult && (moodResult.tracks || []).length === 0 && !moodResult.notice && (
+            <p className="text-sm text-zinc-400 py-4">
+              No verified Tamil songs matched this mood closely enough yet. Try another mood or adjust intensity.
+            </p>
+          )}
         </section>
       )}
 

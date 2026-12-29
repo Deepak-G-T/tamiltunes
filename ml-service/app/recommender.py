@@ -62,7 +62,7 @@ def compute_collaborative_scores(
 
 
 MOOD_PROFILES: dict[str, dict[str, Any]] = {
-    "heartbreak": {"label": "Heartbreak", "keywords": ["sad", "pain", "breakup", "pirivu", "kanneer", "missing", "melancholy", "cry", "broken", "po"], "anti": ["kuthu", "party", "dj", "celebration"], "composers": ["yuvan shankar raja", "g. v. prakash"], "energy": 0.28, "tempo": (60, 92)},
+    "heartbreak": {"label": "Heartbreak", "keywords": ["sad", "pain", "breakup", "pirivu", "kanneer", "missing", "melancholy", "cry", "broken", "pirindha", "azhugai", "throgam", "marakka"], "anti": ["kuthu", "party", "dj", "celebration", "dappankuthu", "kalyanam"], "composers": ["yuvan shankar raja", "g. v. prakash"], "energy": 0.28, "tempo": (60, 92)},
     "love": {"label": "Love", "keywords": ["love", "kadhal", "anbe", "uyire", "romance", "sweet", "heart", "nesam", "kaadhal"], "anti": ["kuthu", "breakup", "pirivu"], "composers": ["a. r. rahman", "harris jayaraj", "anirudh ravichander"], "energy": 0.55, "tempo": (85, 115)},
     "romantic": {"label": "Romantic", "keywords": ["romantic", "melody", "duet", "munbe", "vaseegara", "poove", "ennavale", "kaathalae"], "anti": ["kuthu", "party", "workout"], "composers": ["a. r. rahman", "harris jayaraj", "govind vasantha"], "energy": 0.45, "tempo": (75, 108)},
     "rainy-night": {"label": "Rainy Night", "keywords": ["rain", "mazhai", "night", "iravu", "breeze", "chill", "megam", "thuli", "saral"], "anti": ["kuthu", "party", "workout"], "composers": ["a. r. rahman", "yuvan shankar raja", "santhosh narayanan"], "energy": 0.35, "tempo": (68, 98)},
@@ -141,6 +141,17 @@ def _canonical_key(track: dict[str, Any]) -> str:
     return f"{title}::{art}"
 
 
+MIN_MOOD_RELEVANCE_SCORE = 0.20
+
+
+def _has_keyword_match(text: str, kw: str) -> bool:
+    if not text or not kw:
+        return False
+    if _TAMIL_SCRIPT_RE.search(kw) or " " in kw:
+        return kw in text
+    return bool(re.search(rf"\b{re.escape(kw)}\b", text, re.IGNORECASE))
+
+
 def compute_mood_score(track: dict[str, Any], target_mood: str | None, intensity: float = 0.7) -> float:
     if not target_mood:
         return 0.0
@@ -148,14 +159,19 @@ def compute_mood_score(track: dict[str, Any], target_mood: str | None, intensity
     profile = MOOD_PROFILES.get(key)
     score = 0.0
     track_mood = str(track.get("mood") or "").strip().lower().replace(" ", "-")
-    if track_mood and track_mood == key:
+    has_explicit_match = bool(track_mood and track_mood == key)
+    has_conflicting_mood = bool(track_mood and track_mood != key)
+    if has_explicit_match:
         score += 0.55
+    lyric_hits = 0
+    context_hits = 0
+    year = 0
     if profile:
         raw_energy = track.get("energy")
         if raw_energy is not None:
             try:
                 target_e = max(0.1, min(1.0, profile["energy"] * (0.75 + 0.35 * intensity)))
-                score += max(0.0, 0.25 * (1.0 - abs(float(raw_energy) - target_e) / 0.8))
+                score += max(0.0, 0.20 * (1.0 - abs(float(raw_energy) - target_e) / 0.8))
             except (TypeError, ValueError):
                 pass
         raw_tempo = track.get("tempo")
@@ -164,40 +180,53 @@ def compute_mood_score(track: dict[str, Any], target_mood: str | None, intensity
                 t = float(raw_tempo)
                 tmin, tmax = profile["tempo"]
                 if tmin <= t <= tmax:
-                    score += 0.18
+                    score += 0.15
                 else:
                     dist = (tmin - t) if t < tmin else (t - tmax)
-                    score += max(0.0, 0.18 * (1.0 - dist / 45.0))
+                    score += max(0.0, 0.15 * (1.0 - dist / 45.0))
             except (TypeError, ValueError):
                 pass
         singers_raw = track.get("singers") or []
         singers_str = " ".join(singers_raw) if isinstance(singers_raw, list) else str(singers_raw)
-        hay = " ".join([
+        lyrics_and_title = " ".join([
+            str(track.get("lyrics") or ""),
+            str(track.get("lyricSnippet") or ""),
             str(track.get("title") or ""),
+        ]).lower()
+        context_text = " ".join([
             str(track.get("movie") or track.get("album") or ""),
             str(track.get("genre") or ""),
-            str(track.get("composer") or ""),
-            str(track.get("artist") or ""),
-            singers_str,
+            str(track.get("mood") or ""),
             " ".join(track.get("tags") or []),
         ]).lower()
-        hits = sum(1 for kw in profile["keywords"] if kw in hay)
+        hay = f"{lyrics_and_title} {context_text} {track.get('composer') or ''} {track.get('artist') or ''} {singers_str}".lower()
+        lyric_hits = sum(1 for kw in profile["keywords"] if _has_keyword_match(lyrics_and_title, kw))
+        context_hits = sum(1 for kw in profile["keywords"] if not _has_keyword_match(lyrics_and_title, kw) and _has_keyword_match(context_text, kw))
+        score += min(0.75, lyric_hits * 0.30 + context_hits * 0.16)
+
+        creator_prior = 0.0
         comp = str(track.get("composer") or "").strip().lower()
         if comp and any(c in comp for c in profile.get("composers", [])):
-            hits += 0.75
+            creator_prior += 0.05
         if any(s in hay for s in profile.get("singers", [])):
-            hits += 0.55
+            creator_prior += 0.03
+        score += min(0.08, creator_prior)
+
         try:
             year = int(track.get("year") or 0)
         except (TypeError, ValueError):
             year = 0
         if profile.get("max_year") and 0 < year <= profile["max_year"]:
-            hits += 1.5
-        score += min(0.60, hits * 0.22)
-        if any(ak in hay for ak in profile.get("anti", [])):
+            score += 0.28
+        if any(_has_keyword_match(hay, ak) for ak in profile.get("anti", [])):
             score = max(0.0, score - 0.35)
     if track.get("moodQueryMatch") == key:
-        score += 0.28
+        score += 0.14 if score > 0 else 0.08
+    if has_conflicting_mood and lyric_hits == 0:
+        score = max(0.0, score - 0.25)
+    has_direct_evidence = has_explicit_match or lyric_hits > 0 or context_hits > 0 or bool(profile and profile.get("max_year") and 0 < year <= profile["max_year"])
+    if not has_direct_evidence:
+        score = min(0.15, score)
     return min(1.0, score) * (0.7 + 0.3 * max(0.1, min(1.0, intensity)))
 
 
@@ -214,21 +243,26 @@ def explain_recommendation(
     content_score: float = 0.0,
 ) -> str:
     composer = str(track.get("composer") or "").strip()
-    if composer and (composer.lower() in preferred_composers or learned_comp_score >= 0.12):
-        return f"Similar composer: {composer}"
-    for singer in (track.get("singers") or [track.get("artist") or ""]):
-        s = str(singer).strip()
-        if s and (s.lower() in preferred_artists or learned_art_score >= 0.10):
-            return f"Artist you enjoy: {s}"
-    if target_mood and mood_score >= 0.22:
+    comp_matched = bool(composer and (composer.lower() in preferred_composers or learned_comp_score >= 0.12))
+    matched_singer = next(
+        (str(s).strip() for s in (track.get("singers") or [track.get("artist") or ""]) if str(s).strip() and (str(s).strip().lower() in preferred_artists or learned_art_score >= 0.10)),
+        "",
+    )
+    if target_mood and mood_score >= MIN_MOOD_RELEVANCE_SCORE:
         label = (MOOD_PROFILES.get(target_mood.strip().lower().replace(" ", "-")) or {}).get("label") or target_mood
+        if comp_matched:
+            return f"Matches {label} mood · Composer: {composer}"
+        if matched_singer:
+            return f"Matches {label} mood · Artist: {matched_singer}"
         return f"Matches {label} mood"
+    if comp_matched:
+        return f"Similar composer: {composer}"
+    if matched_singer:
+        return f"Artist you enjoy: {matched_singer}"
     if collab_score >= 0.35:
         return "Popular among listeners with similar preferences"
     if content_score >= 0.25:
         return "Inspired by your recent listens"
-    if target_mood:
-        return "Recommended Tamil discovery (limited mood metadata)"
     if track.get("movie") or track.get("album"):
         return f"From {track.get('movie') or track.get('album')}"
     return "Recommended Tamil discovery"
@@ -300,6 +334,8 @@ def hybrid_rank(
         cf_score = collab_scores.get(tid, 0.0)
         pop_score = min(1.0, math.log1p(float(c.get("playCount") or 0)) / 6.0)
         m_score = compute_mood_score(c, target_mood, intensity)
+        if target_mood and m_score < MIN_MOOD_RELEVANCE_SCORE:
+            continue
         comp_key = str(c.get("composer") or "").strip().lower()
         genre_key = str(c.get("genre") or "").strip().lower()
         singers_list = [str(s).strip().lower() for s in (c.get("singers") or []) if s] or ([str(c.get("artist") or "").strip().lower()] if c.get("artist") else [])
