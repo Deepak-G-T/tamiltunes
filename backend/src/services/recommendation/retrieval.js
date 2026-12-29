@@ -14,7 +14,7 @@ const NON_TAMIL_LANGS = new Set([
 ]);
 
 const NON_TAMIL_TAG_RE = /\[(?:hindi|telugu|kannada|malayalam|punjabi|english|dubbed)\]|-\s*(?:hindi|telugu|kannada|malayalam)\b/i;
-const VERSION_SUFFIX_RE = /\s*(?:\((?:[^)]*(?:remix|lo-?fi|slowed|reverb|unplugged|acoustic|karaoke|instrumental|8d|mashup|cover|reprise|live|version|from\s+[^)]+)[^)]*)\)|\[(?:[^]]*(?:remix|lo-?fi|slowed|reverb|unplugged|acoustic|karaoke|instrumental|8d|mashup|cover|reprise|live|version)[^]]*)\])\s*/gi;
+const VERSION_SUFFIX_RE = /\s*(?:\((?:[^)]*(?:remix|lo-?fi|slowed|reverb|unplugged|acoustic|karaoke|instrumental|8d|mashup|cover|reprise|live|version|from\s+[^)]+)[^)]*)\)|\[(?:[^\]]*(?:remix|lo-?fi|slowed|reverb|unplugged|acoustic|karaoke|instrumental|8d|mashup|cover|reprise|live|version)[^\]]*)\])\s*/gi;
 
 export function normalizeTitle(title) {
   return String(title || '')
