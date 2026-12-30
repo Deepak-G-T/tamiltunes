@@ -5,6 +5,7 @@ import {
   TRACKLIST_CACHE_TTL_MS,
   normalizeFilmName,
   filmNamesMatch,
+  extractFromFilmCue,
   resolveCanonicalAlbum,
   verifyAlbumTracksLazy,
   resetTrackListCacheForTests,
@@ -456,4 +457,52 @@ test('Real fail-closed report cases & soft anthology token without second signal
   );
   assert.equal(r5.albumId, 'real_special');
   assert.equal(r5.status, 'verified');
+});
+
+test('doubled single quotes From cue, iTunes anthology rejection, Iconic Mass Themes, and earliest year on matching film', () => {
+  // 1. Doubled single quotes From cue
+  assert.equal(extractFromFilmCue("Clean Shot (From ''Vettaiyan'')"), 'Vettaiyan');
+
+  // 2. Iconic Mass Themes (Vol. 02) must NEVER win over real Vettaiyan candidate
+  const cleanShot = { id: 'saavn_np4Oijsw', title: "Clean Shot (From ''Vettaiyan'')", artist: 'Anirudh Ravichander', album: 'Iconic Mass Themes (Vol. 02)', year: 2026 };
+  const cleanShotRes = resolveCanonicalAlbum(cleanShot, [
+    { albumId: 'vol2', albumName: 'Iconic Mass Themes (Vol. 02)', year: 2026, tracks: [{ title: 'Clean Shot' }] },
+    { albumId: 'vettaiyan', albumName: 'Vettaiyan', year: 2024, tracks: [{ title: 'Clean Shot' }] },
+  ], {
+    itunesMatch: { matched: true, albumName: 'Vettaiyan (Original Motion Picture Soundtrack)', filmName: 'Vettaiyan', year: 2024 },
+  });
+  assert.equal(cleanShotRes.status, 'verified');
+  assert.equal(cleanShotRes.filmName, 'Vettaiyan');
+  assert.equal(cleanShotRes.year, 2024);
+  assert.equal(cleanShotRes.rejectedReasons.some((r) => r.includes('Iconic Mass Themes')), true);
+
+  // 3. "Celebrating Thalapathy Vijay" for Badass must be treated as itunes_no_match
+  const badass = { id: 'saavn_lkaNaSDX', title: 'Badass', artist: 'Anirudh Ravichander, Vishnu Edavan', album: 'Leo', year: 2023 };
+  const badassRes = resolveCanonicalAlbum(badass, [
+    { albumId: 'leo', albumName: 'Leo', year: 2023, tracks: [{ title: 'Badass' }] },
+  ], {
+    itunesMatch: { matched: true, albumName: 'Celebrating Thalapathy Vijay', filmName: 'Celebrating Thalapathy Vijay', year: 2023 },
+  });
+  assert.equal(badassRes.status, 'unverified');
+  assert.equal(badassRes.reasons.includes('itunes_no_match'), true);
+
+  // 4. Year difference with matching film keeps verified with earliest year
+  const vaathi = { id: 'tt_trending_4', title: 'Vaathi Coming', artist: 'Anirudh Ravichander', album: 'Master', year: 2021 };
+  const vaathiRes = resolveCanonicalAlbum(vaathi, [
+    { albumId: 'master', albumName: 'Master', year: 2021, tracks: [{ title: 'Vaathi Coming' }] },
+  ], {
+    itunesMatch: { matched: true, albumName: 'Vaathi Coming (From "Master") - Single', filmName: 'Master', year: 2020 },
+  });
+  assert.equal(vaathiRes.status, 'verified');
+  assert.equal(vaathiRes.year, 2020);
+
+  // 5. Raw song.album text alone (no track list verified, no From cue match) NEVER earns provider source
+  const rawOnly = { id: 'raw_1', title: 'Random Song', artist: 'Some Artist', album: 'Leo', year: 2023 };
+  const rawOnlyRes = resolveCanonicalAlbum(rawOnly, [
+    { albumId: 'alb_leo', albumName: 'Leo', year: 2023 },
+  ], {
+    itunesMatch: { matched: true, albumName: 'Leo (Original Motion Picture Soundtrack)', filmName: 'Leo', year: 2023 },
+  });
+  assert.equal(rawOnlyRes.status, 'unverified', 'raw album text without track list or From cue must not become verified');
+  assert.deepEqual(rawOnlyRes.agreementSources, ['itunes']);
 });

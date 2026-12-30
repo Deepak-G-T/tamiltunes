@@ -126,7 +126,7 @@ function looksLikeDifferentFilmSoundtrack(albumName) {
   return ITUNES_OST_CUE_RE.test(s);
 }
 
-export function applyItunesCrossCheck(resolved, itunesMatch) {
+export function applyItunesCrossCheck(resolved, itunesMatch, song = null) {
   if (!itunesMatch || !itunesMatch.matched) {
     return {
       ...resolved,
@@ -137,8 +137,11 @@ export function applyItunesCrossCheck(resolved, itunesMatch) {
     return resolved;
   }
 
-  // Apply provider compilation/anthology/dubbed rules to iTunes results
-  const itunesRejection = classifyCandidateRejection({ albumName: itunesMatch.albumName, language: 'tamil' });
+  // Apply provider compilation/anthology/dubbed rules to iTunes results (including song creator context)
+  const itunesRejection = classifyCandidateRejection(
+    { albumName: itunesMatch.albumName, year: itunesMatch.year, language: 'tamil' },
+    song
+  );
   if (itunesRejection) {
     return {
       ...resolved,
@@ -155,13 +158,17 @@ export function applyItunesCrossCheck(resolved, itunesMatch) {
       ? Math.min(resolved.year, itunesMatch.year)
       : (resolved.year || itunesMatch.year || null);
     const yearUpdated = Boolean(resolved.year && itunesMatch.year && itunesMatch.year < resolved.year);
-    const sources = [...new Set([...(resolved.agreementSources || ['provider']), 'itunes'])];
+    const baseSources = Array.isArray(resolved.agreementSources) ? resolved.agreementSources : [];
+    const sources = [...new Set([...baseSources, 'itunes'])];
     return {
       ...resolved,
       year: earlierYear,
       status: sources.length >= 2 ? 'verified' : resolved.status,
       agreementSources: sources,
-      reasons: [...(resolved.reasons || []).filter((r) => r !== 'single_source_only'), yearUpdated ? 'itunes_earlier_year' : 'itunes_confirmed'],
+      reasons: [
+        ...(resolved.reasons || []).filter((r) => (sources.length >= 2 ? r !== 'single_source_only' : true)),
+        yearUpdated ? 'itunes_earlier_year' : 'itunes_confirmed',
+      ],
     };
   }
 

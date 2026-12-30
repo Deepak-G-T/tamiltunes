@@ -141,7 +141,8 @@ export function normalizeSongTitle(title) {
 }
 
 export function extractFromFilmCue(title) {
-  const m = String(title || '').match(/(?:\(|\[|\b)from\s+["']?([^)"'\]]+)["']?(?:\)|\])?/i);
+  const s = String(title || '').replace(/''/g, '"');
+  const m = s.match(/(?:\(|\[|\b)from\s+["']?([^)"'\]]+)["']?(?:\)|\])?/i);
   return m ? m[1].trim() : '';
 }
 
@@ -498,12 +499,15 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
   const filmName = best.filmName || normalizeFilmName(bestName) || null;
   const bestYear = parseYear(best.year) || parseYear(song?.year);
 
-  // Provider (album name + track list + title cue) counts as ONE independent source.
-  // Verified requires TWO independent sources (e.g. provider + iTunes, or explicit override).
-  const agreementSources = ['provider'];
+  // Provider (album name + track list + title cue) counts as ONE independent source,
+  // and ONLY when backed by a passing track-list check OR a From "Film" cue matching the album's film name.
+  // Raw song.album text alone NEVER earns the provider source.
   const hasTrackEvidence = best._trackListVerified === true;
+  const hasCueMatch = Boolean(cueFilm && filmNamesMatch(bestName, cueFilm));
+  const agreementSources = (hasTrackEvidence || hasCueMatch) ? ['provider'] : [];
   if (hasTrackEvidence) reasons.push('track_list_verified');
   else reasons.push('missing_track_list_verification');
+  if (hasCueMatch) reasons.push('from_cue_matches_album');
   reasons.push('single_source_only');
 
   if (isOfficialLabel(best.label)) reasons.push('official_label');
@@ -522,7 +526,7 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
     rejectedReasons,
   };
 
-  return opts.itunesMatch ? applyItunesCrossCheck(resolved, opts.itunesMatch) : resolved;
+  return opts.itunesMatch ? applyItunesCrossCheck(resolved, opts.itunesMatch, song) : resolved;
 }
 
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
