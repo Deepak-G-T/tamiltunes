@@ -120,6 +120,11 @@ export const config = {
   jiosaavnApiUrl: process.env.JIOSAAVN_API_URL || 'https://www.jiosaavn.com/api.php',
   jiosaavnFallbackUrls: parseList(process.env.JIOSAAVN_FALLBACK_URLS),
   jiosaavnPythonUrl: (process.env.JIOSAAVN_PYTHON_URL || '').trim(),
+  lyricsServiceUrl: (process.env.LYRICS_SERVICE_URL || '').trim(),
+  lyricsTimeoutMs:
+    process.env.LYRICS_TIMEOUT_MS !== undefined && process.env.LYRICS_TIMEOUT_MS !== '' && Number.isFinite(Number(process.env.LYRICS_TIMEOUT_MS))
+      ? Math.min(12000, Math.max(1500, Number(process.env.LYRICS_TIMEOUT_MS)))
+      : 4500,
   jiosaavnTimeoutMs:
     process.env.JIOSAAVN_TIMEOUT_MS !== undefined && process.env.JIOSAAVN_TIMEOUT_MS !== '' && Number.isFinite(Number(process.env.JIOSAAVN_TIMEOUT_MS))
       ? Math.min(25000, Math.max(2000, Number(process.env.JIOSAAVN_TIMEOUT_MS)))

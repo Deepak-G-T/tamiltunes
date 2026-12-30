@@ -1843,9 +1843,22 @@ export const AudioProvider = ({ children }) => {
     if (after === before) return after;
     haptic(10);
     const sameOrder = (a, b) => a.length === b.length && a.every((e, i) => e.uid === b[i].uid);
+    const matchesAfterWithTail = (cur, target) =>
+      cur.length >= target.length && target.every((e, i) => cur[i]?.uid === e.uid);
     showToast(message, {
       label: 'Undo',
-      onClick: () => updateQs((q) => (sameOrder(q.upcoming, after.upcoming) ? { ...q, upcoming: before.upcoming, userCount: before.userCount } : q)),
+      onClick: () => updateQs((q) => {
+        if (sameOrder(q.upcoming, after.upcoming)) {
+          return { ...q, upcoming: before.upcoming, userCount: before.userCount };
+        }
+        if (matchesAfterWithTail(q.upcoming, after.upcoming)) {
+          const tail = q.upcoming.slice(after.upcoming.length);
+          const existingIds = new Set(before.upcoming.map((e) => e.uid));
+          const extra = tail.filter((e) => !existingIds.has(e.uid));
+          return { ...q, upcoming: [...before.upcoming, ...extra], userCount: before.userCount };
+        }
+        return q;
+      }),
     });
     return after;
   };

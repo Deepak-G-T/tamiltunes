@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { initDb, db } from '../src/prisma/client.js';
+import { db } from '../src/prisma/client.js';
 import { createRelatedService } from '../src/services/related/relatedService.js';
 import { loadMemory, createMemory } from '../src/services/noRepeat/memory.js';
 import { filterCandidates, softAvoidRecent } from '../src/services/noRepeat/filter.js';
@@ -10,7 +10,7 @@ import { LruCacheService } from '../src/services/cacheService.js';
 import { isSameSong } from '../src/services/related/identity.js';
 
 // THE RULE (docs/NO_REPEAT.md): the same song never appears twice inside the QUEUE. Listening history is not a rule.
-await initDb();
+// Uses the isolated in-memory store (like related.test.js / song-reports.test.js) so it never connects to PostgreSQL.
 const S = (id, title, artist, album, duration = 300, extra = {}) => ({ id, title, artist, album, duration, ...extra });
 const pairs = {
   pavazha: [S('p1', 'Pavazha Malli', 'Sid Sriram', 'Pavazha Malli - Single', 255), S('p2', 'Pavazha Malli (Unplugged)', 'Sid Sriram', 'Pavazha Malli (Unplugged)', 231)],

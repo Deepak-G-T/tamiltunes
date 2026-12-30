@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { UPDATE_REPO, UPDATE_HOSTS, AUTO_CHECK_MS, versionJsonUrl, apkUrl, isAllowedStartUrl, isAllowedHop, isAllowedStagingDownloadUrl, compareVersionCode, versionCodeFromTag, parseVersionInfo, parseStagingVersionInfo, updateErrorMessage, shouldAutoCheck, describeLastChecked, formatBytes } from './appUpdate';
+import { UPDATE_REPO, UPDATE_HOSTS, AUTO_CHECK_MS, versionJsonUrl, apkUrl, isAllowedStartUrl, isAllowedHop, isAllowedStagingDownloadUrl, compareVersionCode, isDowngrade, isMandatoryUpdate, versionCodeFromTag, parseVersionInfo, parseStagingVersionInfo, updateErrorMessage, shouldAutoCheck, describeLastChecked, formatBytes } from './appUpdate';
 import { extractChangelogForVersion } from '../../scripts/read-user-changelog.mjs';
 
 const OK = { versionName: '1.0.1', versionCode: 10001, sha256: 'a'.repeat(64), size: 8800000, changelog: ['Fix one', 'Fix two'] };
@@ -80,6 +80,19 @@ describe('version.json validation', () => {
   });
   it('upper-case hashes are normalised', () => {
     expect(parseVersionInfo({ ...OK, sha256: 'A'.repeat(64) }).info.sha256).toBe('a'.repeat(64));
+  });
+  it('supports optional minSupportedVersionCode, mandatory flag, and prevents downgrade', () => {
+    const parsed = parseVersionInfo({ ...OK, versionCode: 10085, minSupportedVersionCode: 10082, mandatory: false });
+    expect(parsed.ok).toBe(true);
+    expect(parsed.info.minSupportedVersionCode).toBe(10082);
+    expect(parsed.info.mandatory).toBe(false);
+    expect(isMandatoryUpdate(10081, parsed.info)).toBe(true);
+    expect(isMandatoryUpdate(10082, parsed.info)).toBe(false);
+    expect(isMandatoryUpdate(10084, { ...parsed.info, mandatory: true })).toBe(true);
+    expect(isDowngrade(10085, 10081)).toBe(true);
+    expect(isDowngrade(10081, 10085)).toBe(false);
+    expect(parseVersionInfo({ ...OK, versionCode: 10081, minSupportedVersionCode: 10090 }).reason).toBe('bad_version_code');
+    expect(parseVersionInfo({ ...OK, minSupportedVersionCode: -1 }).reason).toBe('bad_version_code');
   });
 });
 

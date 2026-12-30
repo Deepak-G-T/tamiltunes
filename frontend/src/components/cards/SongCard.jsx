@@ -103,6 +103,7 @@ const SongCard = ({ song, playlist, radio = false, showLanguage = false, onAddTo
           src={getVerifiedSongArtwork(song) || MUSIC_COVER_FALLBACK}
           alt={song.title}
           loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={(e) => {
             e.currentTarget.onerror = null;

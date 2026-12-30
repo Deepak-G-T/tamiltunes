@@ -168,7 +168,7 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
 
   return (
     <>
-      <footer className="hidden md:flex h-22 bg-black px-4 md:px-6 items-center justify-between select-none relative z-30">
+      <footer className="hidden md:flex h-22 bg-zinc-950/95 border-t border-white/10 backdrop-blur-xl px-4 md:px-6 items-center justify-between select-none relative z-30 shadow-[0_-8px_32px_rgba(0,0,0,0.45)]">
         {/* Left: Track Information */}
         <div className="flex items-center gap-3 w-1/4 min-w-[200px]">
           <div
@@ -275,7 +275,7 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
               title={isPlaying ? 'Pause' : 'Play'}
               aria-label={isPlaying ? 'Pause' : 'Play'}
               style={{ backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' }}
-              className="w-11 h-11 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-all"
+              className="w-11 h-11 rounded-full flex items-center justify-center shadow-[0_4px_18px_rgba(225,29,72,0.32)] hover:scale-105 active:scale-95 transition-all"
             >
               {isBuffering ? (
                 <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" aria-hidden="true" />

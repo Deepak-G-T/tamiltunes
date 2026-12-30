@@ -1,12 +1,19 @@
 /**
- * Lyrics Service — retrieves, sanitizes, and caches authorized lyrics metadata.
- * - Never scrapes restricted websites or fabricates lyrics.
- * - Deduplicates concurrent requests by songId.
+ * Lyrics Service V2 — retrieves, confidence-matches, sanitizes, and caches authorized lyrics.
+ * Provider priority:
+ * 1. Track inline lyrics (DB / curated / catalog)
+ * 2. `syncedlyrics` Python microservice (when LYRICS_SERVICE_URL is configured)
+ * 3. Direct LRCLIB API (zero-dependency synced LRC + plain fallback, confidence-matched)
+ * 4. Existing JioSaavn lyrics endpoint for `saavn_` tracks
+ *
+ * Never scrapes restricted websites, never fabricates lyrics, never returns wrong-song matches.
  */
 import { LruCacheService } from '../cacheService.js';
 import { decodeHtmlEntities } from './songMetadata.js';
+import { fetchSyncedLyricsService, fetchLrclibLyrics } from './lyricsProviders.js';
 
 const LRC_TIMESTAMP_RE = /\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]/;
+const ENHANCED_WORD_RE = /<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/;
 const SONG_ID_RE = /^[A-Za-z0-9._:-]{1,200}$/;
 const MAX_LYRICS_LEN = 32000;
 
@@ -20,7 +27,8 @@ export function isValidLyricsSongId(songId) {
 export function sanitizeLyricsText(raw) {
   if (typeof raw !== 'string') return '';
   const withNewlines = raw.replace(/<br\s*\/?>/gi, '\n');
-  const withoutTags = withNewlines.replace(/<[^>]*>/g, '');
+  // Preserve enhanced word-level LRC timestamps like <00:12.34> while stripping HTML tags
+  const withoutTags = withNewlines.replace(/<(?!\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>)[^>]*>/g, '');
   const decoded = withoutTags
     .replace(/\r\n?/g, '\n')
     .split('\n')
@@ -32,7 +40,7 @@ export function sanitizeLyricsText(raw) {
   return decoded.slice(0, MAX_LYRICS_LEN);
 }
 
-export function formatLyricsPayload(songId, rawLyrics, source = 'verified-provider') {
+export function formatLyricsPayload(songId, rawLyrics, source = 'verified-provider', extra = {}) {
   const clean = sanitizeLyricsText(rawLyrics);
   if (!clean) {
     return {
@@ -42,18 +50,38 @@ export function formatLyricsPayload(songId, rawLyrics, source = 'verified-provid
       format: 'none',
       lyrics: null,
       synced: false,
+      enhanced: false,
       source: 'unavailable',
+      ...(extra.transientError ? { transientError: true } : {}),
     };
   }
   const synced = LRC_TIMESTAMP_RE.test(clean);
+  const enhanced = synced && ENHANCED_WORD_RE.test(clean);
   return {
     success: true,
     songId,
     available: true,
-    format: synced ? 'lrc' : 'plain',
+    format: enhanced ? 'enhanced' : synced ? 'lrc' : 'plain',
     lyrics: clean,
     synced,
+    enhanced,
     source,
+    ...(Number.isFinite(extra.matchScore) ? { matchScore: extra.matchScore } : {}),
+  };
+}
+
+function buildTargetMetadata(song, queryHints = null) {
+  const title = song?.title || queryHints?.title || '';
+  const artist = song?.artist || song?.singers || queryHints?.artist || '';
+  const album = song?.album || song?.movie || queryHints?.album || '';
+  const rawDur = Number(song?.duration || queryHints?.duration);
+  const duration = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : null;
+  return {
+    title: typeof title === 'string' ? title.trim().slice(0, 200) : '',
+    artist: typeof artist === 'string' ? artist.trim().slice(0, 200) : '',
+    album: typeof album === 'string' ? album.trim().slice(0, 200) : '',
+    duration,
+    durationEstimated: Boolean(song?.durationEstimated),
   };
 }
 
@@ -63,6 +91,9 @@ export async function resolveSongLyrics(
     cache = lyricsCache,
     getSongFn = null,
     getProviderLyricsFn = null,
+    fetchSyncedLyricsFn = fetchSyncedLyricsService,
+    fetchLrclibFn = fetchLrclibLyrics,
+    queryHints = null,
   } = {}
 ) {
   const cleanId = String(songId || '').trim();
@@ -81,9 +112,12 @@ export async function resolveSongLyrics(
 
   const promise = (async () => {
     try {
-      // 1. Check track object (DB / curated / provider cache) if it already has lyrics
+      let song = null;
+      let anyTransientError = false;
+
+      // 1. Check track object (DB / curated / provider cache)
       if (typeof getSongFn === 'function') {
-        const song = await getSongFn(cleanId).catch(() => null);
+        song = await getSongFn(cleanId).catch(() => null);
         if (song?.lyrics && typeof song.lyrics === 'string' && song.lyrics.trim()) {
           const payload = formatLyricsPayload(cleanId, song.lyrics, song.provider || 'catalog');
           if (payload.available) {
@@ -93,21 +127,59 @@ export async function resolveSongLyrics(
         }
       }
 
-      // 2. Authorized JioSaavn lyrics endpoint for saavn_ tracks
+      const target = buildTargetMetadata(song, queryHints);
+
+      // 2. External synced lyrics providers (syncedlyrics microservice -> direct LRCLIB)
+      if (target.title) {
+        if (typeof fetchSyncedLyricsFn === 'function') {
+          const syncedRes = await Promise.resolve(fetchSyncedLyricsFn(target)).catch(() => ({ found: false, transientError: true }));
+          if (syncedRes?.transientError) anyTransientError = true;
+          if (syncedRes?.found && syncedRes?.lyrics) {
+            const payload = formatLyricsPayload(cleanId, syncedRes.lyrics, syncedRes.source || 'syncedlyrics', {
+              matchScore: syncedRes.matchScore,
+            });
+            if (payload.available) {
+              cache.set(cleanId, payload, 3600);
+              return payload;
+            }
+          }
+        }
+
+        if (typeof fetchLrclibFn === 'function') {
+          const lrcRes = await Promise.resolve(fetchLrclibFn(target)).catch(() => ({ found: false, transientError: true }));
+          if (lrcRes?.transientError) anyTransientError = true;
+          if (lrcRes?.found && lrcRes?.lyrics) {
+            const payload = formatLyricsPayload(cleanId, lrcRes.lyrics, lrcRes.source || 'lrclib', {
+              matchScore: lrcRes.matchScore,
+            });
+            if (payload.available) {
+              cache.set(cleanId, payload, 3600);
+              return payload;
+            }
+          }
+        }
+      }
+
+      // 3. Authorized JioSaavn plain lyrics fallback for saavn_ tracks
       if (cleanId.startsWith('saavn_') && typeof getProviderLyricsFn === 'function') {
-        const raw = await Promise.resolve(getProviderLyricsFn(cleanId.slice('saavn_'.length))).catch(() => null);
+        const raw = await Promise.resolve(getProviderLyricsFn(cleanId.slice('saavn_'.length))).catch(() => {
+          anyTransientError = true;
+          return null;
+        });
         const payload = formatLyricsPayload(cleanId, raw, 'jiosaavn');
         if (payload.available) {
           cache.set(cleanId, payload, 3600);
           return payload;
         }
-        // Short negative cache (5 min) to avoid hammering upstream on tracks without lyrics
-        cache.set(cleanId, payload, 300);
-        return payload;
       }
 
-      const unavailable = formatLyricsPayload(cleanId, null, 'unavailable');
-      cache.set(cleanId, unavailable, 300);
+      const unavailable = formatLyricsPayload(cleanId, null, 'unavailable', {
+        transientError: anyTransientError,
+      });
+      // Do NOT negative-cache transient errors for long so users can Retry immediately
+      if (!anyTransientError) {
+        cache.set(cleanId, unavailable, 300);
+      }
       return unavailable;
     } finally {
       inFlight.delete(cleanId);

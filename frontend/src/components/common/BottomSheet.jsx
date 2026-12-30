@@ -69,11 +69,11 @@ const BottomSheet = ({ open, onClose, title, subtitle, children, footer, tall = 
           className="sm:hidden flex justify-center pt-2 pb-1 flex-shrink-0"
           style={{ touchAction: 'none' }}
           onPointerDown={(e) => { dragY.current = e.clientY; e.currentTarget.setPointerCapture?.(e.pointerId); }}
-          onPointerUp={(e) => { if (dragY.current !== null && e.clientY - dragY.current > 60) onClose(); dragY.current = null; }}
+          onPointerUp={(e) => { if (dragY.current !== null && e.clientY - dragY.current > 72) onClose(); dragY.current = null; }}
           onPointerCancel={() => { dragY.current = null; }}
           onTouchStart={(e) => { const y = e.touches?.[0]?.clientY; if (y !== undefined) { touchStartY.current = y; touchLastY.current = y; } }}
           onTouchMove={(e) => { const y = e.touches?.[0]?.clientY; if (y !== undefined) touchLastY.current = y; }}
-          onTouchEnd={() => { if (touchStartY.current !== null && touchLastY.current !== null && touchLastY.current - touchStartY.current > 60) onClose(); touchStartY.current = null; touchLastY.current = null; }}
+          onTouchEnd={() => { if (touchStartY.current !== null && touchLastY.current !== null && touchLastY.current - touchStartY.current > 72) onClose(); touchStartY.current = null; touchLastY.current = null; }}
         >
           <span className="block w-10 h-1 rounded-full bg-white/25" />
         </div>

@@ -1,22 +1,35 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ListMusic, FileText, Sparkles, Play, Plus, Loader2, Music2 } from 'lucide-react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ListMusic, FileText, Sparkles, Play, Plus, Loader2, Music2, RotateCcw, ArrowDownCircle,
+} from 'lucide-react';
 import api from '../../services/api';
 import { fetchRelated } from '../../lib/radioApi';
-import { parseLyrics, findActiveLyricIndex } from '../../lib/lrcParser';
+import { parseLyrics, findActiveLyricIndex, findActiveWordIndex } from '../../lib/lrcParser';
 import { formatTimestamp } from '../../lib/format';
 import { normalizeSongMetadata } from '../../lib/songMetadata';
 import { haptic } from '../../lib/haptics';
-import QueueContent from './queue/QueueContent';
+import { MUSIC_COVER_FALLBACK } from '../../lib/coverFallback';
+import { usePlaybackTime } from '../../context/AudioContext';
 
-const COVER_FALLBACK =
-  "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'%3E%3Crect width='300' height='300' rx='16' fill='%2318181c'/%3E%3Ccircle cx='150' cy='150' r='56' fill='%23e11d48' opacity='0.22'/%3E%3Cpath d='M135 180V120l50-14v54m-50 0a16 16 0 11-32 0 16 16 0 0132 0zm50-14a16 16 0 11-32 0 16 16 0 0132 0z' stroke='%23fb7185' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
+const LazyQueueContent = lazy(() => import('./queue/QueueContent'));
+
+const QueueFallback = () => (
+  <div className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-400" role="status">
+    <Loader2 className="w-4 h-4 animate-spin text-[#e11d48]" aria-hidden="true" />
+    <span>Loading queue...</span>
+  </div>
+);
+
+const TAMIL_FONT_FAMILY = "'Noto Sans Tamil', 'Nirmala UI', 'Latha', system-ui, sans-serif";
 
 // Client-side session caches to avoid duplicate lyrics/related requests for the same track
 const lyricsClientCache = new Map();
+const lyricsInFlight = new Map();
 const relatedClientCache = new Map();
 
 export const resetNowPlayingCachesForTests = () => {
   lyricsClientCache.clear();
+  lyricsInFlight.clear();
   relatedClientCache.clear();
 };
 
@@ -78,7 +91,19 @@ export const NowPlayingTabBar = ({ activeTab, onSelectTab }) => {
   );
 };
 
-const NowPlayingTabs = ({
+const LyricsSkeleton = () => (
+  <div data-testid="lyrics-skeleton" className="space-y-5 py-6 px-2 animate-pulse" aria-busy="true" aria-label="Loading lyrics">
+    {[72, 88, 60, 82, 54, 78, 64, 70].map((pct, i) => (
+      <div
+        key={i}
+        className="h-5 rounded-lg bg-white/10"
+        style={{ width: `${pct}%` }}
+      />
+    ))}
+  </div>
+);
+
+const NowPlayingTabsInner = ({
   activeTab,
   onSelectTab,
   currentSong,
@@ -86,64 +111,117 @@ const NowPlayingTabs = ({
   onSeek,
   onPlaySong,
   onAddToQueue,
+  queueComponent: QueueComp = LazyQueueContent,
 }) => {
   const songId = currentSong?.id || '';
-  const [lyricsState, setLyricsState] = useState({ status: 'idle', raw: null, source: null });
+  const [lyricsState, setLyricsState] = useState({ status: 'idle', raw: null, source: null, enhanced: false });
+  const [retryToken, setRetryToken] = useState(0);
   const [relatedState, setRelatedState] = useState({ status: 'idle', items: [] });
+  const [autoScrollPaused, setAutoScrollPaused] = useState(false);
+
+  const lyricsScrollRef = useRef(null);
   const activeLineRef = useRef(null);
   const lastScrolledIdxRef = useRef(-1);
+  const programmaticScrollRef = useRef(false);
+  const pauseTimerRef = useRef(null);
   const lyricsSeqRef = useRef(0);
   const relatedSeqRef = useRef(0);
 
   // Reset scroll tracking on track change
   useEffect(() => {
     lastScrolledIdxRef.current = -1;
+    setAutoScrollPaused(false);
+    if (pauseTimerRef.current) {
+      clearTimeout(pauseTimerRef.current);
+      pauseTimerRef.current = null;
+    }
   }, [songId]);
 
-  // Load lyrics for current track when Lyrics tab is opened (or preload if track carries lyrics)
+  useEffect(() => () => {
+    if (pauseTimerRef.current) clearTimeout(pauseTimerRef.current);
+  }, []);
+
+  // Load lyrics for current track when Lyrics tab is opened
   useEffect(() => {
     if (!songId) {
-      setLyricsState({ status: 'unavailable', raw: null, source: null });
+      setLyricsState({ status: 'unavailable', raw: null, source: null, enhanced: false });
       return undefined;
     }
 
     if (typeof currentSong?.lyrics === 'string' && currentSong.lyrics.trim()) {
-      setLyricsState({ status: 'ready', raw: currentSong.lyrics, source: currentSong.provider || 'catalog' });
+      setLyricsState({ status: 'ready', raw: currentSong.lyrics, source: currentSong.provider || 'catalog', enhanced: false });
       return undefined;
     }
 
     if (activeTab !== 'lyrics') return undefined;
 
-    if (lyricsClientCache.has(songId)) {
-      const cached = lyricsClientCache.get(songId);
-      setLyricsState(cached);
+    if (retryToken === 0 && lyricsClientCache.has(songId)) {
+      setLyricsState(lyricsClientCache.get(songId));
       return undefined;
     }
 
     const seq = ++lyricsSeqRef.current;
     const controller = new AbortController();
-    setLyricsState({ status: 'loading', raw: null, source: null });
+    setLyricsState({ status: 'loading', raw: null, source: null, enhanced: false });
 
-    api
-      .get(`/music/lyrics/${encodeURIComponent(songId)}`, { signal: controller.signal })
-      .then(({ data }) => {
+    const params = {};
+    if (currentSong?.title) params.title = currentSong.title;
+    if (currentSong?.artist || currentSong?.singers) params.artist = currentSong.artist || currentSong.singers;
+    if (currentSong?.album || currentSong?.movie) params.album = currentSong.album || currentSong.movie;
+    if (currentSong?.duration && Number.isFinite(Number(currentSong.duration))) {
+      params.duration = Math.round(Number(currentSong.duration));
+    }
+
+    let reqPromise = retryToken === 0 ? lyricsInFlight.get(songId) : null;
+    if (!reqPromise) {
+      reqPromise = api
+        .get(`/music/lyrics/${encodeURIComponent(songId)}`, { params, signal: controller.signal })
+        .then(({ data }) => {
+          if (data?.available && data?.lyrics) {
+            const ready = {
+              status: 'ready',
+              raw: data.lyrics,
+              source: data.source || 'verified-provider',
+              enhanced: Boolean(data.enhanced),
+            };
+            lyricsClientCache.set(songId, ready);
+            return ready;
+          }
+          if (data?.transientError) {
+            return { status: 'error', raw: null, source: null, enhanced: false };
+          }
+          const unavailable = { status: 'unavailable', raw: null, source: 'unavailable', enhanced: false };
+          lyricsClientCache.set(songId, unavailable);
+          return unavailable;
+        })
+        .finally(() => {
+          lyricsInFlight.delete(songId);
+        });
+      lyricsInFlight.set(songId, reqPromise);
+    }
+
+    reqPromise
+      .then((nextState) => {
         if (seq !== lyricsSeqRef.current) return;
-        const nextState =
-          data?.available && data?.lyrics
-            ? { status: 'ready', raw: data.lyrics, source: data.source || 'verified-provider' }
-            : { status: 'unavailable', raw: null, source: 'unavailable' };
-        lyricsClientCache.set(songId, nextState);
         setLyricsState(nextState);
       })
       .catch((err) => {
         if (seq !== lyricsSeqRef.current || err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') return;
-        setLyricsState({ status: 'unavailable', raw: null, source: 'unavailable' });
+        setLyricsState({ status: 'error', raw: null, source: null, enhanced: false });
       });
 
     return () => {
       controller.abort();
     };
-  }, [songId, currentSong?.lyrics, currentSong?.provider, activeTab]);
+  }, [songId, currentSong?.lyrics, currentSong?.provider, currentSong?.title, currentSong?.artist, currentSong?.singers, currentSong?.album, currentSong?.movie, currentSong?.duration, activeTab, retryToken]);
+
+  const handleRetryLyrics = useCallback(() => {
+    if (!songId) return;
+    haptic(8);
+    lyricsClientCache.delete(songId);
+    lyricsInFlight.delete(songId);
+    setRetryToken((n) => n + 1);
+  }, [songId]);
 
   // Load related Tamil tracks when Related tab is opened
   useEffect(() => {
@@ -177,7 +255,7 @@ const NowPlayingTabs = ({
 
   const inlineLyrics = typeof currentSong?.lyrics === 'string' && currentSong.lyrics.trim() ? currentSong.lyrics : null;
   const effectiveLyricsState = inlineLyrics
-    ? { status: 'ready', raw: inlineLyrics, source: currentSong?.provider || 'catalog' }
+    ? { status: 'ready', raw: inlineLyrics, source: currentSong?.provider || 'catalog', enhanced: false }
     : lyricsState;
 
   const parsedLyrics = useMemo(() => parseLyrics(effectiveLyricsState.raw), [effectiveLyricsState.raw]);
@@ -186,31 +264,56 @@ const NowPlayingTabs = ({
     [parsedLyrics, currentTime]
   );
 
-  // Auto-scroll only when the active synced line changes while Lyrics tab is visible
+  const scrollToActiveLine = useCallback((behavior = 'smooth') => {
+    if (!activeLineRef.current || typeof activeLineRef.current.scrollIntoView !== 'function') return;
+    programmaticScrollRef.current = true;
+    activeLineRef.current.scrollIntoView({ block: 'center', behavior });
+    setTimeout(() => {
+      programmaticScrollRef.current = false;
+    }, 450);
+  }, []);
+
+  // Auto-scroll only when active synced line changes and user hasn't manually scrolled
   useEffect(() => {
-    if (activeTab !== 'lyrics' || activeLyricIndex < 0) return;
+    if (activeTab !== 'lyrics' || activeLyricIndex < 0 || autoScrollPaused) return;
     if (lastScrolledIdxRef.current === activeLyricIndex) return;
     lastScrolledIdxRef.current = activeLyricIndex;
-    if (activeLineRef.current && typeof activeLineRef.current.scrollIntoView === 'function') {
-      activeLineRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }
-  }, [activeTab, activeLyricIndex]);
+    scrollToActiveLine('smooth');
+  }, [activeTab, activeLyricIndex, autoScrollPaused, scrollToActiveLine]);
+
+  const handleManualScroll = useCallback(() => {
+    if (!parsedLyrics.synced || programmaticScrollRef.current) return;
+    setAutoScrollPaused(true);
+    if (pauseTimerRef.current) clearTimeout(pauseTimerRef.current);
+  }, [parsedLyrics.synced]);
+
+  const handleResumeAutoScroll = useCallback(() => {
+    haptic(6);
+    setAutoScrollPaused(false);
+    scrollToActiveLine('smooth');
+  }, [scrollToActiveLine]);
 
   if (activeTab !== 'up-next' && activeTab !== 'lyrics' && activeTab !== 'related') {
     return null;
   }
 
+  const syncLabel = parsedLyrics.enhanced
+    ? 'Karaoke Word Sync'
+    : parsedLyrics.synced
+      ? 'Synchronized Lyrics · Tap a line to seek'
+      : 'Plain Lyrics · Not time-synced';
+
   return (
     <div
       data-testid="np-tab-overlay"
-      style={{ backgroundColor: 'rgb(var(--theme-bg-2-rgb) / 0.94)' }}
-      className="fixed inset-x-0 bottom-0 top-[calc(4.75rem+var(--safe-top))] z-20 backdrop-blur-md flex flex-col transition-opacity duration-200"
+      style={{ backgroundColor: 'rgb(var(--theme-bg-2-rgb) / 0.96)' }}
+      className="fixed inset-x-0 bottom-0 top-[calc(4.75rem+var(--safe-top))] z-20 backdrop-blur-xl flex flex-col transition-opacity duration-200"
     >
       <div className="w-full max-w-2xl mx-auto px-4 pt-2 pb-2 flex-shrink-0">
         <NowPlayingTabBar activeTab={activeTab} onSelectTab={onSelectTab} />
       </div>
 
-      <div className="flex-1 min-h-0 w-full max-w-2xl mx-auto overflow-hidden">
+      <div className="relative flex-1 min-h-0 w-full max-w-2xl mx-auto overflow-hidden">
         {activeTab === 'up-next' && (
           <div
             role="tabpanel"
@@ -219,34 +322,59 @@ const NowPlayingTabs = ({
             data-testid="fs-queue"
             className="h-full"
           >
-            <QueueContent embedded />
+            {QueueComp === LazyQueueContent ? (
+              <Suspense fallback={<QueueFallback />}>
+                <QueueComp embedded />
+              </Suspense>
+            ) : (
+              <QueueComp embedded />
+            )}
           </div>
         )}
 
         {activeTab === 'lyrics' && (
           <div
+            ref={lyricsScrollRef}
+            onWheel={handleManualScroll}
+            onTouchMove={handleManualScroll}
             role="tabpanel"
             id="np-panel-lyrics"
             aria-labelledby="np-tab-lyrics"
             data-testid="np-panel-lyrics"
-            className="h-full overflow-y-auto px-5 py-4 space-y-2 scroll-smooth"
+            style={{ fontFamily: TAMIL_FONT_FAMILY }}
+            className="h-full overflow-y-auto px-5 py-4 scroll-smooth"
           >
-            {effectiveLyricsState.status === 'loading' && (
-              <div className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-400">
-                <Loader2 className="w-4 h-4 animate-spin text-[#e11d48]" />
-                <span>Loading lyrics...</span>
-              </div>
-            )}
+            {effectiveLyricsState.status === 'loading' && <LyricsSkeleton />}
 
             {effectiveLyricsState.status === 'ready' && parsedLyrics.lines.length > 0 && (
-              <div className="space-y-2 pb-16">
-                <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-zinc-400 pb-2 border-b border-white/10">
-                  <span>{parsedLyrics.synced ? 'Synchronized Lyrics · Tap a line to seek' : 'Lyrics'}</span>
-                  {effectiveLyricsState.source && <span>{effectiveLyricsState.source}</span>}
+              <div className="space-y-2 pb-[calc(6rem+var(--safe-bottom))]">
+                <div className="flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-zinc-400 pb-3 mb-2 border-b border-white/10">
+                  <span className="inline-flex items-center gap-1.5">
+                    {parsedLyrics.synced && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#e11d48]" aria-hidden="true" />
+                    )}
+                    <span>{syncLabel}</span>
+                  </span>
+                  {effectiveLyricsState.source && (
+                    <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[10px] text-zinc-300">
+                      {effectiveLyricsState.source}
+                    </span>
+                  )}
                 </div>
+
                 {parsedLyrics.lines.map((line, idx) => {
                   const isActive = parsedLyrics.synced && idx === activeLyricIndex;
+                  const distance = parsedLyrics.synced && activeLyricIndex >= 0 ? Math.abs(idx - activeLyricIndex) : 0;
+                  const hasWords = isActive && parsedLyrics.enhanced && Array.isArray(line.words) && line.words.length > 0;
+                  const activeWordIdx = hasWords ? findActiveWordIndex(line.words, currentTime) : -1;
+
                   if (parsedLyrics.synced && typeof line.timeSec === 'number') {
+                    const inactiveTone =
+                      distance === 1
+                        ? 'text-zinc-300/80 hover:text-white'
+                        : distance === 2
+                          ? 'text-zinc-400/65 hover:text-zinc-200'
+                          : 'text-zinc-500/60 hover:text-zinc-300';
                     return (
                       <button
                         key={`${line.timeSec}-${idx}`}
@@ -254,32 +382,83 @@ const NowPlayingTabs = ({
                         type="button"
                         onClick={() => {
                           haptic(6);
+                          setAutoScrollPaused(false);
                           onSeek?.(line.timeSec);
                         }}
                         data-testid={`lyric-line-${idx}`}
                         data-active={isActive ? 'true' : 'false'}
                         dir="auto"
-                        className={`w-full text-left px-3 py-2 rounded-xl transition-all duration-200 ${
+                        className={`w-full text-left px-3.5 py-2.5 rounded-xl transition-all duration-300 border-l-2 ${
                           isActive
-                            ? 'bg-[#e11d48]/15 text-white font-bold text-lg scale-[1.01] border border-[#e11d48]/40'
-                            : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5 text-base'
+                            ? 'bg-[#e11d48]/14 border-[#e11d48] text-white font-bold text-xl sm:text-2xl leading-snug shadow-[0_0_24px_rgba(225,29,72,0.12)]'
+                            : `border-transparent hover:bg-white/5 text-lg sm:text-xl leading-relaxed ${inactiveTone}`
                         }`}
                       >
-                        {line.text}
+                        {hasWords ? (
+                          <span className="inline-flex flex-wrap gap-x-1.5">
+                            {line.words.map((w, wi) => {
+                              const wordLit = wi <= activeWordIdx;
+                              const isCurrentWord = wi === activeWordIdx;
+                              return (
+                                <span
+                                  key={`${w.timeSec}-${wi}`}
+                                  data-testid={`lyric-word-${idx}-${wi}`}
+                                  data-word-active={isCurrentWord ? 'true' : 'false'}
+                                  className={`transition-colors duration-150 ${
+                                    isCurrentWord
+                                      ? 'text-[#fb7185]'
+                                      : wordLit
+                                        ? 'text-white'
+                                        : 'text-zinc-400/65'
+                                  }`}
+                                >
+                                  {w.text}
+                                </span>
+                              );
+                            })}
+                          </span>
+                        ) : (
+                          line.text
+                        )}
                       </button>
                     );
                   }
+
                   return (
                     <p
                       key={`plain-${idx}`}
                       dir="auto"
                       data-testid={`lyric-line-${idx}`}
-                      className="px-2 py-1 text-base text-zinc-200 leading-relaxed"
+                      className="px-2 py-1.5 text-lg sm:text-xl text-zinc-200 leading-relaxed"
                     >
                       {line.text}
                     </p>
                   );
                 })}
+              </div>
+            )}
+
+            {effectiveLyricsState.status === 'error' && (
+              <div
+                data-testid="lyrics-error"
+                className="flex flex-col items-center justify-center text-center py-16 px-4 space-y-3"
+              >
+                <div className="w-14 h-14 rounded-2xl bg-[#e11d48]/10 border border-[#e11d48]/30 flex items-center justify-center">
+                  <Music2 className="w-7 h-7 text-[#e11d48]" aria-hidden="true" />
+                </div>
+                <p className="text-base font-semibold text-white">Couldn&apos;t load lyrics</p>
+                <p className="text-xs text-zinc-400 max-w-xs">
+                  The lyrics provider timed out or is temporarily unavailable. Playback is unaffected.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleRetryLyrics}
+                  data-testid="lyrics-retry-btn"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#e11d48] hover:bg-[#f43f5e] text-white text-xs font-semibold transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Retry</span>
+                </button>
               </div>
             )}
 
@@ -301,13 +480,27 @@ const NowPlayingTabs = ({
           </div>
         )}
 
+        {activeTab === 'lyrics' && parsedLyrics.synced && autoScrollPaused && (
+          <div className="absolute bottom-[calc(1rem+var(--safe-bottom))] left-1/2 -translate-x-1/2 z-30">
+            <button
+              type="button"
+              onClick={handleResumeAutoScroll}
+              data-testid="resume-auto-scroll"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#e11d48] hover:bg-[#f43f5e] text-white text-xs font-semibold shadow-xl transition-transform active:scale-95"
+            >
+              <ArrowDownCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Resume sync</span>
+            </button>
+          </div>
+        )}
+
         {activeTab === 'related' && (
           <div
             role="tabpanel"
             id="np-panel-related"
             aria-labelledby="np-tab-related"
             data-testid="np-panel-related"
-            className="h-full overflow-y-auto px-4 py-3 space-y-2"
+            className="h-full overflow-y-auto px-4 py-3 space-y-2 pb-[calc(4rem+var(--safe-bottom))]"
           >
             {relatedState.status === 'loading' && (
               <div className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-400">
@@ -346,22 +539,35 @@ const NowPlayingTabs = ({
                     aria-label={`Play ${meta.title}`}
                   >
                     <img
-                      src={meta.image || COVER_FALLBACK}
+                      src={meta.image || MUSIC_COVER_FALLBACK}
                       alt=""
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       onError={(e) => {
                         e.currentTarget.onerror = null;
-                        e.currentTarget.src = COVER_FALLBACK;
+                        e.currentTarget.src = MUSIC_COVER_FALLBACK;
                       }}
-                      className="w-11 h-11 rounded-lg object-cover bg-zinc-900 flex-shrink-0"
+                      className="w-11 h-11 rounded-lg object-cover bg-surface-3 flex-shrink-0"
                     />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold text-white truncate">{meta.title}</span>
-                      <span className="block text-xs text-zinc-400 truncate">
-                        {meta.singers || meta.primaryArtist || 'TamilTunes'}
-                        {track.duration > 0 ? ` · ${formatTimestamp(track.duration)}` : ''}
-                      </span>
-                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-white truncate">{meta.title}</p>
+                      <p className="text-xs text-zinc-400 truncate">
+                        {meta.artist}
+                        {track.duration ? ` · ${formatTimestamp(track.duration)}` : ''}
+                      </p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic(8);
+                      onPlaySong?.(track);
+                    }}
+                    aria-label={`Play ${meta.title}`}
+                    className="w-11 h-11 rounded-full bg-white/10 hover:bg-[#e11d48] text-white inline-flex items-center justify-center transition-colors flex-shrink-0"
+                  >
+                    <Play className="w-4 h-4 fill-current" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -370,21 +576,9 @@ const NowPlayingTabs = ({
                       onAddToQueue?.(track);
                     }}
                     aria-label={`Add ${meta.title} to queue`}
-                    data-testid={`related-add-${track.id}`}
-                    className="min-w-10 min-h-10 rounded-full bg-white/10 hover:bg-[#e11d48] text-white inline-flex items-center justify-center transition-colors flex-shrink-0"
+                    className="w-11 h-11 rounded-full bg-white/5 hover:bg-white/15 text-zinc-200 inline-flex items-center justify-center transition-colors flex-shrink-0"
                   >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      haptic(10);
-                      onPlaySong?.(track);
-                    }}
-                    aria-label={`Play ${meta.title} now`}
-                    className="min-w-10 min-h-10 rounded-full bg-[#e11d48]/20 hover:bg-[#e11d48] text-white inline-flex items-center justify-center transition-colors flex-shrink-0"
-                  >
-                    <Play className="w-4 h-4 fill-current" />
+                    <Plus className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
               );
@@ -394,6 +588,18 @@ const NowPlayingTabs = ({
       </div>
     </div>
   );
+};
+
+const NowPlayingTabsClocked = (props) => {
+  const { currentTime } = usePlaybackTime();
+  return <NowPlayingTabsInner {...props} currentTime={currentTime} />;
+};
+
+const NowPlayingTabs = (props) => {
+  if (props.activeTab === 'lyrics' && typeof props.currentTime !== 'number') {
+    return <NowPlayingTabsClocked {...props} />;
+  }
+  return <NowPlayingTabsInner {...props} />;
 };
 
 export default NowPlayingTabs;

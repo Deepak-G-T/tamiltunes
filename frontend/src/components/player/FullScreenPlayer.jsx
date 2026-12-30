@@ -6,7 +6,6 @@ import { useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import {
   ListPlus,
-  Share2,
   ChevronDown,
   Play,
   Pause,
@@ -53,14 +52,40 @@ import MarqueeText from '../common/MarqueeText';
 import { useSongActions } from '../common/SongActionsSheet';
 import { useSwipe } from '../../lib/swipe';
 import { haptic } from '../../lib/haptics';
-import { canShare as canShareLink, shareLink } from '../../lib/share';
-import { SITE_URL } from '../../config/app';
 import { getUpNext } from '../../lib/upNext';
 import { MUSIC_COVER_FALLBACK } from '../../lib/coverFallback';
 import { getSizedArtworkUrl } from '../../lib/artworkResolver';
 
-const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFavorite, onAddToPlaylist }) => {
+const PlaybackTimeRefSync = ({ timeRef }) => {
   const { currentTime, duration } = usePlaybackTime();
+  timeRef.current = { currentTime, duration };
+  return null;
+};
+
+const FullScreenProgressBar = ({ onSeek, isBuffering }) => {
+  const { currentTime, duration } = usePlaybackTime();
+  return (
+    <ProgressBar
+      currentTime={currentTime}
+      duration={duration}
+      onSeek={onSeek}
+      isBuffering={isBuffering}
+    />
+  );
+};
+
+const VinylStageWithClock = (props) => {
+  const { currentTime, duration } = usePlaybackTime();
+  return <VinylStage {...props} currentTime={currentTime} duration={duration} />;
+};
+
+const CassetteDeckWithClock = (props) => {
+  const { currentTime, duration } = usePlaybackTime();
+  return <CassetteDeck {...props} currentTime={currentTime} duration={duration} />;
+};
+
+const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFavorite, onAddToPlaylist }) => {
+  const playbackTimeRef = useRef({ currentTime: 0, duration: 0 });
   const {
     currentSong,
     isPlaying,
@@ -92,11 +117,6 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
     reopenExternalPlayer,
     playSong,
     addToQueue,
-    abLoop,
-    canUseAbLoop,
-    setLoopA,
-    setLoopB,
-    clearLoop,
   } = useAudio();
 
   // The full source name: the playlist or album being played, or the radio and what it started from
@@ -123,13 +143,12 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
   }, []);
   const animateVisuals = isPlaying && pageVisible && !reduceEffects;
   const [sleepOpen, setSleepOpen] = useState(false);
-  const [abOpen, setAbOpen] = useState(false);
   const [view, setView] = useState('player'); // 'player' | 'up-next' | 'lyrics' | 'related'
   const songActions = useSongActions();
   const [showVideoSettings, setShowVideoSettings] = useState(false);
   const [videoLocked, setVideoLocked] = useState(false);
-  useEffect(() => { if (!isOpen) { setView('player'); setVideoLocked(false); setStyleOpen(false); setThemeOpen(false); setAbOpen(false); } }, [isOpen]);
-  const onClose = () => { setSleepOpen(false); setAbOpen(false); setStyleOpen(false); setThemeOpen(false); onCloseProp(); };
+  useEffect(() => { if (!isOpen) { setView('player'); setVideoLocked(false); setStyleOpen(false); setThemeOpen(false); } }, [isOpen]);
+  const onClose = () => { setSleepOpen(false); setStyleOpen(false); setThemeOpen(false); onCloseProp(); };
   const activeStyle = activeEngine === 'youtube' ? 'classic' : playerStyle;
   const selectPlayerStyle = async (nextId) => {
     setPlayerStyle(nextId);
@@ -229,7 +248,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
     if (side) {
       lastTapRef.current = null;
       const deltaSec = side === 'left' ? -10 : 10;
-      seek(seekByDelta({ currentTime, duration, deltaSec }));
+      seek(seekByDelta({ currentTime: playbackTimeRef.current.currentTime, duration: playbackTimeRef.current.duration, deltaSec }));
       haptic(10);
       clearTimeout(feedbackTimerRef.current);
       setSeekFeedback({ side, label: side === 'left' ? '-10s' : '+10s' });
@@ -275,16 +294,6 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
   });
 
   const upNext = getUpNext(queue, queueIndex, { isShuffle, repeatMode });
-  const canShare = canShareLink();
-
-  const shareSong = async () => {
-    haptic(10);
-    await shareLink({
-      title: currentSong.title,
-      text: `${currentSong.title} – ${currentSong.artist || currentSong.singers || ''}`.trim(),
-      url: SITE_URL,
-    });
-  };
 
   if (!isOpen || !currentSong) return null;
 
@@ -330,8 +339,15 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         visible={bgAnimation && !reduceEffects && activeEngine !== 'youtube'}
       />
 
-      {/* Soft vignette so foreground text & controls stay crisp */}
-      <div aria-hidden="true" className="fixed inset-0 bg-gradient-to-t from-black/70 via-black/20 to-black/40 pointer-events-none" />
+      {/* Soft vignette + subtle TamilTune charcoal/crimson depth */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(ellipse 80% 45% at 50% 0%, rgba(225,29,72,0.12) 0%, transparent 65%), linear-gradient(to top, rgba(9,9,11,0.86) 0%, rgba(9,9,11,0.22) 48%, rgba(9,9,11,0.52) 100%)',
+        }}
+      />
 
       {/* Top bar: collapse, "Playing from" (centred, one line), more, queue. Every button is a 44px target. */}
       <div
@@ -380,11 +396,11 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         </div>
       </div>
 
+      <PlaybackTimeRefSync timeRef={playbackTimeRef} />
       <NowPlayingTabs
         activeTab={view}
         onSelectTab={setView}
         currentSong={currentSong}
-        currentTime={currentTime}
         onSeek={seek}
         onPlaySong={(track) => playSong?.(track, { source: 'related' })}
         onAddToQueue={(track) => addToQueue?.(track)}
@@ -418,7 +434,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
                   <>
                     <button
                       type="button"
-                      onClick={() => { haptic(8); seek(seekByDelta({ currentTime, duration, deltaSec: -10 })); }}
+                      onClick={() => { haptic(8); seek(seekByDelta({ currentTime: playbackTimeRef.current.currentTime, duration: playbackTimeRef.current.duration, deltaSec: -10 })); }}
                       aria-label="Seek back 10 seconds"
                       data-testid="video-seek-back"
                       className="press min-w-11 min-h-11 px-2.5 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/10"
@@ -427,7 +443,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
                     </button>
                     <button
                       type="button"
-                      onClick={() => { haptic(8); seek(seekByDelta({ currentTime, duration, deltaSec: 10 })); }}
+                      onClick={() => { haptic(8); seek(seekByDelta({ currentTime: playbackTimeRef.current.currentTime, duration: playbackTimeRef.current.duration, deltaSec: 10 })); }}
                       aria-label="Seek forward 10 seconds"
                       data-testid="video-seek-forward"
                       className="press min-w-11 min-h-11 px-2.5 inline-flex items-center justify-center gap-1 rounded-full text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/10"
@@ -494,28 +510,24 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
               />
             )}
             {activeStyle === 'vinyl' && (
-              <VinylStage
+              <VinylStageWithClock
                 song={currentSong}
                 fallbackImage={MUSIC_COVER_FALLBACK}
                 isPlaying={isPlaying}
                 isBuffering={isBuffering}
                 animateVisuals={animateVisuals}
                 reduceEffects={reduceEffects}
-                currentTime={currentTime}
-                duration={duration}
                 artSwipe={artSwipe}
               />
             )}
             {activeStyle === 'cassette' && (
-              <CassetteDeck
+              <CassetteDeckWithClock
                 song={currentSong}
                 fallbackImage={MUSIC_COVER_FALLBACK}
                 isPlaying={isPlaying}
                 isBuffering={isBuffering}
                 animateVisuals={animateVisuals}
                 reduceEffects={reduceEffects}
-                currentTime={currentTime}
-                duration={duration}
                 artSwipe={artSwipe}
               />
             )}
@@ -750,9 +762,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
 
         {/* Scrubber */}
         <div className="mb-2">
-          <ProgressBar
-            currentTime={currentTime}
-            duration={duration}
+          <FullScreenProgressBar
             onSeek={seek}
             isBuffering={isBuffering}
           />
@@ -878,17 +888,6 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
               <FileText className="w-6 h-6" />
               <span className="[@media(max-height:900px)]:hidden">Lyrics</span>
             </button>
-            {canShare && (
-              <button
-                type="button"
-                onClick={shareSong}
-                aria-label="Share song"
-                className="min-w-11 min-h-11 px-2 rounded-full flex flex-col items-center justify-center gap-1 text-[11px] hover:text-white hover:bg-white/10 active:scale-90 transition-transform"
-              >
-                <Share2 className="w-6 h-6" />
-                <span className="[@media(max-height:900px)]:hidden">Share</span>
-              </button>
-            )}
             {cyclePlaybackRate && (
               <button
                 type="button"
@@ -905,17 +904,6 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
                 <span className="[@media(max-height:900px)]:hidden font-normal">Speed</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => { haptic(10); setAbOpen(true); }}
-              aria-label={abLoop?.active ? 'A-B Loop active' : 'A-B Loop'}
-              data-testid="open-ab-loop"
-              style={abLoop?.active || abLoop?.a !== null ? { color: 'var(--theme-accent)' } : undefined}
-              className="min-w-11 min-h-11 px-2 rounded-full flex flex-col items-center justify-center gap-1 text-[11px] font-bold hover:bg-white/10 active:scale-90 transition-transform"
-            >
-              <span className="text-xs tabular-nums leading-none">{abLoop?.active ? 'A↔B' : 'A–B'}</span>
-              <span className="[@media(max-height:900px)]:hidden font-normal">Loop</span>
-            </button>
           </div>
         )}
 
@@ -991,51 +979,6 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             <li><button type="button" onClick={() => { cancelSleepTimer(); setSleepOpen(false); showToast('Sleep timer is off.'); }} className="w-full min-h-11 px-3 text-left text-sm rounded-lg hover:bg-white/10 text-zinc-300">Turn off the timer</button></li>
           )}
         </ul>
-      </BottomSheet>
-      <BottomSheet open={abOpen} onClose={() => setAbOpen(false)} title="A–B Loop" subtitle="Repeat a section of the song" testId="ab-loop-sheet">
-        <div className="py-2 space-y-3">
-          {!canUseAbLoop ? (
-            <p data-testid="ab-loop-unsupported" className="text-xs text-amber-300 bg-amber-950/40 border border-amber-500/30 rounded-xl px-3 py-2.5">
-              A–B loop is only available during Song (audio) playback. Official YouTube playback does not support custom section looping.
-            </p>
-          ) : (
-            <>
-              <div className="flex items-center justify-between text-xs text-zinc-300 bg-white/5 rounded-xl px-3 py-2">
-                <span>Point A: <strong className="text-white tabular-nums">{typeof abLoop?.a === 'number' ? formatTimestamp(abLoop.a) : '--:--'}</strong></span>
-                <span>Point B: <strong className="text-white tabular-nums">{typeof abLoop?.b === 'number' ? formatTimestamp(abLoop.b) : '--:--'}</strong></span>
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${abLoop?.active ? 'bg-[#e11d48] text-white' : 'bg-white/10 text-zinc-400'}`}>
-                  {abLoop?.active ? 'Active' : 'Off'}
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => { haptic(8); setLoopA?.(); }}
-                  data-testid="ab-set-a"
-                  className="min-h-11 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white"
-                >
-                  Set A
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { haptic(8); setLoopB?.(); }}
-                  data-testid="ab-set-b"
-                  className="min-h-11 rounded-xl bg-[#e11d48] hover:opacity-90 text-xs font-semibold text-white"
-                >
-                  Set B
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { haptic(8); clearLoop?.(); }}
-                  data-testid="ab-clear"
-                  className="min-h-11 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-zinc-200"
-                >
-                  Clear
-                </button>
-              </div>
-            </>
-          )}
-        </div>
       </BottomSheet>
       <BottomSheet open={themeOpen} onClose={() => setThemeOpen(false)} title="Dynamic theme" subtitle="Adapt colors and mood atmosphere" testId="dynamic-theme-sheet">
         <div className="py-2 space-y-4">

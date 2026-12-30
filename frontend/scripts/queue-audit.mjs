@@ -678,6 +678,7 @@ async function phone(browser, width, height) {
   await page.waitForSelector('[aria-label="Close now playing"]');
   await page.locator('[aria-label="Open queue"]').tap();
   await page.locator('[data-testid=fs-queue]').waitFor();
+  await page.locator('[data-testid=fs-queue] [data-testid=queue-row]').first().waitFor({ timeout: 3000 }).catch(() => {});
   check(`${tag} Now Playing has a Queue tab with the same list`, (await titles(page)).length >= 3 && (await nowPlaying(page)) === 'Queue Song 1');
   await page.getByRole('tab', { name: 'History' }).tap();
   check(`${tag} and a History tab`, await page.locator('[data-testid=queue-history]').count() === 1);

@@ -66,11 +66,11 @@ const MiniPlayer = () => {
       <div
         data-testid="mini-player-card"
         style={{
-          background: 'linear-gradient(135deg, var(--theme-bg-1) 0%, var(--theme-bg-2) 100%)',
-          borderColor: 'var(--theme-border)',
+          background: 'linear-gradient(135deg, rgba(24,24,27,0.96) 0%, rgba(12,12,14,0.98) 100%)',
+          borderColor: 'rgba(225,29,72,0.22)',
           color: 'var(--theme-text)',
         }}
-        className="theme-transition rounded-lg border p-2 shadow-[0_8px_24px_rgba(0,0,0,0.5)] flex items-center justify-between cursor-pointer active:scale-[0.98] transition-transform select-none touch-manipulation"
+        className="theme-transition rounded-xl border p-2 shadow-[0_10px_28px_rgba(0,0,0,0.65)] backdrop-blur-xl flex items-center justify-between cursor-pointer active:scale-[0.98] transition-transform select-none touch-manipulation"
         onClick={handleOpenFull}
         onTouchStart={swipe.onTouchStart}
         onTouchEnd={swipe.onTouchEnd}
@@ -101,16 +101,16 @@ const MiniPlayer = () => {
               e.currentTarget.onerror = null;
               e.currentTarget.src = MUSIC_COVER_FALLBACK;
             }}
-            className="w-10 h-10 rounded object-cover flex-shrink-0 bg-surface-3"
+            className="w-11 h-11 rounded-lg object-cover flex-shrink-0 bg-surface-3 ring-1 ring-white/10"
           />
           {isPlaying && (
-            <span className="absolute inset-0 rounded bg-black/45 flex items-center justify-center">
+            <span className="absolute inset-0 rounded-lg bg-black/45 flex items-center justify-center">
               <Equalizer />
             </span>
           )}
         </div>
           <div className="min-w-0 flex-1">
-            <h4 dir="auto" className="text-xs font-semibold truncate" style={{ color: 'var(--theme-text)' }}>
+            <h4 dir="auto" className="text-[13px] font-semibold tracking-tight truncate text-zinc-50">
               {meta.title}
             </h4>
             <p dir="auto" className="text-[11px] truncate" style={{ color: 'var(--theme-text-muted)' }}>
@@ -120,7 +120,7 @@ const MiniPlayer = () => {
         </div>
 
         {/* Right: Controls + Expand hint */}
-        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-0.5 min-[360px]:gap-1.5" onClick={(e) => e.stopPropagation()}>
           <button
             type="button"
             onClick={() => {
@@ -128,7 +128,7 @@ const MiniPlayer = () => {
               togglePlay();
             }}
             style={{ backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' }}
-            className="w-11 h-11 rounded-full flex items-center justify-center shadow-md active:scale-90 transition-transform"
+            className="w-11 h-11 rounded-full flex items-center justify-center shadow-[0_4px_16px_rgba(225,29,72,0.35)] active:scale-90 transition-transform"
             aria-label={isPlaying ? 'Pause' : 'Play'}
           >
             {isBuffering ? (
@@ -143,7 +143,7 @@ const MiniPlayer = () => {
           <button
             type="button"
             onClick={() => { haptic(8); setIsQueueOpen(true); }}
-            className="w-11 h-11 inline-flex items-center justify-center text-zinc-300 hover:text-white active:scale-90 transition-transform rounded-full"
+            className="hidden min-[360px]:inline-flex w-11 h-11 items-center justify-center text-zinc-300 hover:text-white active:scale-90 transition-transform rounded-full"
             aria-label="Show queue"
           >
             <ListMusic className="w-4 h-4" aria-hidden="true" />

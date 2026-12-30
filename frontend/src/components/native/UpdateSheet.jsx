@@ -2,10 +2,11 @@ import React, { useRef, useState } from 'react';
 import { Download, Loader2 } from 'lucide-react';
 import BottomSheet from '../common/BottomSheet';
 import { canDownloadDirectly, cancelDownload, cleanupDownloads, downloadUpdate, installUpdate, openStagingDownload } from '../../lib/updater';
-import { formatBytes, updateErrorMessage } from '../../lib/appUpdate';
+import { formatBytes, isMandatoryUpdate, updateErrorMessage } from '../../lib/appUpdate';
 
 /** The "new version" sheet: changelog, Update now / Later, a progress bar while the APK downloads, then Android's installer opens. */
-const UpdateSheetInner = ({ open, onClose, info, installedName }) => {
+const UpdateSheetInner = ({ open, onClose, info, installedName, installedCode = 0 }) => {
+  const mandatory = isMandatoryUpdate(installedCode, info);
   const [phase, setPhase] = useState('idle'); // idle | downloading | downloaded | error
   const [installerOpened, setInstallerOpened] = useState(false);
   const [progress, setProgress] = useState({ received: 0, total: 0 });
@@ -83,13 +84,25 @@ const UpdateSheetInner = ({ open, onClose, info, installedName }) => {
             <ul className="list-disc pl-5 space-y-1 text-sm text-zinc-200" data-testid="update-changelog">{info.changelog.map((l, i) => <li key={i}>{l.replace(/^[-*]\s*/, '')}</li>)}</ul>
           </div>
         )}
+        {mandatory && (
+          <p role="note" data-testid="update-mandatory-note" className="text-xs font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+            This update is required to keep TamilTune working properly.
+          </p>
+        )}
         {info.channel === 'staging' && !canDownloadDirectly(info) ? (
           <p className="text-xs text-amber-300/90 leading-relaxed" data-testid="staging-artifact-note">
             Staging builds are currently distributed as GitHub Actions artifacts{info.artifactName ? ` (${info.artifactName})` : ''}. Sign in to GitHub on the workflow page, download the artifact ZIP, extract app-release.apk, and install it.
           </p>
         ) : (
-          info.size > 0 && phase === 'idle' && <p className="text-xs text-zinc-400">Download size: {formatBytes(info.size)}. Your login and data stay on the phone.</p>
+          info.size > 0 && phase === 'idle' && (
+            <p className="text-xs text-zinc-400">
+              Download size: {formatBytes(info.size)}. Verified with SHA-256 before installing. Your login, playlists, and data stay on the phone.
+            </p>
+          )
         )}
+        <p className="text-[11px] text-zinc-500 leading-relaxed" data-testid="install-instructions">
+          Android may ask you to allow TamilTunes to install apps and confirm the update. Only updates signed with the official TamilTunes key can install over your existing app.
+        </p>
         {phase === 'downloading' && (
           <div>
             <div role="progressbar" aria-label="Downloading the update" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} data-testid="update-progress" className="h-2 rounded-full bg-white/10 overflow-hidden">

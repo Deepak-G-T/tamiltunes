@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { useAudio } from '../../context/AudioContext';
 import { isNativeApp } from '../../lib/platform';
-import { describeLastChecked, updateErrorMessage } from '../../lib/appUpdate';
+import { describeLastChecked, isMandatoryUpdate, updateErrorMessage } from '../../lib/appUpdate';
 import { RELEASE_CHANNEL } from '../../config/app';
 import { getInstalled, runUpdateCheck } from '../../lib/updater';
 import { useUpdateState } from '../../lib/updateState';
@@ -23,6 +23,7 @@ const AppUpdateCardInner = () => {
   const installedCode = installed?.versionCode ?? saved.installedCode ?? 0;
   const sameChannel = !saved.channel || saved.channel === RELEASE_CHANNEL;
   const latest = sameChannel && saved.latest && saved.latest.versionCode > installedCode ? saved.latest : null;
+  const required = Boolean(latest && isMandatoryUpdate(installedCode, latest));
 
   const check = async () => {
     if (checking) return;
@@ -61,7 +62,9 @@ const AppUpdateCardInner = () => {
       {latest && !checking && (
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-brand-500/10 border border-brand-500/30 px-3 py-2">
           <div className="text-xs text-zinc-200 space-y-0.5">
-            <p className="font-semibold text-brand-300" data-testid="update-available">Update available</p>
+            <p className="font-semibold text-brand-300" data-testid="update-available">
+              {required ? 'Required update available' : 'Optional update available'}
+            </p>
             <p className="text-zinc-400">
               Installed version: {installed?.versionName || saved.installedName || '…'} · Latest version: {latest.versionName}
             </p>
@@ -84,7 +87,7 @@ const AppUpdateCardInner = () => {
           </button>
         </div>
       )}
-      <UpdateSheet open={sheet} onClose={() => setSheet(false)} info={latest} installedName={installed?.versionName} />
+      <UpdateSheet open={sheet} onClose={() => setSheet(false)} info={latest} installedName={installed?.versionName} installedCode={installedCode} />
     </section>
   );
 };

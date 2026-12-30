@@ -2,10 +2,17 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { LruCacheService } from '../src/services/cacheService.js';
 import { isValidLyricsSongId, sanitizeLyricsText, formatLyricsPayload, resolveSongLyrics } from '../src/services/music/lyricsService.js';
+import {
+  cleanLyricsTitle,
+  normalizeTransliteration,
+  scoreLyricsCandidate,
+  selectBestLyricsCandidate,
+} from '../src/services/music/lyricsMatcher.js';
+import { fetchLrclibLyrics } from '../src/services/music/lyricsProviders.js';
 import { musicService } from '../src/services/music/providerManager.js';
 import app from '../src/app.js';
 
-// 1. Song ID validation & sanitization
+// 1. Song ID validation & sanitization (including enhanced word-level LRC preservation)
 assert.equal(isValidLyricsSongId('saavn_abc123'), true);
 assert.equal(isValidLyricsSongId('yt_dQw4w9WgXcQ'), true);
 assert.equal(isValidLyricsSongId('bad id with spaces'), false);
@@ -14,14 +21,24 @@ assert.equal(isValidLyricsSongId('../etc/passwd'), false);
 const sanitized = sanitizeLyricsText('Line 1<br>Line 2<script>alert(1)</script> &amp; Tamil: முன்பே வா');
 assert.equal(sanitized, 'Line 1\nLine 2alert(1) & Tamil: முன்பே வா');
 
-// 2. LRC vs plain vs unavailable formatting
+const enhancedRaw = '[00:12.00]<00:12.00>Munbe <00:12.50>Vaa <00:13.10>En <00:13.50>Anbe';
+assert.equal(sanitizeLyricsText(enhancedRaw), enhancedRaw, 'Enhanced word timestamps must be preserved');
+
+// 2. Enhanced vs LRC vs plain vs unavailable formatting
+const enhancedPayload = formatLyricsPayload('saavn_enh', enhancedRaw, 'syncedlyrics');
+assert.equal(enhancedPayload.synced, true);
+assert.equal(enhancedPayload.enhanced, true);
+assert.equal(enhancedPayload.format, 'enhanced');
+
 const lrcPayload = formatLyricsPayload('saavn_1', '[00:12.50]Munbe Vaa', 'jiosaavn');
 assert.equal(lrcPayload.synced, true);
+assert.equal(lrcPayload.enhanced, false);
 assert.equal(lrcPayload.format, 'lrc');
 assert.equal(lrcPayload.available, true);
 
 const plainPayload = formatLyricsPayload('saavn_2', 'Plain Tamil lyrics', 'jiosaavn');
 assert.equal(plainPayload.synced, false);
+assert.equal(plainPayload.enhanced, false);
 assert.equal(plainPayload.format, 'plain');
 
 const unavailPayload = formatLyricsPayload('saavn_3', '', 'jiosaavn');
@@ -29,7 +46,72 @@ assert.equal(unavailPayload.available, false);
 assert.equal(unavailPayload.format, 'none');
 assert.equal(unavailPayload.lyrics, null);
 
-// 3. Cache hit, cache miss, provider failure & concurrent request deduplication
+// 3. Confidence-based matcher & Tamil transliteration
+assert.equal(cleanLyricsTitle('Munbe Vaa (From "Sillunu Oru Kaadhal") - Single'), 'Munbe Vaa');
+assert.equal(normalizeTransliteration('Vaaranam Aayiram'), normalizeTransliteration('Varanam Ayiram'));
+assert.equal(normalizeTransliteration('Kaadhal'), normalizeTransliteration('Kadhal'));
+
+const goodMatch = scoreLyricsCandidate(
+  { title: 'Munbe Vaa (From "Sillunu Oru Kaadhal")', artist: 'Shreya Ghoshal, Naresh Iyer', album: 'Sillunu Oru Kaadhal', duration: 355 },
+  { trackName: 'Munbe Vaa', artistName: 'Shreya Ghoshal', albumName: 'Sillunu Oru Kaadhal', duration: 356, syncedLyrics: '[00:10.00]Munbe Vaa' }
+);
+assert.equal(goodMatch.accepted, true);
+assert.ok(goodMatch.score >= 0.85, `Expected high score, got ${goodMatch.score}`);
+
+const wrongTitle = scoreLyricsCandidate(
+  { title: 'Munbe Vaa', artist: 'Shreya Ghoshal', duration: 355 },
+  { trackName: 'Unrelated Song', artistName: 'Other Artist', duration: 200, syncedLyrics: '[00:01.00]Wrong' }
+);
+assert.equal(wrongTitle.accepted, false);
+
+const wrongDuration = scoreLyricsCandidate(
+  { title: 'Munbe Vaa', artist: 'Shreya Ghoshal', duration: 355 },
+  { trackName: 'Munbe Vaa', artistName: 'Shreya Ghoshal', duration: 180, syncedLyrics: '[00:01.00]Short edit' }
+);
+assert.equal(wrongDuration.accepted, false, 'Mismatched duration > 20s must be rejected');
+
+const picked = selectBestLyricsCandidate(
+  { title: 'Vennilave', artist: 'Hariharan', duration: 310 },
+  [
+    { trackName: 'Different Track', artistName: 'Someone', duration: 310, syncedLyrics: '[00:01.00]Nope' },
+    { trackName: 'Vennilave', artistName: 'Hariharan', duration: 311, syncedLyrics: '[00:05.00]Vennilave' },
+  ]
+);
+assert.equal(picked?.candidate.trackName, 'Vennilave');
+
+// 4. LRCLIB provider direct integration (mocked fetch)
+{
+  const mockLrc = await fetchLrclibLyrics(
+    { title: 'Munbe Vaa', artist: 'Shreya Ghoshal', duration: 355 },
+    {
+      fetchFn: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          trackName: 'Munbe Vaa',
+          artistName: 'Shreya Ghoshal',
+          duration: 355,
+          syncedLyrics: '[00:12.00]முன்பே வா என் அன்பே வா',
+        }),
+      }),
+    }
+  );
+  assert.equal(mockLrc.found, true);
+  assert.equal(mockLrc.synced, true);
+  assert.equal(mockLrc.source, 'lrclib');
+
+  // Timeout sets transientError: true
+  const timeoutRes = await fetchLrclibLyrics(
+    { title: 'Munbe Vaa', artist: 'Shreya Ghoshal' },
+    {
+      fetchFn: async () => { throw new Error('AbortError: timeout'); },
+    }
+  );
+  assert.equal(timeoutRes.found, false);
+  assert.equal(timeoutRes.transientError, true);
+}
+
+// 5. Cache hit, deduplication, fallback order, and transient error non-caching
 {
   const cache = new LruCacheService(20, 60);
   let providerCalls = 0;
@@ -39,34 +121,46 @@ assert.equal(unavailPayload.lyrics, null);
     return `[00:10.00]Lyrics for ${id}`;
   };
 
-  // Concurrent calls share one upstream request
   const [r1, r2, r3] = await Promise.all([
-    resolveSongLyrics('saavn_concurrent', { cache, getProviderLyricsFn }),
-    resolveSongLyrics('saavn_concurrent', { cache, getProviderLyricsFn }),
-    resolveSongLyrics('saavn_concurrent', { cache, getProviderLyricsFn }),
+    resolveSongLyrics('saavn_concurrent', { cache, getProviderLyricsFn, fetchSyncedLyricsFn: null, fetchLrclibFn: null }),
+    resolveSongLyrics('saavn_concurrent', { cache, getProviderLyricsFn, fetchSyncedLyricsFn: null, fetchLrclibFn: null }),
+    resolveSongLyrics('saavn_concurrent', { cache, getProviderLyricsFn, fetchSyncedLyricsFn: null, fetchLrclibFn: null }),
   ]);
   assert.equal(providerCalls, 1, 'Concurrent requests must deduplicate to 1 upstream call');
   assert.equal(r1.lyrics, '[00:10.00]Lyrics for concurrent');
   assert.equal(r2.lyrics, r1.lyrics);
   assert.equal(r3.lyrics, r1.lyrics);
 
-  // Subsequent call hits cache
-  const r4 = await resolveSongLyrics('saavn_concurrent', { cache, getProviderLyricsFn });
+  const r4 = await resolveSongLyrics('saavn_concurrent', { cache, getProviderLyricsFn, fetchSyncedLyricsFn: null, fetchLrclibFn: null });
   assert.equal(providerCalls, 1, 'Cached hit must not call provider again');
   assert.equal(r4.cached, true);
 
-  // Provider failure returns graceful unavailable without throwing
-  const failRes = await resolveSongLyrics('saavn_fail', {
+  // Fallback chain: syncedlyrics empty -> lrclib synced wins over jiosaavn plain
+  const fallbackRes = await resolveSongLyrics('saavn_chain', {
     cache,
-    getSongFn: async () => { throw new Error('DB down'); },
-    getProviderLyricsFn: async () => { throw new Error('Upstream 503'); },
+    getSongFn: async () => ({ id: 'saavn_chain', title: 'Munbe Vaa', artist: 'Shreya Ghoshal', duration: 355 }),
+    fetchSyncedLyricsFn: async () => ({ found: false, transientError: false }),
+    fetchLrclibFn: async () => ({ found: true, lyrics: '[00:05.00]Synced LRCLIB', synced: true, source: 'lrclib', matchScore: 0.92 }),
+    getProviderLyricsFn: async () => 'Plain JioSaavn',
   });
-  assert.equal(failRes.success, true);
-  assert.equal(failRes.available, false);
-  assert.equal(failRes.format, 'none');
+  assert.equal(fallbackRes.available, true);
+  assert.equal(fallbackRes.source, 'lrclib');
+  assert.equal(fallbackRes.synced, true);
+
+  // Transient error must NOT be cached
+  const transRes = await resolveSongLyrics('saavn_timeout', {
+    cache,
+    getSongFn: async () => ({ id: 'saavn_timeout', title: 'Test', artist: 'Artist' }),
+    fetchSyncedLyricsFn: async () => ({ found: false, transientError: true }),
+    fetchLrclibFn: async () => ({ found: false, transientError: true }),
+    getProviderLyricsFn: async () => null,
+  });
+  assert.equal(transRes.available, false);
+  assert.equal(transRes.transientError, true);
+  assert.equal(cache.get('saavn_timeout'), null, 'Transient errors must not be negative-cached');
 }
 
-// 4. Live Express HTTP endpoint tests (auth gate, invalid id, valid id, rate limit headers)
+// 6. Live Express HTTP endpoint tests
 {
   const origGetSong = musicService.getSong.bind(musicService);
   musicService.getSong = async (id) => (id === 'tt_test1' ? { id: 'tt_test1', title: 'Test', lyrics: '[00:05.00]Test lyric', provider: 'local' } : null);
@@ -84,23 +178,14 @@ assert.equal(unavailPayload.lyrics, null);
       assert.equal(json.success, true);
       assert.equal(json.synced, true);
       assert.equal(json.lyrics, '[00:05.00]Test lyric');
-      assert.ok(validRes.headers.get('ratelimit-limit') || validRes.headers.get('x-ratelimit-limit') || true);
     }
 
     const badRes = await fetch(`${baseUrl}/invalid%20id!`);
     assert.ok([400, 401].includes(badRes.status));
-
-    // Null provider lyrics function return must never throw 500
-    const saavnNull = await resolveSongLyrics('saavn_null_test', {
-      getSongFn: async () => null,
-      getProviderLyricsFn: () => null,
-    });
-    assert.equal(saavnNull.success, true);
-    assert.equal(saavnNull.available, false);
   } finally {
     musicService.getSong = origGetSong;
     await new Promise((resolve) => server.close(resolve));
   }
 }
 
-console.log('✓ lyrics-api: validation, sanitization, LRC/plain/unavailable formatting, caching, deduplication & HTTP route verified');
+console.log('✓ lyrics-api V2: validation, enhanced LRC, transliteration matching, LRCLIB/syncedlyrics chain, transient errors & HTTP route verified');

@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import NowPlayingTabs, { NowPlayingTabBar, resetNowPlayingCachesForTests } from './NowPlayingTabs';
 
+const MockQueueContent = () => <div data-testid="mock-queue-content">Queue Content</div>;
+
 vi.mock('./queue/QueueContent', () => ({
   default: () => <div data-testid="mock-queue-content">Queue Content</div>,
 }));
@@ -37,6 +39,7 @@ describe('NowPlayingTabs', () => {
         activeTab="up-next"
         onSelectTab={() => {}}
         currentSong={{ id: 's1', title: 'Munbe Vaa', artist: 'Shreya Ghoshal' }}
+        queueComponent={MockQueueContent}
       />
     );
     expect(html).toContain('fs-queue');
@@ -73,6 +76,23 @@ describe('NowPlayingTabs', () => {
     );
     expect(plainHtml).toContain('Line one');
     expect(plainHtml).toContain('Line two');
+    expect(plainHtml).toContain('Plain Lyrics');
+
+    const enhancedHtml = renderToString(
+      <NowPlayingTabs
+        activeTab="lyrics"
+        onSelectTab={() => {}}
+        currentTime={10.8}
+        currentSong={{
+          id: 's_enh',
+          title: 'Munbe Vaa',
+          lyrics: '[00:10.00]<00:10.00>Munbe <00:10.50>Vaa <00:11.20>Anbe',
+          provider: 'syncedlyrics',
+        }}
+      />
+    );
+    expect(enhancedHtml).toContain('Karaoke Word Sync');
+    expect(enhancedHtml).toContain('data-word-active="true"');
 
     const unavailHtml = renderToString(
       <NowPlayingTabs

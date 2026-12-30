@@ -46,6 +46,23 @@ export function compareVersionCode(installed, latest) {
   return b > a ? 1 : b < a ? -1 : 0;
 }
 
+/** True when `latest` is strictly older than `installed` (downgrades are always blocked). */
+export function isDowngrade(installed, latest) {
+  return compareVersionCode(installed, latest) === -1;
+}
+
+/** True when the update is required: explicitly flagged mandatory OR installed versionCode < minSupportedVersionCode. */
+export function isMandatoryUpdate(installedVersionCode, info) {
+  if (!info || typeof info !== 'object') return false;
+  if (info.mandatory === true) return true;
+  const minCode = whole(info.minSupportedVersionCode);
+  const inst = whole(installedVersionCode);
+  if (Number.isInteger(minCode) && minCode > 0 && Number.isInteger(inst) && inst >= 0) {
+    return inst < minCode;
+  }
+  return false;
+}
+
 /** versionCode from a tag like v1.2.3 (major*10000 + minor*100 + patch); bigger than every debug build number. null when the tag is not x.y.z. */
 export function versionCodeFromTag(tag) {
   const m = /^v?(\d{1,3})\.(\d{1,2})\.(\d{1,2})$/.exec(String(tag || '').trim());
@@ -69,7 +86,16 @@ export function parseVersionInfo(raw) {
   const size = j.size === undefined ? 0 : Number(j.size);
   if (!Number.isFinite(size) || size < 0 || size > 200 * 1024 * 1024) return { ok: false, reason: 'bad_size' };
   const lines = (Array.isArray(j.changelog) ? j.changelog : String(j.changelog || '').split('\n')).map((l) => String(l).trim()).filter(Boolean).slice(0, 12).map((l) => l.slice(0, 200));
-  return { ok: true, info: { versionName: j.versionName, versionCode: code, sha256: sha, size, changelog: lines } };
+  const info = { versionName: j.versionName, versionCode: code, sha256: sha, size, changelog: lines };
+  if (j.minSupportedVersionCode !== undefined) {
+    const minCode = Number(j.minSupportedVersionCode);
+    if (!Number.isInteger(minCode) || minCode < 0 || minCode > code) return { ok: false, reason: 'bad_version_code' };
+    info.minSupportedVersionCode = minCode;
+  }
+  if (j.mandatory !== undefined) {
+    info.mandatory = Boolean(j.mandatory);
+  }
+  return { ok: true, info };
 }
 
 /** Validates staging update metadata returned by GET /api/app/staging-version. */

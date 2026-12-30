@@ -21,6 +21,11 @@ const hits = {};
 const song = (i) => ({ id: `s${i}`, title: `Song ${i}`, artist: 'Test Artist', album: 'Film', duration: 200, image: '', streamUrl: `http://127.0.0.1:${API_PORT}/api/music/stream?id=s${i}`, source: 'audio', year: '2020' });
 const FEED = { trending: Array.from({ length: 10 }, (_, i) => song(i)), latest: [], gana: [], nineties: [], twoThousands: [], melodies: [], love: [], sad: [], folk: [], instrumental: [], popularAlbums: [], popularArtists: [], albums: [], artists: [] };
 const api = http.createServer((req, res) => {
+  res.setHeader('access-control-allow-origin', req.headers.origin || '*');
+  res.setHeader('access-control-allow-credentials', 'true');
+  res.setHeader('access-control-allow-headers', 'authorization,content-type');
+  res.setHeader('access-control-allow-methods', 'GET,POST,PUT,DELETE,OPTIONS');
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const u = new URL(req.url, 'http://x');
   hits[u.pathname] = (hits[u.pathname] || 0) + 1;
   const json = (body, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseLyrics, findActiveLyricIndex } from './lrcParser';
+import { parseLyrics, findActiveLyricIndex, findActiveWordIndex } from './lrcParser';
 
 describe('lrcParser', () => {
   it('parses valid LRC with millisecond precision and sorts out-of-order timestamps', () => {
@@ -53,8 +53,8 @@ describe('lrcParser', () => {
   });
 
   it('handles invalid timestamps and empty lyrics gracefully', () => {
-    expect(parseLyrics('')).toEqual({ synced: false, format: 'none', lines: [], offsetMs: 0 });
-    expect(parseLyrics(null)).toEqual({ synced: false, format: 'none', lines: [], offsetMs: 0 });
+    expect(parseLyrics('')).toEqual({ synced: false, enhanced: false, format: 'none', lines: [], offsetMs: 0 });
+    expect(parseLyrics(null)).toEqual({ synced: false, enhanced: false, format: 'none', lines: [], offsetMs: 0 });
     const bad = '[00:99.00]Invalid seconds\n[ti:Song Title]\n[00:15.00]Valid line';
     const parsed = parseLyrics(bad);
     expect(parsed.synced).toBe(true);
@@ -69,5 +69,29 @@ describe('lrcParser', () => {
     expect(findActiveLyricIndex(lines, 20)).toBe(1);
     expect(findActiveLyricIndex(lines, 30)).toBe(2);
     expect(findActiveLyricIndex([{ timeSec: null, text: 'Plain' }], 10)).toBe(-1);
+  });
+
+  it('parses enhanced word-level karaoke LRC and finds active word index', () => {
+    const raw = '[00:10.00]<00:10.00>Munbe <00:10.60>Vaa <00:11.20>En <00:11.80>Anbe';
+    const parsed = parseLyrics(raw);
+    expect(parsed.synced).toBe(true);
+    expect(parsed.enhanced).toBe(true);
+    expect(parsed.format).toBe('enhanced');
+    expect(parsed.lines[0].text).toBe('Munbe Vaa En Anbe');
+    expect(parsed.lines[0].words).toEqual([
+      { timeSec: 10, text: 'Munbe' },
+      { timeSec: 10.6, text: 'Vaa' },
+      { timeSec: 11.2, text: 'En' },
+      { timeSec: 11.8, text: 'Anbe' },
+    ]);
+    expect(findActiveWordIndex(parsed.lines[0].words, 9.5)).toBe(-1);
+    expect(findActiveWordIndex(parsed.lines[0].words, 10.0)).toBe(0);
+    expect(findActiveWordIndex(parsed.lines[0].words, 10.75)).toBe(1);
+    expect(findActiveWordIndex(parsed.lines[0].words, 12.0)).toBe(3);
+
+    // Line-level LRC must not invent word timings
+    const lineOnly = parseLyrics('[00:10.00]Munbe Vaa');
+    expect(lineOnly.enhanced).toBe(false);
+    expect(lineOnly.lines[0].words).toBeUndefined();
   });
 });

@@ -32,7 +32,7 @@ const QueueItem = ({ entry, index, tabStop, selectMode, selected, onPlay, onRemo
     const s = start.current;
     if (!s) return;
     const d = e.clientX - s.x;
-    if (Math.abs(e.clientY - s.y) > Math.abs(d) + 8 && Math.abs(d) < 12) {
+    if (Math.abs(e.clientY - s.y) > Math.abs(d) + 10 && Math.abs(d) < 14) {
       start.current = null;
       dxRef.current = 0;
       setDx(0);
@@ -75,7 +75,7 @@ const QueueItem = ({ entry, index, tabStop, selectMode, selected, onPlay, onRemo
         <Trash2 className="w-4 h-4" /> Remove
       </div>
       <div
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { start.current = null; dxRef.current = 0; setDx(0); }}
         style={{ transform: dx ? `translateX(${dx}px)` : undefined, touchAction: 'pan-y', transition: dx ? 'none' : 'transform 0.18s', ...(selected ? { backgroundColor: 'rgb(var(--theme-accent-rgb) / 0.16)', borderColor: 'var(--theme-border)' } : {}) }}
         className={`group relative flex items-center gap-1 h-full px-0.5 rounded-lg bg-surface-2 hover:bg-surface-3 ${selected ? 'border' : ''} ${dx <= -SWIPE_REMOVE_PX ? 'bg-rose-500/20' : ''}`}
       >

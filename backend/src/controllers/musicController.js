@@ -287,9 +287,16 @@ export const getSongLyrics = async (req, res, next) => {
     if (!isValidLyricsSongId(songId)) {
       return res.status(400).json({ success: false, message: 'Invalid song id' });
     }
+    const queryHints = {
+      title: typeof req.query.title === 'string' ? req.query.title.slice(0, 200) : '',
+      artist: typeof req.query.artist === 'string' ? req.query.artist.slice(0, 200) : '',
+      album: typeof req.query.album === 'string' ? req.query.album.slice(0, 200) : '',
+      duration: req.query.duration ? Number(req.query.duration) : undefined,
+    };
     const payload = await resolveSongLyrics(songId, {
       getSongFn: (id) => musicService.getSong(id),
       getProviderLyricsFn: (rawId) => (musicService.providers?.jiosaavn || musicService.jiosaavn)?.getLyrics?.(rawId) ?? null,
+      queryHints,
     });
     res.json(payload);
   } catch (err) {
