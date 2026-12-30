@@ -9,6 +9,8 @@ import { videoLookup } from '../music/videoLookup.js';
 import { retrieveCandidates, isTamilTrack, normalizeTitle } from './retrieval.js';
 import { rankCandidates } from './ranker.js';
 import { rerankCandidates } from './rerank.js';
+import { areSameSongGroup, collapseSongGroups } from '../dedupe/songGroups.js';
+import { attachStoredAlbumFieldsList, scheduleCanonicalAlbumResolution } from '../albums/albumBackgroundResolver.js';
 
 export const GUEST_QUEUE_CACHE_TTL_MS = 10 * 60 * 1000;
 const guestCache = new Map(); // key -> { items, stats, expiresAt }
@@ -28,8 +30,8 @@ function sanitizePublicSong(item, { includeExplain = false } = {}) {
   };
 }
 
-/** v1 baseline: simple trending/home-feed fallback filtered to Tamil and deduped. */
-async function buildV1Queue({ seed, limit, provider, extraPool = [] }) {
+/** v1 baseline: simple trending/home-feed fallback filtered to Tamil and song-group deduped. */
+async function buildV1Queue({ seed, limit, provider, extraPool = [], excludeSongs = [] }) {
   const pool = [...extraPool];
   try {
     const feed = await provider?.getHomeFeed?.();
@@ -40,15 +42,13 @@ async function buildV1Queue({ seed, limit, provider, extraPool = [] }) {
     }
   } catch { /* fallback to extraPool */ }
 
-  const seen = new Set([seed?.id, normalizeTitle(seed?.title)].filter(Boolean));
+  const excluded = [seed, ...(Array.isArray(excludeSongs) ? excludeSongs.filter(Boolean) : [])];
+  const validPool = pool.filter((s) => s?.id && isTamilTrack(s));
+  const groups = collapseSongGroups(validPool);
   const out = [];
-  for (const s of pool) {
-    if (!s?.id || !isTamilTrack(s)) continue;
-    const norm = normalizeTitle(s.title);
-    if (seen.has(s.id) || (norm && seen.has(norm))) continue;
-    seen.add(s.id);
-    if (norm) seen.add(norm);
-    out.push({ ...s, reasons: ['v1 baseline feed'] });
+  for (const g of groups) {
+    if (g.members.some((m) => excluded.some((k) => areSameSongGroup(k, m)))) continue;
+    out.push({ ...g.best, reasons: ['v1 baseline feed'] });
     if (out.length >= limit) break;
   }
   return { items: out, stats: { poolSize: pool.length, untaggedMoodCount: pool.filter((x) => !x.moodTag).length } };
@@ -69,6 +69,7 @@ export async function generateSmartQueue({
   provider = musicService,
   database = db,
   extraPool = [],
+  excludeSongs = [],
   now = Date.now(),
 } = {}) {
   const safeLimit = Math.min(50, Math.max(1, Number(limit) || 20));
@@ -101,11 +102,27 @@ export async function generateSmartQueue({
     return { algo: effectiveAlgo, seedFound: false, cached: false, stats: { poolSize: 0, untaggedMoodCount: 0, upstreamCalls: 0 }, items: [] };
   }
 
+  let combinedExcludes = Array.isArray(excludeSongs) ? [...excludeSongs] : [];
+  if (userId && database?.listeningHistory?.findMany) {
+    try {
+      const recent = await database.listeningHistory.findMany({
+        where: { userId },
+        orderBy: { playedAt: 'desc' },
+        take: 50,
+        include: { song: true },
+      });
+      for (const h of recent || []) {
+        if (h?.song) combinedExcludes.push(h.song);
+        else if (h?.songId) combinedExcludes.push({ id: h.songId });
+      }
+    } catch { /* non-fatal */ }
+  }
+
   let rawItems = [];
   let stats = { poolSize: 0, untaggedMoodCount: 0 };
 
   if (effectiveAlgo === 'v1') {
-    const v1 = await buildV1Queue({ seed, limit: safeLimit, provider, extraPool });
+    const v1 = await buildV1Queue({ seed, limit: safeLimit, provider, extraPool, excludeSongs: combinedExcludes });
     rawItems = v1.items;
     stats = v1.stats;
   } else {
@@ -115,6 +132,7 @@ export async function generateSmartQueue({
       db: database,
       provider,
       extraPool,
+      excludeSongs: combinedExcludes,
       now,
     });
     stats = retStats;
@@ -129,10 +147,12 @@ export async function generateSmartQueue({
   }
 
   const withVideos = videoLookup?.attach ? videoLookup.attach(rawItems) : rawItems;
+  const withAlbumFields = attachStoredAlbumFieldsList(withVideos, now);
+  scheduleCanonicalAlbumResolution(withAlbumFields, { provider, database, now });
 
-  if (isGuest && withVideos.length > 0) {
+  if (isGuest && withAlbumFields.length > 0) {
     guestCache.set(cacheKey, {
-      items: withVideos,
+      items: withAlbumFields,
       stats,
       expiresAt: now + GUEST_QUEUE_CACHE_TTL_MS,
     });
@@ -143,6 +163,6 @@ export async function generateSmartQueue({
     seedFound: true,
     cached: false,
     stats,
-    items: withVideos.map((it) => sanitizePublicSong(it, { includeExplain: allowExplain })),
+    items: withAlbumFields.map((it) => sanitizePublicSong(it, { includeExplain: allowExplain })),
   };
 }

@@ -333,6 +333,38 @@ export const AudioProvider = ({ children }) => {
   };
 
   // Auto-fetch more smart queue tracks when 3 or fewer songs remain
+  const songGroupTokens = (song) => {
+    const title = String(song?.title || '')
+      .replace(/\(\s*from\s+["']?[^)"']+["']?\s*\)|\[\s*from\s+["']?[^\]"']+["']?\s*\]/gi, ' ')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const artists = new Set(
+      [song?.artist, song?.singers]
+        .filter(Boolean)
+        .join(',')
+        .toLowerCase()
+        .split(/[,&/;]+|\bfeat\.?\b|\bft\.?\b/i)
+        .map((a) => a.replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim())
+        .filter((a) => a.length >= 2)
+    );
+    return { title, artists };
+  };
+
+  const isSameRefillGroup = (a, b) => {
+    if (!a || !b) return false;
+    if (a.id && b.id && a.id === b.id) return true;
+    const ta = songGroupTokens(a);
+    const tb = songGroupTokens(b);
+    if (!ta.title || ta.title !== tb.title) return false;
+    if (ta.artists.size === 0 || tb.artists.size === 0) return false;
+    for (const art of ta.artists) {
+      if (tb.artists.has(art)) return true;
+    }
+    return false;
+  };
+
   const maybeRefillSmartQueue = async (seedId, currentQueue, currentIdx) => {
     if (!seedId || refillInFlightRef.current) return;
     const remaining = currentQueue.length - 1 - currentIdx;
@@ -342,8 +374,14 @@ export const AudioProvider = ({ children }) => {
       const items = await fetchSmartQueue({ seedId, limit: 20, explain: Boolean(import.meta.env?.DEV) });
       if (items.length > 0) {
         setQueue((prev) => {
-          const existingIds = new Set(prev.map((s) => s.id));
-          const fresh = items.filter((s) => s?.id && !existingIds.has(s.id));
+          const kept = [...prev];
+          const fresh = [];
+          for (const s of items) {
+            if (!s?.id) continue;
+            if (kept.some((k) => isSameRefillGroup(k, s))) continue;
+            kept.push(s);
+            fresh.push(s);
+          }
           return fresh.length ? [...prev, ...fresh] : prev;
         });
       }

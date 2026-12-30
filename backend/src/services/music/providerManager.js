@@ -3,6 +3,9 @@ import { YouTubeIframeProvider } from './youtubeIframeProvider.js';
 import { LocalAudioProvider, CURATED_TAMIL_SONGS, CURATED_ALBUMS, CURATED_ARTISTS } from './localAudioProvider.js';
 import { musicCache } from '../cacheService.js';
 import { config } from '../../config/env.js';
+import { db } from '../../prisma/client.js';
+import { collapseSongGroups, dedupeHomeFeedGlobally, HOME_SHELF_PRIORITY } from '../dedupe/songGroups.js';
+import { attachStoredAlbumFieldsList, scheduleCanonicalAlbumResolution } from '../albums/albumBackgroundResolver.js';
 
 // Recognized official Tamil cinema distributors, indie channels, and devotional labels
 const OFFICIAL_LABELS = [
@@ -268,15 +271,13 @@ export class MusicProviderManager {
         (s.album && s.album.toLowerCase().includes(q))
     );
 
-    const normTitle = (str) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const existingTitles = new Set(result.songs.map((s) => normTitle(s.title)));
-    for (const s of curatedMatches) {
-      const norm = normTitle(s.title);
-      if (!existingTitles.has(norm)) {
-        result.songs.unshift(s);
-        existingTitles.add(norm);
-      }
-    }
+    const combinedSongs = [...curatedMatches, ...result.songs];
+    const collapsed = collapseSongGroups(combinedSongs).map(({ best, others }) => ({
+      ...best,
+      ...(others.length > 0 ? { otherVersions: others } : {}),
+    }));
+    result.songs = attachStoredAlbumFieldsList(collapsed);
+    scheduleCanonicalAlbumResolution(result.songs, { provider: this.activeProvider, database: db });
 
     // Curated albums match
     if (type === 'all' || type === 'albums') {
@@ -426,39 +427,38 @@ export class MusicProviderManager {
     ]);
 
     // Combine curated with live results, verifying official film release
-    const mergeUnique = (curated, live) => {
-      const titles = new Set();
-      const result = [];
-      for (const s of [...curated, ...live]) {
-        if (!s || !s.title || !s.streamUrl || !isOfficialFilmRelease(s)) continue;
-        const norm = s.title.toLowerCase().replace(/[^a-z0-9]/g, '');
-        if (!titles.has(norm)) {
-          titles.add(norm);
-          result.push(s);
-        }
-      }
-      return result;
-    };
+    const filterOfficial = (curated, live) =>
+      [...curated, ...live].filter((s) => s && s.title && s.streamUrl && isOfficialFilmRelease(s));
 
-    const feed = {
-      trending: mergeUnique(trendingCurated, liveTrending),
-      latest: liveLatest.length > 0 ? mergeUnique([], liveLatest) : trendingCurated,
-      gana: mergeUnique(ganaCurated, liveGana),
-      nineties: mergeUnique(ninetiesCurated, live90s),
-      twoThousands: mergeUnique(twoThousandsCurated, live2000s),
-      melodies: mergeUnique(melodiesCurated, liveMelodies),
-      love: liveLove.length > 0 ? mergeUnique([], liveLove) : melodiesCurated,
-      sad: liveSad.length > 0 ? mergeUnique([], liveSad) : ninetiesCurated,
-      folk: mergeUnique(folkCurated, liveFolk),
-      instrumental: liveInstrumental.length > 0 ? liveInstrumental : ninetiesCurated,
+    const rawFeed = {
+      trending: filterOfficial(trendingCurated, liveTrending),
+      latest: liveLatest.length > 0 ? filterOfficial([], liveLatest) : filterOfficial(trendingCurated, []),
+      gana: filterOfficial(ganaCurated, liveGana),
+      nineties: filterOfficial(ninetiesCurated, live90s),
+      twoThousands: filterOfficial(twoThousandsCurated, live2000s),
+      melodies: filterOfficial(melodiesCurated, liveMelodies),
+      love: liveLove.length > 0 ? filterOfficial([], liveLove) : filterOfficial(melodiesCurated, []),
+      sad: liveSad.length > 0 ? filterOfficial([], liveSad) : filterOfficial(ninetiesCurated, []),
+      folk: filterOfficial(folkCurated, liveFolk),
+      instrumental: liveInstrumental.length > 0
+        ? liveInstrumental.filter((s) => s && s.title && s.streamUrl && !isSpamTrack(s))
+        : filterOfficial(ninetiesCurated, []),
       popularAlbums: CURATED_ALBUMS,
       popularArtists: CURATED_ARTISTS,
       albums: CURATED_ALBUMS,
       artists: CURATED_ARTISTS
     };
 
-    musicCache.set(cacheKey, feed, 600); // 10 minutes TTL
-    return feed;
+    const { feed: dedupedFeed } = dedupeHomeFeedGlobally(rawFeed, HOME_SHELF_PRIORITY, 10);
+    const allShelfSongs = [];
+    for (const key of HOME_SHELF_PRIORITY) {
+      dedupedFeed[key] = attachStoredAlbumFieldsList(dedupedFeed[key] || []);
+      allShelfSongs.push(...dedupedFeed[key]);
+    }
+    scheduleCanonicalAlbumResolution(allShelfSongs, { provider: this.activeProvider, database: db });
+
+    musicCache.set(cacheKey, dedupedFeed, 600); // 10 minutes TTL
+    return dedupedFeed;
   }
 
   async health() {

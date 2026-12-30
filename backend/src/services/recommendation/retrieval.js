@@ -5,6 +5,7 @@
  */
 import { applyCachedEnrichment, measureMetadataCoverage, schedulePoolEnrichment } from './enrich.js';
 import { isSpamTrack } from '../music/providerManager.js';
+import { areSameSongGroup, collapseSongGroups } from '../dedupe/songGroups.js';
 
 export const MAX_CANDIDATES = 200;
 export const MAX_POOL_SIZE = 500;
@@ -318,6 +319,7 @@ export async function retrieveCandidates({
   db = null,
   provider = null,
   extraPool = [],
+  excludeSongs = [],
   limit = MAX_CANDIDATES,
   now = Date.now(),
 } = {}) {
@@ -402,13 +404,18 @@ export async function retrieveCandidates({
   // Sort by retrieval priority before deduping & capping at 200
   enriched.sort((a, b) => b._retrieval.retrievalPriority - a._retrieval.retrievalPriority);
 
-  // Dedupe versions and cross-ID-family duplicates only when normalized title matches AND credited artist sets overlap
-  const kept = [seed];
+  // Dedupe versions and cross-ID-family duplicates using transitive songGroups (normalized title + artist-set overlap)
+  // Exclude seed, current song, recent played (last 50), existing queue items, and any member of same song group.
+  const excluded = [seed, ...(Array.isArray(excludeSongs) ? excludeSongs.filter(Boolean) : [])];
+  const groups = collapseSongGroups(enriched);
   const deduped = [];
-  for (const cand of enriched) {
-    if (kept.some((k) => isSameSongTitleAndArtist(k, cand))) continue;
-    kept.push(cand);
-    deduped.push(cand);
+  for (const g of groups) {
+    if (g.members.some((m) => excluded.some((k) => areSameSongGroup(k, m)))) continue;
+    // Pick the highest-priority member from this group (enriched is already sorted by priority desc)
+    const topRanked = g.members.reduce((best, cur) =>
+      ((cur._retrieval?.retrievalPriority || 0) > (best._retrieval?.retrievalPriority || 0) ? cur : best)
+    );
+    deduped.push(topRanked);
     if (deduped.length >= limit) break;
   }
 
