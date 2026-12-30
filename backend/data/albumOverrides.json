@@ -1,1 +1,11 @@
-[]
+[
+  {
+    "example": true,
+    "songId": "saavn_EXAMPLE_REPLACE_ME",
+    "title": "Example Song Title",
+    "artist": "Example Artist",
+    "filmName": "Example Film",
+    "year": 2006,
+    "reason": "Example entry only (ignored because example=true). Replace or append real hand-checked entries without example=true."
+  }
+]

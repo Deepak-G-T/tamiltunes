@@ -17,9 +17,10 @@ export const ALBUM_RULE_VERSION = 1;
 export const TRACKLIST_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_TRACKLIST_BATCH = 10;
 
-const COMPILATION_RE = /\b(compilation|jukebox|best\s+of|greatest\s+hits|hits\s+of|tamil\s+hits|2\s*-?\s*in\s*-?\s*1|golden\s+classic|love\s+notes|lullabies|tribute|mashup|megamix|dj\s+mix|remix|edm\s+version|cover\s+version|instrumental\s+cover|unplugged|lo-?fi|slowed(?:\s+and\s+reverbed?)?|reverb(?:ed)?|karaoke|instrumental|vol\.?\s*\d+|volume\s+\d+|non-?stop|top\s+\d+|super\s*hits|evergreen(?:\s+sad|\s+hits)?|bangers|mixtape|vibration|celebrating|all\s+about|in\s+the\s+words\s+of|love\s+diaries|weekend\s+songs|kondattam|ultimate\s+mass|gym\s+blast|workout|fitness|cardio)\b/i;
+const COMPILATION_RE = /\b(compilation|jukebox|best\s+of|greatest\s+hits|hits\s+of|tamil\s+hits|2\s*-?\s*in\s*-?\s*1|golden\s+classic|tribute|mashup|megamix|dj\s+mix|remix|edm\s+version|cover\s+version|instrumental\s+cover|unplugged|lo-?fi|slowed(?:\s+and\s+reverbed?)?|reverb(?:ed)?|karaoke|instrumental|vol\.?\s*\d+|volume\s+\d+|non-?stop|top\s+\d+|super\s*hits|bangers|mixtape|in\s+the\s+words\s+of|gym\s+blast|workout|fitness|cardio)\b/i;
+const SOFT_ANTHOLOGY_RE = /\b(special|collection|evergreen|celebrating|setter|diaries|hits|beats|words\s+of|kondattam|vibration|all\s+about|love\s+notes|lullabies|songs|themes|classics)\b/i;
 const ANTHOLOGY_THEME_RE = /^(?:this\s+is\s+|best\s+of\s+|hits\s+of\s+|all\s+about\s*:?\s*|celebrating\s+|in\s+the\s+words\s+of\s+)/i;
-const CREATOR_ANTHOLOGY_RE = /\b(?:a\.?\s*r\.?\s*rahman|rahman|anirudh|ilaiyaraaja|yuvan|harris|sujatha|dhanush|thalapathy\s+vijay|vijay|suriya|maddy|na\.?\s*muthukumar)\b/i;
+const CREATOR_ANTHOLOGY_RE = /\b(?:a\.?\s*r\.?\s*rahman|rahman|anirudh|ilaiyaraaja|yuvan|harris(?:\s+jayaraj)?|mani\s+ratnam|sujatha|dhanush|thalapathy\s+vijay|vijay|suriya|maddy|na\.?\s*muthukumar)\b/i;
 const ANTHOLOGY_MOOD_PAIR_RE = /^[^-]+\s*&\s*[^-]+$/i;
 const DUBBED_LANG_RE = /\b(hindi|telugu|malayalam|kannada|bengali|bhojpuri|marathi|punjabi|gujarati|dubbed)\b/i;
 const ENGLISH_SOUNDTRACK_RE = /\benglish\s+(?:soundtrack|ost|motion\s+picture|version)\b/i;
@@ -77,20 +78,44 @@ export function loadAlbumOverrides(filePath = DEFAULT_OVERRIDES_PATH) {
 
 export function findAlbumOverride(song, overrides = loadAlbumOverrides()) {
   if (!song || !Array.isArray(overrides) || overrides.length === 0) return null;
+  const active = overrides.filter((o) => o && !o.example);
+  if (active.length === 0) return null;
   if (song.id) {
-    const byId = overrides.find((o) => o?.songId && o.songId === song.id);
+    const byId = active.find((o) => o?.songId && o.songId === song.id);
     if (byId) return byId;
   }
   const sTitle = normalizeSongTitle(song.title);
   const sArtist = normalizeText(song.artist || song.singers);
   if (!sTitle) return null;
-  return overrides.find((o) => {
+  return active.find((o) => {
     if (!o?.title) return false;
     if (normalizeSongTitle(o.title) !== sTitle) return false;
     if (!o.artist) return true;
     const oArtist = normalizeText(o.artist);
     return sArtist.includes(oArtist) || oArtist.includes(sArtist);
   }) || null;
+}
+
+/**
+ * Fail-closed display fields for API and UI consumers.
+ * Never falls back to raw provider album text when unverified or conflict.
+ */
+export function getAlbumDisplayFields(song, resolved = null) {
+  const status = resolved?.status || song?.albumStatus || 'unverified';
+  const filmOrAlbum = resolved?.filmName || resolved?.albumName || song?.filmName || null;
+  const albumDisplay = status === 'verified'
+    ? (filmOrAlbum || null)
+    : (status === 'single' ? 'Single' : null);
+  const albumArtwork = status === 'verified' && resolved?.artwork
+    ? resolved.artwork
+    : (song?.image || null);
+  return {
+    albumDisplay,
+    albumArtwork,
+    albumStatus: status,
+    canonicalAlbumId: resolved?.albumId ?? song?.canonicalAlbumId ?? null,
+    filmName: status === 'verified' ? filmOrAlbum : null,
+  };
 }
 
 export function normalizeText(str) {
@@ -236,27 +261,51 @@ export function hasMultiFilmTrackList(tracks) {
   return films.size >= 2;
 }
 
-export function isCompilationOrAnthology({ albumName = '', tracks = null, song = null } = {}) {
+function hasCreatorNameInTitle(albumName, song = null) {
+  const name = String(albumName || '');
+  if (CREATOR_ANTHOLOGY_RE.test(name)) return true;
+  if (!song) return false;
+  const normAlbum = normalizeText(name);
+  const peopleRaw = [song.composer, song.actor, song.director, song.singers, song.artist]
+    .filter(Boolean)
+    .flatMap((v) => String(v).split(/[,&/;]+/))
+    .map((v) => normalizeText(v))
+    .filter((v) => v.length >= 4);
+  return peopleRaw.some((person) => normAlbum.includes(person));
+}
+
+export function isCompilationOrAnthology({ albumName = '', tracks = null, song = null, year = null, filmYear = null } = {}) {
   const name = String(albumName || '').trim();
   if (!name) return false;
   if (COMPILATION_RE.test(name) || ANTHOLOGY_THEME_RE.test(name)) return true;
   if (hasMultiFilmTrackList(tracks)) return true;
 
-  // Mood/theme "&" pairs (e.g. "Mazhai & Kaadhal", "The Love Diaries of Rahman & Harris")
   const songCue = extractFromFilmCue(song?.title || '');
-  if (ANTHOLOGY_MOOD_PAIR_RE.test(name) && (!songCue || !filmNamesMatch(name, songCue))) {
+  const matchesCue = Boolean(songCue && filmNamesMatch(name, songCue));
+
+  // Soft anthology tokens (special, collection, evergreen, celebrating, setter, diaries, hits, beats, ...)
+  // NEVER reject on their own: require a second structural signal!
+  if (SOFT_ANTHOLOGY_RE.test(name) && !matchesCue) {
+    const albumYr = parseYear(year);
+    const refYr = parseYear(filmYear) || parseYear(song?.year);
+    const farLater = Boolean(albumYr && refYr && (albumYr - refYr) >= 5);
+    const hasCreator = hasCreatorNameInTitle(name, song);
+    if (farLater || hasCreator || hasMultiFilmTrackList(tracks)) {
+      return true;
+    }
+  }
+
+  // Mood/theme "&" pairs (e.g. "Mazhai & Kaadhal")
+  if (ANTHOLOGY_MOOD_PAIR_RE.test(name) && !matchesCue) {
     if (/\b(?:kaadhal|mazhai|love|sad|melody|mass|rahman|harris|yuvan|anirudh|ilaiyaraaja)\b/i.test(name)) {
       return true;
     }
   }
 
-  // Creator / actor name in album title (e.g. "Sujatha - Tamil Hits", "All About Love: Suriya", "Thalapathy Vijay Kondattam")
-  if (CREATOR_ANTHOLOGY_RE.test(name)) {
-    // Allow only if the film itself is explicitly named in From "..." or it's a single matching the song title
-    if (!songCue || !filmNamesMatch(name, songCue)) {
-      if (/[-:]/.test(name) || /\b(?:kondattam|hits|bangers|diaries|words|vibration|celebrating|all\s+about|special|collection|songs|themes|classics)\b/i.test(name)) {
-        return true;
-      }
+  // Creator/actor name combined with separator or soft anthology signal
+  if (hasCreatorNameInTitle(name, song) && !matchesCue) {
+    if (/[-:]/.test(name) || SOFT_ANTHOLOGY_RE.test(name)) {
+      return true;
     }
   }
   return false;
@@ -267,8 +316,9 @@ export function classifyCandidateRejection(candidate, song = null) {
   const label = String(candidate?.label || '');
   const lang = String(candidate?.language || '').toLowerCase().trim();
   const tracks = candidate?.tracks || candidate?.songs || null;
+  const year = candidate?.year ?? null;
 
-  if (COMPILATION_RE.test(name) || isCompilationOrAnthology({ albumName: name, tracks, song })) {
+  if (COMPILATION_RE.test(name) || isCompilationOrAnthology({ albumName: name, tracks, song, year })) {
     return 'rejected_compilation';
   }
   if (DUBBED_LANG_RE.test(name)) return 'rejected_dubbed_language';
@@ -448,10 +498,13 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
   const filmName = best.filmName || normalizeFilmName(bestName) || null;
   const bestYear = parseYear(best.year) || parseYear(song?.year);
 
+  // Provider (album name + track list + title cue) counts as ONE independent source.
+  // Verified requires TWO independent sources (e.g. provider + iTunes, or explicit override).
+  const agreementSources = ['provider'];
   const hasTrackEvidence = best._trackListVerified === true;
-  const status = hasTrackEvidence ? 'verified' : 'unverified';
   if (hasTrackEvidence) reasons.push('track_list_verified');
   else reasons.push('missing_track_list_verification');
+  reasons.push('single_source_only');
 
   if (isOfficialLabel(best.label)) reasons.push('official_label');
 
@@ -462,7 +515,8 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
     year: bestYear,
     label: best.label || null,
     artwork: best.artwork || best.image || song?.image || null,
-    status,
+    status: 'unverified',
+    agreementSources,
     albumRuleVersion: ALBUM_RULE_VERSION,
     reasons,
     rejectedReasons,

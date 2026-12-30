@@ -155,15 +155,18 @@ export function applyItunesCrossCheck(resolved, itunesMatch) {
       ? Math.min(resolved.year, itunesMatch.year)
       : (resolved.year || itunesMatch.year || null);
     const yearUpdated = Boolean(resolved.year && itunesMatch.year && itunesMatch.year < resolved.year);
+    const sources = [...new Set([...(resolved.agreementSources || ['provider']), 'itunes'])];
     return {
       ...resolved,
       year: earlierYear,
-      reasons: [...(resolved.reasons || []), yearUpdated ? 'itunes_earlier_year' : 'itunes_confirmed'],
+      status: sources.length >= 2 ? 'verified' : resolved.status,
+      agreementSources: sources,
+      reasons: [...(resolved.reasons || []).filter((r) => r !== 'single_source_only'), yearUpdated ? 'itunes_earlier_year' : 'itunes_confirmed'],
     };
   }
 
-  // If primary is already a verified film album and iTunes returns a differently named non-OST album (e.g. "Mazhaiyum Naanum: Saaral"), treat as neutral
-  if (resolved.status === 'verified' && !looksLikeDifferentFilmSoundtrack(itunesMatch.albumName)) {
+  // If primary is already a track-list-verified film album and iTunes returns a differently named non-OST album (e.g. "Mazhaiyum Naanum: Saaral"), treat as neutral
+  if ((resolved.status === 'verified' || (resolved.reasons || []).includes('track_list_verified')) && !looksLikeDifferentFilmSoundtrack(itunesMatch.albumName)) {
     return {
       ...resolved,
       reasons: [...(resolved.reasons || []), 'itunes_no_match'],

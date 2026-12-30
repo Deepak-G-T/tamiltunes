@@ -38,9 +38,19 @@ test('normalizeFilmName strips Tamil, OST, From, Vol, punctuation and matches tr
       tracks: [{ title: 'Pudhu Vellai Mazhai' }],
     },
   ]);
-  assert.equal(res.status, 'verified');
+  assert.equal(res.status, 'unverified');
+  assert.ok(res.reasons.includes('single_source_only'));
   assert.equal(res.albumId, 'alb_roja');
   assert.equal(res.albumRuleVersion, ALBUM_RULE_VERSION);
+
+  // Two independent sources (provider + iTunes) -> verified
+  const verified = resolveCanonicalAlbum(
+    song,
+    [{ albumId: 'alb_roja', albumName: 'Roja (Tamil)', year: 1992, label: 'Lahari Music', language: 'tamil', tracks: [{ title: 'Pudhu Vellai Mazhai' }] }],
+    { itunesMatch: { matched: true, albumName: 'Roja (Original Motion Picture Soundtrack)', filmName: 'Roja', year: 1992 } }
+  );
+  assert.equal(verified.status, 'verified');
+  assert.deepEqual(verified.agreementSources, ['provider', 'itunes']);
 });
 
 test('Rejects compilation, jukebox, remix, dubbed-language, and English-soundtrack candidates', () => {
@@ -53,7 +63,7 @@ test('Rejects compilation, jukebox, remix, dubbed-language, and English-soundtra
     { albumId: 'c5', albumName: 'Minnale', year: 2001, label: 'English Soundtrack', tracks: [{ title: 'Vaseegara' }] },
     { albumId: 'ost1', albumName: 'Minnale', year: 2001, label: 'Saregama', language: 'tamil', tracks: [{ title: 'Vaseegara' }] },
   ]);
-  assert.equal(res.status, 'verified');
+  assert.equal(res.status, 'unverified');
   assert.equal(res.albumId, 'ost1');
   assert.ok(res.rejectedReasons.some((r) => r.startsWith('rejected_compilation:')));
   assert.ok(res.rejectedReasons.some((r) => r.startsWith('rejected_dubbed_language:')));
@@ -93,7 +103,7 @@ test('Requires song in album provider track list and picks earliest year then of
     },
   ]);
 
-  assert.equal(res.status, 'verified');
+  assert.equal(res.status, 'unverified');
   assert.equal(res.albumId, 'orig_1988_official');
   assert.equal(res.year, 1988);
   assert.ok(res.rejectedReasons.some((r) => r.startsWith('rejected_not_in_track_list:')));
@@ -202,9 +212,9 @@ test('iTunes cross-check: no match is neutral, disagreement on film or year (>1)
   const song = { id: 'it_1', title: 'Vaathi Coming', artist: 'Anirudh Ravichander', language: 'tamil' };
   const ost = [{ albumId: 'ost_master', albumName: 'Master', year: 2020, label: 'Sony Music', tracks: [{ title: 'Vaathi Coming' }] }];
 
-  // No match is neutral
+  // No match is neutral (provider alone remains unverified)
   const neutral = resolveCanonicalAlbum(song, ost, { itunesMatch: { matched: false } });
-  assert.equal(neutral.status, 'verified');
+  assert.equal(neutral.status, 'unverified');
   assert.ok(neutral.reasons.includes('itunes_no_match'));
 
   // Disagreement on film soundtrack -> conflict
@@ -255,9 +265,11 @@ test('iTunes cross-check: no match is neutral, disagreement on film or year (>1)
 test('persistCanonicalAlbum saves canonicalAlbumId, filmName, albumStatus, albumCheckedAt, and albumRuleVersion in fallback store', async () => {
   await initDb();
   const song = { id: 'persist_song_1', title: 'Pathala Pathala', artist: 'Kamal Haasan', album: 'Vikram', language: 'tamil', duration: 210 };
-  const resolved = resolveCanonicalAlbum(song, [
-    { albumId: 'alb_vikram', albumName: 'Vikram', year: 2022, label: 'Sony Music', tracks: [{ title: 'Pathala Pathala' }] },
-  ]);
+  const resolved = resolveCanonicalAlbum(
+    song,
+    [{ albumId: 'alb_vikram', albumName: 'Vikram', year: 2022, label: 'Sony Music', tracks: [{ title: 'Pathala Pathala' }] }],
+    { itunesMatch: { matched: true, albumName: 'Vikram (Original Motion Picture Soundtrack)', filmName: 'Vikram', year: 2022 } }
+  );
   const saved = await persistCanonicalAlbum(db, song, resolved, { now: new Date('2026-12-29T00:00:00Z') });
   assert.equal(saved.canonicalAlbumId, 'alb_vikram');
   assert.equal(saved.filmName, 'Vikram');
@@ -295,7 +307,7 @@ test('Real album_report.txt cases: Single/EP/From extraction, iTunes compilation
       [{ albumId: 'ost_m2', albumName: 'Maari 2', year: 2018, tracks: [{ title: 'Rowdy Baby' }] }],
       { itunesMatch: { matched: true, albumName, filmName: normalizeFilmName(albumName), year: 2018 } }
     );
-    assert.equal(r.status, 'verified', `iTunes "${albumName}" must be neutral, not conflict`);
+    assert.equal(r.status, 'unverified', `iTunes "${albumName}" must be neutral, not conflict`);
     assert.ok(r.reasons.includes('itunes_no_match'), `expected itunes_no_match for "${albumName}"`);
   }
 
@@ -387,7 +399,7 @@ test('Thuli Thuli: verified primary film album treats differently named non-OST 
   const neutral = resolveCanonicalAlbum(song, primary, {
     itunesMatch: { matched: true, albumName: 'Mazhaiyum Naanum: Saaral', filmName: 'mazhaiyum naanum saaral', year: 2009 },
   });
-  assert.equal(neutral.status, 'verified');
+  assert.equal(neutral.status, 'unverified');
   assert.ok(neutral.reasons.includes('itunes_no_match'));
 
   const realOstConflict = resolveCanonicalAlbum(song, primary, {
@@ -395,4 +407,53 @@ test('Thuli Thuli: verified primary film album treats differently named non-OST 
   });
   assert.equal(realOstConflict.status, 'conflict');
   assert.ok(realOstConflict.reasons.includes('itunes_conflict'));
+});
+
+test('Real fail-closed report cases & soft anthology token without second signal stays accepted', () => {
+  // 1. Pachai Nirame -> "Trend Setter Mani Ratnam Hits" must NOT be verified
+  const r1 = resolveCanonicalAlbum(
+    { id: 'fc_1', title: 'Pachai Nirame', artist: 'Hariharan, Clinton', composer: 'A.R. Rahman', language: 'tamil' },
+    [{ albumId: 'bad_mr', albumName: 'Trend Setter Mani Ratnam Hits', year: 2020, tracks: [{ title: 'Pachai Nirame' }] }]
+  );
+  assert.notEqual(r1.status, 'verified');
+  assert.notEqual(r1.albumId, 'bad_mr');
+
+  // 2. Kannum Kannum -> "Harris Jayaraj Love Beats" must NOT win
+  const r2 = resolveCanonicalAlbum(
+    { id: 'fc_2', title: 'Kannum Kannum', artist: 'Harris Jayaraj', composer: 'Harris Jayaraj', language: 'tamil' },
+    [
+      { albumId: 'bad_hj', albumName: 'Harris Jayaraj Love Beats', year: 2021, tracks: [{ title: 'Kannum Kannum' }] },
+      { albumId: 'ost_anniyan', albumName: 'Anniyan', year: 2005, tracks: [{ title: 'Kannum Kannum' }] },
+    ]
+  );
+  assert.notEqual(r2.albumId, 'bad_hj');
+  assert.equal(r2.albumId, 'ost_anniyan');
+
+  // 3. Naa Ready -> "Thalapathy Vijay Kondattam" must NOT win
+  const r3 = resolveCanonicalAlbum(
+    { id: 'fc_3', title: 'Naa Ready (From "Leo")', artist: 'Anirudh Ravichander, Thalapathy Vijay', language: 'tamil' },
+    [
+      { albumId: 'bad_vj', albumName: 'Thalapathy Vijay Kondattam', year: 2024, tracks: [{ title: 'Naa Ready' }] },
+      { albumId: 'ost_leo', albumName: 'Leo', year: 2023, tracks: [{ title: 'Naa Ready' }] },
+    ]
+  );
+  assert.notEqual(r3.albumId, 'bad_vj');
+  assert.equal(r3.albumId, 'ost_leo');
+
+  // 4. Kadalenum -> "Elangaathu Visuthe" must conflict with iTunes "Kadhalar Dhinam"
+  const r4 = resolveCanonicalAlbum(
+    { id: 'fc_4', title: 'Kadalenum', artist: 'S.P. Balasubrahmanyam, Swarnalatha', language: 'tamil' },
+    [{ albumId: 'wrong_ev', albumName: 'Elangaathu Visuthe', year: 2000, tracks: [{ title: 'Kadalenum' }] }],
+    { itunesMatch: { matched: true, albumName: 'Kadhalar Dhinam (Original Motion Picture Soundtrack)', filmName: 'Kadhalar Dhinam', year: 1999 } }
+  );
+  assert.equal(r4.status, 'conflict');
+
+  // 5. Real film album with a soft anthology word ("Special" / "Evergreen") and NO second structural signal is still accepted
+  const r5 = resolveCanonicalAlbum(
+    { id: 'fc_5', title: 'Lead Theme', artist: 'Indie Composer', language: 'tamil', year: 2022 },
+    [{ albumId: 'real_special', albumName: 'Special', year: 2022, tracks: [{ title: 'Lead Theme' }] }],
+    { itunesMatch: { matched: true, albumName: 'Special (Original Motion Picture Soundtrack)', filmName: 'Special', year: 2022 } }
+  );
+  assert.equal(r5.albumId, 'real_special');
+  assert.equal(r5.status, 'verified');
 });
