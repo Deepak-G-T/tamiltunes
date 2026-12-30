@@ -69,7 +69,9 @@ const SongCard = ({ song, playlist, onAddToPlaylist, onToggleFavorite, isFavorit
 
       {/* Quick Actions (favorite & more) */}
       <div className="mt-2 flex items-center justify-between text-zinc-500 text-[11px]">
-        <span className="truncate">{song.album || 'Tamil Single'}</span>
+      {song.albumDisplay ? (
+        <span className="truncate">{song.albumDisplay}</span>
+      ) : null}
         <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
           {onToggleFavorite && (
             <button

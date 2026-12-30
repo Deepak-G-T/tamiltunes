@@ -87,7 +87,7 @@ const FullScreenPlayer = ({ isOpen, onClose, onToggleFavorite, isFavorite }) => 
 
         <div className="text-center px-2 min-w-0">
           <p className="text-[10px] sm:text-xs uppercase tracking-widest text-zinc-400 font-semibold truncate">
-            Playing From {currentSong.album ? `"${currentSong.album}"` : 'TamilTunes'}
+            Playing From {currentSong.albumDisplay ? `"${currentSong.albumDisplay}"` : 'TamilTunes'}
           </p>
         </div>
 
@@ -142,9 +142,9 @@ const FullScreenPlayer = ({ isOpen, onClose, onToggleFavorite, isFavorite }) => 
             <p className="text-sm font-medium text-zinc-400 truncate mt-1">
               {currentSong.artist || currentSong.singers}
             </p>
-            {currentSong.album && (
+            {currentSong.albumDisplay && (
               <p className="text-xs text-purple-400/80 truncate mt-0.5">
-                {currentSong.album}
+                {currentSong.albumDisplay}
               </p>
             )}
           </div>
