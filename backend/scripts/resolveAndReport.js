@@ -30,7 +30,7 @@ import {
 } from '../src/services/albums/itunesCrossCheck.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const OUT_PATH = path.resolve(__dirname, '../../audit/album_coverage_v2.txt');
+const OUT_PATH = path.resolve(__dirname, '../../audit/album_coverage_v3.txt');
 
 const SEED_IDS = [
   'tt_trending_1',
@@ -55,7 +55,7 @@ async function run() {
     console.log(line);
   };
 
-  log('TamilTune Canonical Album Coverage Report v2');
+  log('TamilTune Canonical Album Coverage Report v3');
   log(`Generated: ${new Date().toISOString()}`);
   log('============================================');
   log('');
@@ -148,7 +148,7 @@ async function run() {
 
   // 3. Resolve synchronously in small rate-limited batches
   const results = [];
-  const counts = { verified: 0, unverified: 0, single: 0, conflict: 0 };
+  const counts = { verified: 0, verified_film: 0, unverified: 0, single: 0, conflict: 0 };
 
   for (let i = 0; i < uniqueEntries.length; i += BATCH_SIZE) {
     const batch = uniqueEntries.slice(i, i + BATCH_SIZE);
@@ -230,11 +230,12 @@ async function run() {
 
   log('STATUS COUNTS');
   log('-------------');
-  log(`total:      ${results.length}`);
-  log(`verified:   ${pct(counts.verified)}`);
-  log(`unverified: ${pct(counts.unverified)}`);
-  log(`single:     ${pct(counts.single)}`);
-  log(`conflict:   ${pct(counts.conflict)}`);
+  log(`total:         ${results.length}`);
+  log(`verified:      ${pct(counts.verified)}`);
+  log(`verified_film: ${pct(counts.verified_film)}`);
+  log(`unverified:    ${pct(counts.unverified)}`);
+  log(`single:        ${pct(counts.single)}`);
+  log(`conflict:      ${pct(counts.conflict)}`);
   log('');
 
   log('UPSTREAM CALL COUNTS');
@@ -244,13 +245,13 @@ async function run() {
   log(`iTunes HTTP calls:       ${itunesHttpCalls} (cache hits: ${itunesCacheHits}, errors: ${itunesHttpErrors})`);
   log('');
 
-  const verifiedList = results.filter((r) => r.resolved.status === 'verified');
-  log(`VERIFIED SONGS (showing ${Math.min(20, verifiedList.length)} of ${verifiedList.length})`);
+  const verifiedList = results.filter((r) => r.resolved.status === 'verified' || r.resolved.status === 'verified_film');
+  log(`ALL VERIFIED SONGS (${verifiedList.length})`);
   log('-------------------------------------------');
-  verifiedList.slice(0, 20).forEach((entry, idx) => {
+  verifiedList.forEach((entry, idx) => {
     const { song, resolved } = entry;
     log(
-      `${idx + 1}. [${song.id}] "${song.title}" -> album="${resolved.filmName || resolved.albumName}" (${resolved.year || 'no-year'}) | albumId=${resolved.albumId || 'none'} | agreed=[${(resolved.agreementSources || []).join(', ')}]`
+      `${idx + 1}. [${song.id}] "${song.title}" -> status=${resolved.status} display="${resolved.filmName || resolved.albumName}" (${resolved.year || 'no-year'}) | albumId=${resolved.albumId || 'none'} | agreed=[${(resolved.agreementSources || []).join(', ')}] | trackListPassed=${Boolean(resolved.trackListPassed)}`
     );
   });
   log('');
