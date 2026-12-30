@@ -1,0 +1,80 @@
+TamilTune Canonical Album Coverage Report
+Generated: 2026-12-30T19:57:26.023Z
+==========================================
+
+Collected 72 unique songs (home=54, extra_from_5_queues=18)
+
+STATUS COUNTS
+-------------
+total:      72
+verified:   0 (0.0%)
+unverified: 71 (98.6%)
+single:     1 (1.4%)
+conflict:   0 (0.0%)
+
+UPSTREAM CALL COUNTS
+--------------------
+Provider getAlbum calls: 0 (errors: 0)
+iTunes HTTP calls:       27 (cache hits: 45, errors: 0)
+
+DIAGNOSTIC BREAKDOWN (across all songs)
+---------------------------------------
+single_source_only:              0
+track_list_verified:             0
+track_list_missing/no_album_id:  72
+has_from_cue_matching_album:     7
+itunes_no_match:                 23
+itunes_matched_same_film:        25
+itunes_matched_diff_film:        24
+all_rejected:                    0
+
+15 UNVERIFIED SONGS (showing 15)
+-----------------------------------
+1. [tt_trending_1] "Badass (Leo)" — Anirudh Ravichander | album="Leo" (2023) | albumId=none | src=home:trending
+   fromCue=none | itunes=matched "Leo (Original Motion Picture Soundtrack)" (2023) | agreementSources=[] | missing=[provider_track_list, override]
+   reasons=[no_valid_ost_candidate]
+2. [tt_trending_2] "Hukum - Thalaivar Alappara" — Anirudh Ravichander, Super Subu | album="Jailer" (2023) | albumId=none | src=home:trending
+   fromCue=none | itunes=matched "Hukum - Thalaivar Alappara (From "Jailer") - Single" (2023) | agreementSources=[] | missing=[provider_track_list, override]
+   reasons=[no_valid_ost_candidate]
+3. [tt_trending_3] "Naa Ready" — Thalapathy Vijay, Anirudh Ravichander | album="Leo" (2023) | albumId=none | src=home:trending
+   fromCue=none | itunes=matched "Leo (Original Motion Picture Soundtrack)" (2023) | agreementSources=[] | missing=[provider_track_list, override]
+   reasons=[no_valid_ost_candidate]
+4. [tt_trending_4] "Vaathi Coming" — Anirudh Ravichander, Gana Balachandar | album="Master" (2021) | albumId=none | src=home:trending
+   fromCue=none | itunes=matched "Vaathi Coming (From "Master") - Single" (2020) | agreementSources=[] | missing=[provider_track_list, override]
+   reasons=[no_valid_ost_candidate]
+5. [tt_trending_5] "Aalaporaan Thamizhan" — A.R. Rahman, Kailash Kher, Sathya Prakash | album="Mersal" (2017) | albumId=none | src=home:trending
+   fromCue=none | itunes=matched "Aalaporaan Thamizhan (From "Mersal") - Single" (2017) | agreementSources=[] | missing=[provider_track_list, override]
+   reasons=[no_valid_ost_candidate]
+6. [saavn_s65Ha75w] "Leo Das Entry (From "Leo")" — Anirudh Ravichander | album="Leo Das Entry (From "Leo")" (2024) | albumId=none | src=home:trending
+   fromCue=Leo | itunes=matched "Leo Das Entry (From "Leo") - Single" (2024) | agreementSources=[] | missing=[provider_track_list, override]
+   reasons=[no_valid_ost_candidate]
+7. [saavn_KsDPoiuL] "Ordinary Person (From "Leo")" — Anirudh Ravichander, Nikhita Gandhi | album="Ordinary Person (From "Leo")" (2023) | albumId=none | src=home:trending
+   fromCue=Leo | itunes=matched "Ordinary Person (From "Leo") - Single" (2023) | agreementSources=[] | missing=[provider_track_list, override]
+   reasons=[no_valid_ost_candidate]
+8. [saavn_lkaNaSDX] "Badass" — Anirudh Ravichander, Vishnu Edavan | album="Leo" (2023) | albumId=none | src=home:trending
+   fromCue=none | itunes=matched "Celebrating Thalapathy Vijay" (2023) | agreementSources=[] | missing=[provider_track_list, override]
+   reasons=[no_valid_ost_candidate]
+9. [saavn_9e4p_Byj] "Hunter Vantaar" — Arivu, Anirudh Ravichander, Siddharth Basrur | album="Vettaiyan" (2024) | albumId=none | src=home:latest
+   fromCue=none | itunes=matched "Hunter Vantaar (From "Vettaiyan") - Single" (2024) | agreementSources=[] | missing=[provider_track_list, override]
+   reasons=[no_valid_ost_candidate]
+10. [saavn__GqqNe3F] "Vettaiyan Theme" — Anirudh Ravichander | album="Vettaiyan" (2024) | albumId=none | src=home:latest
+   fromCue=none | itunes=matched "Vettaiyan (Original Motion Picture Soundtrack)" (2024) | agreementSources=[] | missing=[provider_track_list, override]
+   reasons=[no_valid_ost_candidate]
+11. [saavn_I6jncR_O] "Manasilaayo" — Anirudh Ravichander, Malaysia Vasudevan, Deepthi Suresh, Yugendran Vasudevan | album="Vettaiyan" (2024) | albumId=none | src=home:latest
+   fromCue=none | itunes=itunes_no_match | agreementSources=[] | missing=[provider_track_list, itunes_second_source, override]
+   reasons=[no_valid_ost_candidate]
+12. [saavn_np4Oijsw] "Clean Shot (From ''Vettaiyan'')" — Anirudh Ravichander, Amogh Balaji, Malaysia Vasudevan | album="Iconic Mass Themes (Vol. 02)" (2026) | albumId=none | src=home:latest
+   fromCue=none | itunes=matched "Vettaiyan (Original Motion Picture Soundtrack)" (2024) | agreementSources=[] | missing=[provider_track_list, override]
+   reasons=[no_valid_ost_candidate]
+13. [saavn_ROQXnzhN] "Clean Shot" — Amogh Balaji, Anirudh Ravichander, Malaysia Vasudevan | album="Vettaiyan" (2024) | albumId=none | src=home:latest
+   fromCue=none | itunes=matched "Vettaiyan (Original Motion Picture Soundtrack)" (2024) | agreementSources=[] | missing=[provider_track_list, override]
+   reasons=[no_valid_ost_candidate]
+14. [saavn_Rb_eAOkP] "Big B Theme" — Anirudh Ravichander | album="Vettaiyan" (2024) | albumId=none | src=home:latest
+   fromCue=none | itunes=matched "Vettaiyan (Original Motion Picture Soundtrack)" (2024) | agreementSources=[] | missing=[provider_track_list, override]
+   reasons=[no_valid_ost_candidate]
+15. [saavn_Lp-5Uhdr] "Battery Theme" — Anirudh Ravichander | album="Vettaiyan" (2024) | albumId=none | src=home:latest
+   fromCue=none | itunes=itunes_no_match | agreementSources=[] | missing=[provider_track_list, itunes_second_source, override]
+   reasons=[no_valid_ost_candidate]
+
+NOTE: verified is 0.0% (< 20%).
+See diagnostic breakdown above for which single rule/source change would raise verified most.

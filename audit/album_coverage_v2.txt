@@ -1,0 +1,43 @@
+TamilTune Canonical Album Coverage Report v2
+Generated: 2026-12-30T20:00:31.581Z
+============================================
+
+Collected 71 unique songs (home=54, extra_from_5_queues=17, albumId_present_directly=51)
+
+STATUS COUNTS
+-------------
+total:      71
+verified:   17 (23.9%)
+unverified: 51 (71.8%)
+single:     1 (1.4%)
+conflict:   2 (2.8%)
+
+UPSTREAM CALL COUNTS
+--------------------
+Provider getSong calls:  0 (errors: 0)
+Provider getAlbum calls: 3 (errors: 0)
+iTunes HTTP calls:       24 (cache hits: 47, errors: 0)
+
+VERIFIED SONGS (showing 17 of 17)
+-------------------------------------------
+1. [saavn_s65Ha75w] "Leo Das Entry (From "Leo")" -> album="Leo Das Entry (From "Leo")" (2024) | albumId=50961278 | agreed=[provider, itunes]
+2. [saavn_KsDPoiuL] "Ordinary Person (From "Leo")" -> album="Ordinary Person (From "Leo")" (2023) | albumId=49222302 | agreed=[provider, itunes]
+3. [saavn_9e4p_Byj] "Hunter Vantaar" -> album="Vettaiyan" (2024) | albumId=58811310 | agreed=[provider, itunes]
+4. [saavn__GqqNe3F] "Vettaiyan Theme" -> album="Vettaiyan" (2024) | albumId=58811310 | agreed=[provider, itunes]
+5. [saavn_I6jncR_O] "Manasilaayo" -> album="Vettaiyan" (2024) | albumId=58811310 | agreed=[provider, itunes]
+6. [saavn_ROQXnzhN] "Clean Shot" -> album="Vettaiyan" (2024) | albumId=58811310 | agreed=[provider, itunes]
+7. [saavn_Rb_eAOkP] "Big B Theme" -> album="Vettaiyan" (2024) | albumId=58811310 | agreed=[provider, itunes]
+8. [saavn_qYN8C1zT] "Hands Up" -> album="Vettaiyan" (2024) | albumId=58811310 | agreed=[provider, itunes]
+9. [saavn_JPJ6pL-U] "Bindaas" -> album="Jailer 2" (2026) | albumId=81308476 | agreed=[provider, itunes]
+10. [saavn_Omwz5JtQ] "Thalapathy Kacheri (From "Jana Nayagan")" -> album="Thalapathy Kacheri (From "Jana Nayagan")" (2025) | albumId=69595875 | agreed=[provider, itunes]
+11. [saavn_UqBtaUhw] "Monica (From "Coolie") (Tamil)" -> album="Monica (From "Coolie")" (2025) | albumId=66229070 | agreed=[provider, itunes]
+12. [saavn_2jdAZqki] "Beat of Master (Instrumental)" -> album="Master" (2020) | albumId=19479273 | agreed=[provider, itunes]
+13. [saavn_IjNL79P7] "Vaathi Raid" -> album="Master" (2020) | albumId=19479273 | agreed=[provider, itunes]
+14. [saavn_7IoByq8K] "Maari Gethu" -> album="Maari 2" (2018) | albumId=14479394 | agreed=[provider, itunes]
+15. [saavn_jlBMldVu] "Veezha Veera (From "O.M: Operation Mole")" -> album="Veezha Veera (From "O.M: Operation Mole")" (2026) | albumId=82267846 | agreed=[provider, itunes]
+16. [saavn_Rodgb1gO] "Verappa (From "Karuppu")" -> album="Verappa (From "Karuppu")" (2025) | albumId=66588527 | agreed=[provider, itunes]
+17. [saavn_WmUw9F_d] "Verappa - Extended (From "Karuppu")" -> album="Verappa - Extended (From "Karuppu")" (2026) | albumId=75604706 | agreed=[provider, itunes]
+
+VERIFIED SONGS DIFFERING FROM "FROM" CUE (0)
+----------------------------------------------
+None (0 mismatches).
