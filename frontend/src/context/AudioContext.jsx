@@ -72,6 +72,7 @@ import {
 } from '../lib/streamQuality';
 
 const AudioContext = createContext();
+const PlaybackTimeContext = createContext({ currentTime: 0, duration: 0 });
 const QUEUE_ACTIONS = ['jumpToUid', 'removeUids', 'moveUidsToQueue', 'reorderByUid', 'clearQueue', 'refreshRecommendations', 'removeCurrentSong', 'playFromHistoryAt', 'saveQueueAsPlaylist', 'toggleStopAfter', 'startSleepTimer', 'cancelSleepTimer', 'setAutoplay', 'continueWithRadio', 'startRadio', 'addToQueue', 'playNext', 'blockSong', 'retryMore'];
 const QueueContext = createContext(null); // the queue panel's own, steadier view of the player (see useQueue)
 const AUTOPLAY_KEY = 'tamiltunes_autoplay';
@@ -2150,16 +2151,18 @@ export const AudioProvider = ({ children }) => {
         previousTrack();
       } else if (e.code === 'ArrowRight') {
         e.preventDefault();
-        seek(Math.min(duration, currentTime + 5));
+        seek(Math.min(duration, currentTimeRef.current + 5));
       } else if (e.code === 'ArrowLeft') {
         e.preventDefault();
-        seek(Math.max(0, currentTime - 5));
+        seek(Math.max(0, currentTimeRef.current - 5));
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [togglePlay, toggleMute, nextTrack, previousTrack, seek, currentTime, duration]);
+  }, [togglePlay, toggleMute, nextTrack, previousTrack, seek, duration]);
+
+  const playbackTimeValue = useMemo(() => ({ currentTime, duration }), [currentTime, duration]);
 
   return (
     <AudioContext.Provider
@@ -2182,7 +2185,6 @@ export const AudioProvider = ({ children }) => {
         cycleVideoAspect,
         currentSong,
         isPlaying,
-        currentTime,
         duration,
         volume,
         isMuted,
@@ -2338,8 +2340,10 @@ export const AudioProvider = ({ children }) => {
         }}
         onError={handleYouTubeError}
       />
-      <QueueContext.Provider value={queueValue}>{children}</QueueContext.Provider>
-      <Toast toast={toast} onDismiss={() => setToast(null)} />
+      <PlaybackTimeContext.Provider value={playbackTimeValue}>
+        <QueueContext.Provider value={queueValue}>{children}</QueueContext.Provider>
+      </PlaybackTimeContext.Provider>
+      <Toast toast={toast} isFullScreen={isFullScreen} isQueueOpen={isQueueOpen} onDismiss={() => setToast(null)} />
       <DuplicateQueuePrompt prompt={dupPrompt} onChoose={resolveDuplicate} />
       <ContinueHerePrompt open={Boolean(syncPrompt)} onChoose={resolveSyncPrompt} />
     </AudioContext.Provider>
@@ -2353,6 +2357,8 @@ export const useAudio = () => {
   }
   return context;
 };
+
+export const usePlaybackTime = () => useContext(PlaybackTimeContext);
 
 /** The queue panel's view of the player: steady (no re-render on every tick of the song clock). */
 export const useQueue = () => {

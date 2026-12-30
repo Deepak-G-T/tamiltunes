@@ -100,7 +100,7 @@ async function run() {
 
       await page.goto(`${BASE}/`);
       await page.waitForSelector('text=Gesture Song 1');
-      await page.getByText('Gesture Song 1').first().click();
+      await page.getByText('Gesture Song 1').last().click();
       await page.waitForTimeout(300);
 
       if (vp.isMobile) {

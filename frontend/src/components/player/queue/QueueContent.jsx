@@ -16,7 +16,7 @@ import QueueItem from './QueueItem';
 import QueueMenu from './QueueMenu';
 import { useFlip } from '../../../hooks/useFlip';
 import { haptic } from '../../../lib/haptics';
-import { useAudio, useQueue } from '../../../context/AudioContext';
+import { useAudio, useQueue, usePlaybackTime } from '../../../context/AudioContext';
 import { useAuth } from '../../../context/AuthContext';
 import api from '../../../services/api';
 import { sleepLabel, SLEEP_OPTIONS } from '../../../lib/sleepTimer';
@@ -44,7 +44,7 @@ const ToolButton = ({ icon: Icon, children, short, onClick, disabled, pressed })
 
 /** The only part of the panel that follows the song clock: "12 min left". */
 const TimeLeft = ({ current, upcoming }) => {
-  const { currentTime } = useAudio();
+  const { currentTime } = usePlaybackTime();
   return <>{formatRemaining(remainingTime({ current, currentTime, upcoming }))}</>;
 };
 

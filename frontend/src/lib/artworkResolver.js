@@ -12,6 +12,16 @@ import { sameSong } from './songIdentity';
 
 const PLACEHOLDER_OR_ARTIST_ART_RE = /images\.unsplash\.com\/photo-1511671782779|\/artists\//i;
 const GENERIC_ARTIST_RE = /^(?:tamil artist|unknown artist|various artists)$/i;
+const SAAVN_CDN_500_RE = /(saavncdn\.com|jiosaavn\.com).*500x500\.jpg/i;
+
+export function getSizedArtworkUrl(url, size = 'thumb') {
+  if (!url || typeof url !== 'string') return url;
+  const trimmed = url.trim();
+  if (size === 'thumb' && SAAVN_CDN_500_RE.test(trimmed)) {
+    return trimmed.replace(/500x500\.jpg/gi, '150x150.jpg');
+  }
+  return trimmed;
+}
 
 const artworkCache = new Map();
 const inFlightResolutions = new Map();

@@ -121,7 +121,7 @@ async function run() {
       const { ctx, page, audioHits } = await setupContext(browser, { width: 390, height: 844, connectionType: 'cellular' });
       await page.goto(`${BASE}/`);
       await page.waitForSelector('text=Quality Track One');
-      await page.getByText('Quality Track One').first().click();
+      await page.getByText('Quality Track One').last().click();
       await page.waitForTimeout(900);
 
       check('[390x844 cellular] plays _96.mp4 with Data Saver ON', audioHits.some((u) => u.includes('q1_96.mp4')), audioHits.join(', '));
@@ -156,7 +156,7 @@ async function run() {
       const { ctx, page, audioHits } = await setupContext(browser, { width: 1366, height: 768, connectionType: 'wifi' });
       await page.goto(`${BASE}/`);
       await page.waitForSelector('text=Quality Track One');
-      await page.getByText('Quality Track One').first().click();
+      await page.getByText('Quality Track One').last().click();
       await page.waitForTimeout(900);
 
       check('[1366x768 wifi] plays _320.mp4 on High quality', audioHits.some((u) => u.includes('q1_320.mp4')), audioHits.join(', '));

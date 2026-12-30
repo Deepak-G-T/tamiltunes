@@ -18,7 +18,6 @@ const manualChunks = (id) => {
     return 'vendor-react';
   }
   if (id.includes('framer-motion')) return 'vendor-motion';
-  if (id.includes('@dnd-kit')) return 'vendor-dnd';
   if (id.includes('lucide-react')) return 'vendor-icons';
   if (id.includes('@sentry')) return 'vendor-sentry';
   if (id.includes('axios')) return 'vendor-net';
@@ -28,6 +27,9 @@ const manualChunks = (id) => {
 export default defineConfig(({ mode }) => ({
   build: {
     ...(mode === 'nativetest' ? { outDir: 'dist-nativetest', emptyOutDir: true } : {}),
+    modulePreload: {
+      resolveDependencies: (_filename, deps) => deps.filter((d) => !d.includes('vendor-dnd')),
+    },
     rollupOptions: {
       output: {
         manualChunks,
@@ -46,7 +48,7 @@ export default defineConfig(({ mode }) => ({
       registerType: 'prompt', // a new version waits; lib/autoUpdate.js applies it by itself only when safe (never while music plays), else the bar offers "Reload"
       injectRegister: false, // registered in src/lib/pwa.js (not inside the native app)
       includeAssets: ['favicon.svg', 'offline.html', 'icons/apple-touch-icon.png'],
-      injectManifest: { globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest}'], globIgnores: ['**/splash-source.png', '**/screenshot-*.png'], maximumFileSizeToCacheInBytes: 3 * 1024 * 1024 },
+      injectManifest: { globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest}'], globIgnores: ['**/splash-source.png', '**/screenshot-*.png', '**/vendor-sentry-*.js', '**/Admin*-*.js', '**/adminApi-*.js'], maximumFileSizeToCacheInBytes: 3 * 1024 * 1024 },
       manifest: {
         id: '/',
         name: 'TamilTunes',

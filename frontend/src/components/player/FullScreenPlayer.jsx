@@ -28,7 +28,7 @@ import {
   Unlock,
   Scaling
 } from 'lucide-react';
-import { useAudio, useQueue } from '../../context/AudioContext';
+import { useAudio, useQueue, usePlaybackTime } from '../../context/AudioContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { PLAYER_STYLE_CHOICES } from '../../lib/taste';
@@ -56,15 +56,14 @@ import { haptic } from '../../lib/haptics';
 import { canShare as canShareLink, shareLink } from '../../lib/share';
 import { SITE_URL } from '../../config/app';
 import { getUpNext } from '../../lib/upNext';
-
-const MUSIC_COVER_FALLBACK = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23202026'/%3E%3Cstop offset='50%25' stop-color='%2318181c'/%3E%3Cstop offset='100%25' stop-color='%2309090b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='300' height='300' rx='16' fill='url(%23bg)'/%3E%3Ccircle cx='150' cy='150' r='60' fill='%23e11d48' opacity='0.22'/%3E%3Cpath d='M135 180V120l50-14v54m-50 0a16 16 0 11-32 0 16 16 0 0132 0zm50-14a16 16 0 11-32 0 16 16 0 0132 0z' stroke='%23fb7185' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
+import { MUSIC_COVER_FALLBACK } from '../../lib/coverFallback';
+import { getSizedArtworkUrl } from '../../lib/artworkResolver';
 
 const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFavorite, onAddToPlaylist }) => {
+  const { currentTime, duration } = usePlaybackTime();
   const {
     currentSong,
     isPlaying,
-    currentTime,
-    duration,
     volume,
     isMuted,
     isBuffering,
@@ -265,7 +264,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
     },
     onLongPress: () => {
       haptic(14);
-      setView('queue');
+      setView('up-next');
     },
   });
   const topSwipe = useSwipe({
@@ -298,7 +297,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
       }}
       data-testid="fs-root"
       data-page-hidden={pageVisible ? undefined : 'true'}
-      className="theme-transition no-scrollbar fixed inset-0 flex flex-col justify-between px-4 pb-4 pt-[calc(0.5rem+var(--safe-top))] sm:px-8 sm:pb-8 sm:pt-[calc(2rem+var(--safe-top))] select-none overflow-y-auto overflow-x-hidden slide-up"
+      className="theme-transition no-scrollbar fixed inset-0 flex flex-col justify-between px-4 pb-4 pt-[calc(0.5rem+var(--safe-top))] sm:px-8 sm:pb-8 sm:pt-[calc(2rem+var(--safe-top))] [@media(max-height:500px)]:px-5 [@media(max-height:500px)]:pb-2 [@media(max-height:500px)]:pt-[calc(0.5rem+var(--safe-top))] select-none overflow-y-auto overflow-x-hidden slide-up"
     >
       {/* Dynamic theme gradient layer (single source of truth via CSS variables) */}
       <div
@@ -395,7 +394,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
       <div
         data-testid="fs-stage-layout"
         data-player-style={activeStyle}
-        className={`relative z-10 flex-shrink-0 md:flex-1 min-h-0 flex flex-col justify-start md:my-auto md:justify-center w-full py-1 sm:py-2 ${
+        className={`relative z-10 flex-shrink-0 md:flex-1 min-h-0 flex flex-col justify-start md:my-auto md:justify-center [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[auto_1fr] [@media(max-height:500px)]:gap-6 [@media(max-height:500px)]:items-center [@media(max-height:500px)]:my-auto w-full py-1 sm:py-2 ${
           activeStyle === 'classic'
             ? 'md:grid md:grid-cols-2 md:gap-10 lg:gap-14 md:items-center md:max-w-5xl md:mx-auto'
             : 'md:grid md:grid-cols-[1fr_1.1fr] md:gap-10 lg:gap-14 md:items-center md:max-w-[90rem] md:mx-auto md:px-6 lg:px-12'
@@ -546,7 +545,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
         {activeEngine !== 'youtube' && activeStyle === 'classic' && (
         <div
           key={currentSong.id}
-          className="relative flex-shrink-0 w-[min(62vw,20rem,28svh)] h-[min(62vw,20rem,28svh)] md:w-[min(36vw,22rem,52svh)] md:h-[min(36vw,22rem,52svh)] lg:w-[min(38vw,25rem,58svh)] lg:h-[min(38vw,25rem,58svh)] mb-3 md:mb-5 art-in"
+          className="relative flex-shrink-0 w-[min(62vw,20rem,28svh)] h-[min(62vw,20rem,28svh)] md:w-[min(36vw,22rem,52svh)] md:h-[min(36vw,22rem,52svh)] lg:w-[min(38vw,25rem,58svh)] lg:h-[min(38vw,25rem,58svh)] [@media(max-height:500px)]:w-[min(34vw,52svh)] [@media(max-height:500px)]:h-[min(34vw,52svh)] [@media(max-height:500px)]:mb-0 mb-3 md:mb-5 art-in"
           data-testid="fs-artwork"
           style={{ touchAction: 'none' }}
           onTouchStart={artSwipe.onTouchStart}
@@ -581,6 +580,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
           <img
             src={currentSong.image || MUSIC_COVER_FALLBACK}
             alt={currentSong.title}
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={(e) => {
               e.currentTarget.onerror = null;
@@ -932,8 +932,10 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
             className="w-full flex items-center gap-3 p-1.5 mb-2 rounded-lg border hover:opacity-95 active:scale-[0.98] transition text-left [@media(max-height:700px)]:hidden"
           >
             <img
-              src={upNext.image || MUSIC_COVER_FALLBACK}
+              src={getSizedArtworkUrl(upNext.image, 'thumb') || MUSIC_COVER_FALLBACK}
               alt=""
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={(e) => {
                 e.currentTarget.onerror = null;

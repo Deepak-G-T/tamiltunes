@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Bell, BellOff } from 'lucide-react';
 import { Preferences } from '@capacitor/preferences';
-import { useAudio } from '../../context/AudioContext';
+import { useAudio, usePlaybackTime } from '../../context/AudioContext';
 import { isNativeApp } from '../../lib/platform';
 import { controlsOptions, actionForEvent, shouldShowControls, shouldRecreateControls } from '../../lib/nativeMedia';
 import { DEBOUNCE_PAUSE_MS, TRANSITION_WATCHDOG_MS, syntheticNextDelayMs } from '../../lib/playbackEnd';
@@ -17,9 +17,10 @@ const PREF_HINT_SHOWN = 'music_notification_denied_hint_shown';
  */
 const NativeMediaControls = () => {
   const audio = useAudio();
-  const latest = useRef(audio);
+  const { currentTime } = usePlaybackTime();
+  const latest = useRef({ ...audio, currentTime });
   useEffect(() => {
-    latest.current = audio;
+    latest.current = { ...audio, currentTime };
   });
   const plugin = useRef(null);
   const created = useRef(false);

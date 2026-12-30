@@ -177,7 +177,7 @@ async function setup(page, { style = 'vinyl', reduceEffects = '0' } = {}) {
 async function openPlayer(page, isMobile) {
   await page.goto(`${BASE}/`);
   await page.waitForSelector('text=Stage Track 1');
-  await page.getByText('Stage Track 1').first().click();
+  await page.getByText('Stage Track 1').last().click();
   if (isMobile) {
     await page.waitForSelector('[aria-label="Open now playing full screen"]');
     await page.locator('[aria-label="Open now playing full screen"]').click({ position: { x: 20, y: 10 } });
@@ -336,7 +336,7 @@ async function auditReducedMotion(browser) {
   await page.route(/c\.saavncdn\.com\/stage\//, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: ART_WARM, headers: { 'Access-Control-Allow-Origin': '*' } }));
   await page.goto(`${BASE}/`);
   await page.waitForSelector('text=Stage Track 1');
-  await page.getByText('Stage Track 1').first().click();
+  await page.getByText('Stage Track 1').last().click();
   await page.waitForSelector('[aria-label="Open now playing full screen"]');
   await page.locator('[aria-label="Open now playing full screen"]').click({ position: { x: 20, y: 10 } });
   await page.waitForSelector('[data-testid="vinyl"]');

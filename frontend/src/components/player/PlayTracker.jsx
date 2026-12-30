@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useAudio } from '../../context/AudioContext';
+import { useAudio, usePlaybackTime } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import { createTracker, onTick, onLeave } from '../../lib/playTracker';
 import { speedDialApi } from '../../lib/speedDialApi';
@@ -16,7 +16,8 @@ import { getToken } from '../../lib/tokenStore';
  * It reads the player state, so it needs no changes to the player itself.
  */
 const PlayTracker = () => {
-  const { currentSong, currentTime, duration, isPlaying } = useAudio();
+  const { currentSong, isPlaying } = useAudio();
+  const { currentTime, duration } = usePlaybackTime();
   const { isAuthenticated } = useAuth();
   const state = useRef(createTracker());
   const authed = useRef(isAuthenticated);

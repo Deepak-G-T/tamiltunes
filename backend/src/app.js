@@ -2,6 +2,7 @@ import {spotifyCallback} from './controllers/directImportController.js';
 import { initMonitoring } from './monitoring.js';
 import { songVideoRoutes, adminVideoRoutes } from './routes/songVideoRoutes.js';
 import express from 'express';
+import compression from 'compression';
 import cors from 'cors';
 import helmet from 'helmet';
 import path from 'path';
@@ -91,6 +92,17 @@ app.use(cors({
   credentials: true
 }));
 
+app.use(compression({
+  threshold: 1024,
+  filter: (req, res) => {
+    if (req.headers.range || req.path.includes('/stream') || req.path.startsWith('/audio') || req.path.startsWith('/local-songs')) {
+      return false;
+    }
+    const ct = String(res.getHeader('Content-Type') || '');
+    if (/^(?:audio|video)\//i.test(ct)) return false;
+    return compression.filter(req, res);
+  },
+}));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 

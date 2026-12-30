@@ -11,6 +11,8 @@ const FOCUSABLE = 'a[href],button:not([disabled]),textarea,input,select,[tabinde
 const BottomSheet = ({ open, onClose, title, subtitle, children, footer, tall = false, testId, bare = false }) => {
   const ref = useRef(null);
   const dragY = useRef(null);
+  const touchStartY = useRef(null);
+  const touchLastY = useRef(null);
   const titleId = useId();
 
   useEffect(() => {
@@ -69,6 +71,9 @@ const BottomSheet = ({ open, onClose, title, subtitle, children, footer, tall = 
           onPointerDown={(e) => { dragY.current = e.clientY; e.currentTarget.setPointerCapture?.(e.pointerId); }}
           onPointerUp={(e) => { if (dragY.current !== null && e.clientY - dragY.current > 60) onClose(); dragY.current = null; }}
           onPointerCancel={() => { dragY.current = null; }}
+          onTouchStart={(e) => { const y = e.touches?.[0]?.clientY; if (y !== undefined) { touchStartY.current = y; touchLastY.current = y; } }}
+          onTouchMove={(e) => { const y = e.touches?.[0]?.clientY; if (y !== undefined) touchLastY.current = y; }}
+          onTouchEnd={() => { if (touchStartY.current !== null && touchLastY.current !== null && touchLastY.current - touchStartY.current > 60) onClose(); touchStartY.current = null; touchLastY.current = null; }}
         >
           <span className="block w-10 h-1 rounded-full bg-white/25" />
         </div>

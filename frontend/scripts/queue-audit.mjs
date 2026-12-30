@@ -628,7 +628,7 @@ async function phone(browser, width, height) {
   check(`${tag} the mini player controls and the bottom bar are at least 44px, the page fills the visible height`, await page.evaluate(() => {
     const box = (sel) => { const el = document.querySelector(sel); return el ? el.getBoundingClientRect() : null; };
     const ok = (b) => b && b.width >= 44 && b.height >= 44;
-    const nav = document.querySelector('nav.fixed');
+    const nav = document.querySelector('nav[aria-label="Mobile navigation"]');
     const tabs = [...nav.querySelectorAll('a')].map((a) => a.getBoundingClientRect());
     return ok(box('[aria-label="Show queue"]')) && ok(box('[aria-label="Next song"]')) && (ok(box('button[aria-label="Pause"]')) || ok(box('button[aria-label="Play"]'))) && tabs.every((t) => t.width >= 44 && t.height >= 44) && Math.abs(document.getElementById('root').getBoundingClientRect().height - window.innerHeight) <= 1 && getComputedStyle(document.body).overscrollBehaviorY === 'none';
   }));

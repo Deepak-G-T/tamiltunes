@@ -1,20 +1,30 @@
 import React from 'react';
 import { Play, Pause, SkipForward, ChevronUp, ListMusic } from 'lucide-react';
-import { useAudio } from '../../context/AudioContext';
+import { useAudio, usePlaybackTime } from '../../context/AudioContext';
 import Equalizer from '../common/Equalizer';
 import { useSwipe } from '../../lib/swipe';
 import { haptic } from '../../lib/haptics';
 import { normalizeSongMetadata } from '../../lib/songMetadata';
-import { getVerifiedSongArtwork } from '../../lib/artworkResolver';
+import { getVerifiedSongArtwork, getSizedArtworkUrl } from '../../lib/artworkResolver';
+import { MUSIC_COVER_FALLBACK } from '../../lib/coverFallback';
 
-const MUSIC_COVER_FALLBACK = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23143d24'/%3E%3Cstop offset='50%25' stop-color='%230f2a1a'/%3E%3Cstop offset='100%25' stop-color='%23071a10'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='300' height='300' rx='16' fill='url(%23bg)'/%3E%3Ccircle cx='150' cy='150' r='60' fill='%231db954' opacity='0.2'/%3E%3Cpath d='M135 180V120l50-14v54m-50 0a16 16 0 11-32 0 16 16 0 0132 0zm50-14a16 16 0 11-32 0 16 16 0 0132 0z' stroke='%236ee9a0' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
+const MiniPlayerProgress = () => {
+  const { currentTime, duration } = usePlaybackTime();
+  const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
+  return (
+    <div className="w-full h-0.5 bg-white/20 rounded-full overflow-hidden mt-0.5">
+      <div
+        className="h-full transition-all duration-100"
+        style={{ width: `${progressPercent}%`, backgroundColor: 'var(--theme-accent)' }}
+      />
+    </div>
+  );
+};
 
 const MiniPlayer = () => {
   const {
     currentSong,
     isPlaying,
-    currentTime,
-    duration,
     togglePlay,
     nextTrack,
     previousTrack,
@@ -43,7 +53,6 @@ const MiniPlayer = () => {
   if (!currentSong) return null;
 
   const meta = normalizeSongMetadata(currentSong);
-  const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
 
   const handleOpenFull = (e) => {
     if (e) {
@@ -84,8 +93,9 @@ const MiniPlayer = () => {
           <div className="relative flex-shrink-0">
           <img
             key={currentSong.id}
-            src={getVerifiedSongArtwork(currentSong) || MUSIC_COVER_FALLBACK}
+            src={getSizedArtworkUrl(getVerifiedSongArtwork(currentSong), 'thumb') || MUSIC_COVER_FALLBACK}
             alt={currentSong.title}
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={(e) => {
               e.currentTarget.onerror = null;
@@ -162,12 +172,7 @@ const MiniPlayer = () => {
       </div>
 
       {/* Mini bottom progress bar */}
-      <div className="w-full h-0.5 bg-white/20 rounded-full overflow-hidden mt-0.5">
-        <div
-          className="h-full transition-all duration-100"
-          style={{ width: `${progressPercent}%`, backgroundColor: 'var(--theme-accent)' }}
-        />
-      </div>
+      <MiniPlayerProgress />
     </div>
   );
 };

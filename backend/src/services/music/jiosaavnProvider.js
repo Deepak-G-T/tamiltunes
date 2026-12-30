@@ -6,7 +6,6 @@ import { isCompilationAlbumName, isValidSongArtworkUrl, normalizeJioSaavnMetadat
 import { ProviderCircuitBreaker, ProviderError, withExponentialBackoff } from './providerResilience.js';
 
 const DES_KEY = CryptoJS.enc.Utf8.parse('38346591');
-const LOCAL_PYTHON_JIOSAAVN_URL = 'http://127.0.0.1:5100';
 
 const QUALITY_SUFFIX_RE = /_(?:96|160|320)\.mp4$/;
 
@@ -77,7 +76,9 @@ export class JioSaavnProvider extends MusicProvider {
   constructor({
     baseUrl = config.jiosaavnApiUrl,
     fallbackUrls = config.jiosaavnFallbackUrls,
+    pythonServiceUrl = config.jiosaavnPythonUrl,
     timeoutMs = config.jiosaavnTimeoutMs,
+    recoveryBudgetMs,
     fetchFn = (...args) => fetch(...args),
     circuitBreaker = new ProviderCircuitBreaker({
       name: 'jiosaavn',
@@ -86,10 +87,13 @@ export class JioSaavnProvider extends MusicProvider {
     }),
   } = {}) {
     super('jiosaavn');
-    this.pythonServiceUrl = LOCAL_PYTHON_JIOSAAVN_URL;
+    this.pythonServiceUrl = typeof pythonServiceUrl === 'string' ? pythonServiceUrl.trim() : '';
     this.baseUrl = baseUrl;
     this.fallbackUrls = Array.isArray(fallbackUrls) ? fallbackUrls : [];
     this.timeoutMs = timeoutMs;
+    this.recoveryBudgetMs = Number.isFinite(Number(recoveryBudgetMs))
+      ? Math.max(1000, Number(recoveryBudgetMs))
+      : Math.min(12000, Math.max(4000, Math.round(timeoutMs * 1.5)));
     this.fetchFn = fetchFn;
     this.circuitBreaker = circuitBreaker;
     this._lastError = null;
@@ -230,7 +234,11 @@ export class JioSaavnProvider extends MusicProvider {
     }
 
     let lastErr = null;
+    const recoveryStartedAt = Date.now();
     for (const endpoint of endpoints) {
+      if (Date.now() - recoveryStartedAt >= this.recoveryBudgetMs) {
+        break;
+      }
       const url = `${endpoint}?${queryStr}`;
       try {
         const data = await withExponentialBackoff(
@@ -320,7 +328,7 @@ export class JioSaavnProvider extends MusicProvider {
             maxRetries: 1,
             baseDelayMs: 300,
             maxDelayMs: 1200,
-            shouldRetry: (err) => err?.retryable === true,
+            shouldRetry: (err) => err?.retryable === true && (Date.now() - recoveryStartedAt) < this.recoveryBudgetMs,
           }
         );
 
@@ -505,26 +513,28 @@ export class JioSaavnProvider extends MusicProvider {
       return out;
     }
 
-    // 2. Microservice fallback if needed
-    try {
-      const fallbackQuery = langHintQuery || primary;
-      const pyUrl = `${this.pythonServiceUrl}/song/?query=${encodeURIComponent(fallbackQuery)}`;
-      const pyController = new AbortController();
-      const pyTimeout = setTimeout(() => pyController.abort(), 6000);
-      const res = await fetch(pyUrl, { signal: pyController.signal });
-      clearTimeout(pyTimeout);
+    // 2. Configured microservice fallback if explicitly set
+    if (this.pythonServiceUrl) {
+      try {
+        const fallbackQuery = langHintQuery || primary;
+        const pyUrl = `${this.pythonServiceUrl}/song/?query=${encodeURIComponent(fallbackQuery)}`;
+        const pyController = new AbortController();
+        const pyTimeout = setTimeout(() => pyController.abort(), 3000);
+        const res = await this.fetchFn(pyUrl, { signal: pyController.signal });
+        clearTimeout(pyTimeout);
 
-      if (res.ok) {
-        const songsJson = await res.json();
-        if (Array.isArray(songsJson) && songsJson.length > 0) {
-          let pyFormatted = songsJson.map((s) => this._formatSong(s)).filter((s) => s && s.streamUrl);
-          if (normLang !== 'all') pyFormatted = pyFormatted.filter((s) => s.language === normLang);
-          if (pyFormatted.length > 0) {
-            return pyFormatted.slice(0, limit);
+        if (res.ok) {
+          const songsJson = await res.json();
+          if (Array.isArray(songsJson) && songsJson.length > 0) {
+            let pyFormatted = songsJson.map((s) => this._formatSong(s)).filter((s) => s && s.streamUrl);
+            if (normLang !== 'all') pyFormatted = pyFormatted.filter((s) => s.language === normLang);
+            if (pyFormatted.length > 0) {
+              return pyFormatted.slice(0, limit);
+            }
           }
         }
-      }
-    } catch (err) {}
+      } catch (err) {}
+    }
 
     return [];
   }
@@ -615,14 +625,19 @@ export class JioSaavnProvider extends MusicProvider {
 
   async getSongById(id) {
     const cleanId = id.replace(/^saavn_/, '');
-    // Try Python microservice first
-    try {
-      const res = await fetch(`${this.pythonServiceUrl}/song/get/?id=${cleanId}`);
-      if (res.ok) {
-        const raw = await res.json();
-        if (raw && !raw.error) return this._formatSong(raw);
-      }
-    } catch (e) {}
+    // Try configured Python microservice first if explicitly enabled
+    if (this.pythonServiceUrl) {
+      try {
+        const pyController = new AbortController();
+        const pyTimeout = setTimeout(() => pyController.abort(), 2500);
+        const res = await this.fetchFn(`${this.pythonServiceUrl}/song/get/?id=${cleanId}`, { signal: pyController.signal });
+        clearTimeout(pyTimeout);
+        if (res.ok) {
+          const raw = await res.json();
+          if (raw && !raw.error) return this._formatSong(raw);
+        }
+      } catch (e) {}
+    }
 
     // Direct fallback
     const rawData = await this._fetchDirect('song.getDetails', { pids: cleanId });

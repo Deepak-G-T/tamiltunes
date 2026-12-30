@@ -119,6 +119,7 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/tamiltunes',
   jiosaavnApiUrl: process.env.JIOSAAVN_API_URL || 'https://www.jiosaavn.com/api.php',
   jiosaavnFallbackUrls: parseList(process.env.JIOSAAVN_FALLBACK_URLS),
+  jiosaavnPythonUrl: (process.env.JIOSAAVN_PYTHON_URL || '').trim(),
   jiosaavnTimeoutMs:
     process.env.JIOSAAVN_TIMEOUT_MS !== undefined && process.env.JIOSAAVN_TIMEOUT_MS !== '' && Number.isFinite(Number(process.env.JIOSAAVN_TIMEOUT_MS))
       ? Math.min(25000, Math.max(2000, Number(process.env.JIOSAAVN_TIMEOUT_MS)))

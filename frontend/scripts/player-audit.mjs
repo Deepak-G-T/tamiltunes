@@ -76,11 +76,11 @@ async function runViewport(browser, width, height, fontScale) {
   const rootPad = await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('root')).paddingTop));
   check(`[${tag}] the page container pads by the simulated status bar`, Math.abs(rootPad - TOP) < 1, String(rootPad));
   const main = await rect(page, 'main');
-  const nav = await rect(page, 'nav a[href="/favorites"]');
+  const nav = await rect(page, 'nav[aria-label="Mobile navigation"] a[href="/favorites"]');
   check(`[${tag}] header clears the status bar and page`, topNav.y >= TOP && topNav.b <= main.y);
   check(`[${tag}] bottom links clear the gesture bar and page`, nav.b <= height - BOTTOM && main.b <= nav.y);
 
-  await page.getByText('Chinnanchiru Kiliye').first().click();
+  await page.getByText('Chinnanchiru Kiliye').last().click();
   await page.waitForSelector('[aria-label="Open now playing full screen"]');
   await page.waitForTimeout(450);
   const mini = await rect(page, '[data-testid=mini-player-card]');

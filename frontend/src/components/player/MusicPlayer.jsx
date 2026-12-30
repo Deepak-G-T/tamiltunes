@@ -13,14 +13,15 @@ import {
   ShieldCheck,
   AlertCircle
 } from 'lucide-react';
-import { useAudio, useQueue } from '../../context/AudioContext';
+import { useAudio, useQueue, usePlaybackTime } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import ProgressBar from './ProgressBar';
 import VolumeSlider from './VolumeSlider';
 import { normalizeSongMetadata } from '../../lib/songMetadata';
-import { getVerifiedSongArtwork } from '../../lib/artworkResolver';
+import { getVerifiedSongArtwork, getSizedArtworkUrl } from '../../lib/artworkResolver';
 import { haptic } from '../../lib/haptics';
 import { useLongPress } from '../../lib/playerGestures';
+import { MUSIC_COVER_FALLBACK } from '../../lib/coverFallback';
 // The full-screen player and the queue panel (drag and drop ...) are not needed for the first page: their code is loaded once a song
 // is on and kept in state. (Not React.lazy: React holds back a lazy component behind Suspense on its first showing, which made the first open
 // of the queue ~170 ms slower.)
@@ -28,14 +29,22 @@ const loadPanels = () => Promise.all([import('./QueueDrawer'), import('./FullScr
   .then(([q, f]) => ({ QueueDrawer: q.default, FullScreenPlayer: f.default }));
 import api from '../../services/api';
 
-const MUSIC_COVER_FALLBACK = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23202026'/%3E%3Cstop offset='50%25' stop-color='%2318181c'/%3E%3Cstop offset='100%25' stop-color='%2309090b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='300' height='300' rx='16' fill='url(%23bg)'/%3E%3Ccircle cx='150' cy='150' r='60' fill='%23e11d48' opacity='0.22'/%3E%3Cpath d='M135 180V120l50-14v54m-50 0a16 16 0 11-32 0 16 16 0 0132 0zm50-14a16 16 0 11-32 0 16 16 0 0132 0z' stroke='%23fb7185' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
+const MusicPlayerProgress = ({ seek, isBuffering }) => {
+  const { currentTime, duration } = usePlaybackTime();
+  return (
+    <ProgressBar
+      currentTime={currentTime}
+      duration={duration}
+      onSeek={seek}
+      isBuffering={isBuffering}
+    />
+  );
+};
 
 const MusicPlayer = ({ onAddToPlaylist }) => {
   const {
     currentSong,
     isPlaying,
-    currentTime,
-    duration,
     volume,
     isMuted,
     isBuffering,
@@ -53,7 +62,8 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
     isFullScreen,
     setIsFullScreen,
     isQueueOpen,
-    setIsQueueOpen
+    setIsQueueOpen,
+    showToast
   } = useAudio();
   const nextUp = useQueue().queueSections.nextUp; // "Next up: <song>" under the title, so you always know what is coming
 
@@ -99,7 +109,7 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
 
   const toggleFavorite = async (song) => {
     if (!isAuthenticated) {
-      alert('Please log in to save songs to your favourites.');
+      showToast?.('Please sign in to save songs to your favourites.');
       return;
     }
     const targetSong = song || currentSong;
@@ -167,8 +177,9 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
           >
             <img
               key={currentSong.id}
-              src={getVerifiedSongArtwork(currentSong) || MUSIC_COVER_FALLBACK}
+              src={getSizedArtworkUrl(getVerifiedSongArtwork(currentSong), 'thumb') || MUSIC_COVER_FALLBACK}
               alt={currentSong.title}
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={(e) => {
                 e.currentTarget.onerror = null;
@@ -311,10 +322,8 @@ const MusicPlayer = ({ onAddToPlaylist }) => {
             </button>
           </div>
 
-          <ProgressBar
-            currentTime={currentTime}
-            duration={duration}
-            onSeek={seek}
+          <MusicPlayerProgress
+            seek={seek}
             isBuffering={isBuffering}
           />
         </div>
