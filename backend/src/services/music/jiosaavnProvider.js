@@ -82,6 +82,8 @@ export class JioSaavnProvider extends MusicProvider {
 
     const duration = parseInt(raw.duration || raw.more_info?.duration || 0, 10);
     const image = sanitizeImage(raw.image || raw.more_info?.image);
+    const rawAlbumId = raw.albumid || raw.more_info?.album_id || raw.album_id || null;
+    const albumId = rawAlbumId ? String(rawAlbumId) : null;
 
     // Stream URL: direct media_url (from cyberboysumanjay service) OR decrypted from encrypted_media_url
     let streamUrl = raw.media_url || null;
@@ -99,6 +101,7 @@ export class JioSaavnProvider extends MusicProvider {
       artist,
       singers: artist,
       album,
+      albumId,
       duration: duration > 0 ? duration : 210,
       image,
       year: raw.year || raw.more_info?.year || '2024',

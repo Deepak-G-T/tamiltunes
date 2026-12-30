@@ -15,13 +15,38 @@ import {
 import { lookupItunesAlbum } from './itunesCrossCheck.js';
 
 const resolvedAlbumCache = new Map(); // songId -> { resolved, expiresAt }
+const songAlbumIdCache = new Map(); // songId -> { albumId, expiresAt }
 const pendingIds = new Set();
 let activeRun = null;
 
 export function resetResolvedAlbumCacheForTests() {
   resolvedAlbumCache.clear();
+  songAlbumIdCache.clear();
   pendingIds.clear();
   activeRun = null;
+}
+
+const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function resolveMissingAlbumIdLazy(song, { provider = null, rateLimitMs = 80, now = Date.now(), sleepFn = defaultSleep } = {}) {
+  if (song?.albumId) return { albumId: String(song.albumId), calledProvider: false, cached: false };
+  if (!song?.id) return { albumId: null, calledProvider: false, cached: false };
+  const cached = songAlbumIdCache.get(song.id);
+  if (cached && cached.expiresAt > now) {
+    return { albumId: cached.albumId, calledProvider: false, cached: true };
+  }
+  if (!provider || typeof provider.getSong !== 'function' || String(song.id).startsWith('tt_')) {
+    return { albumId: null, calledProvider: false, cached: false };
+  }
+  try {
+    const detailed = await provider.getSong(song.id);
+    const albumId = detailed?.albumId ? String(detailed.albumId) : null;
+    songAlbumIdCache.set(song.id, { albumId, expiresAt: now + TRACKLIST_CACHE_TTL_MS });
+    if (rateLimitMs > 0) await sleepFn(rateLimitMs);
+    return { albumId, calledProvider: true, cached: false };
+  } catch {
+    return { albumId: null, calledProvider: true, cached: false };
+  }
 }
 
 export function getStoredCanonicalAlbum(songId, now = Date.now()) {
@@ -80,20 +105,26 @@ export function scheduleCanonicalAlbumResolution(
     try {
       for (const song of unresolved) {
         try {
-          const candidates = song.albumId
-            ? [{ albumId: song.albumId, albumName: song.album || '', year: song.year, label: song.label, language: song.language, image: song.image }]
+          let effectiveAlbumId = song.albumId ? String(song.albumId) : null;
+          if (!effectiveAlbumId && provider) {
+            const lookup = await resolveMissingAlbumIdLazy(song, { provider, rateLimitMs, now });
+            effectiveAlbumId = lookup.albumId;
+          }
+          const effectiveSong = effectiveAlbumId ? { ...song, albumId: effectiveAlbumId } : song;
+          const candidates = effectiveAlbumId
+            ? [{ albumId: effectiveAlbumId, albumName: effectiveSong.album || '', year: effectiveSong.year, label: effectiveSong.label, language: effectiveSong.language, image: effectiveSong.image }]
             : [];
-          const { verified } = provider
+          const { verified } = provider && candidates.length > 0
             ? await verifyAlbumTracksLazy({ albums: candidates, provider, maxPerBatch: 1, rateLimitMs, now })
             : { verified: candidates };
-          const itunesMatch = await lookupItunesAlbum(song, {
+          const itunesMatch = await lookupItunesAlbum(effectiveSong, {
             ...(itunesFetchFn ? { fetchFn: itunesFetchFn } : {}),
             now,
           }).catch(() => ({ matched: false }));
-          const resolved = resolveCanonicalAlbum(song, verified.length > 0 ? verified : candidates, { itunesMatch });
+          const resolved = resolveCanonicalAlbum(effectiveSong, verified.length > 0 ? verified : candidates, { itunesMatch });
           resolvedAlbumCache.set(song.id, { resolved, expiresAt: now + TRACKLIST_CACHE_TTL_MS });
           if (database) {
-            await persistCanonicalAlbum(database, song, resolved, { now: new Date(now) }).catch(() => null);
+            await persistCanonicalAlbum(database, effectiveSong, resolved, { now: new Date(now) }).catch(() => null);
           }
         } catch {
           // Non-fatal background failure
