@@ -27,9 +27,8 @@ const SPAM_PATTERNS = [
   /\b(remake|mashup|trap\s*mix|trap\s*remix|club\s*mix|chill\s*trap|lo-?fi|flip)\b/i,
   /ringtone/i,
   /bgm\s+cut/i,
-  /trending\s+version/i,
+  /\btrending\s+(version|gana|status)\b/i,
   /salem\s+gana/i,
-  /trending\s+gana/i,
   /gana\s+surya/i,
   /gana\s+suriya/i,
   /gana\s+velu/i
@@ -93,6 +92,19 @@ export const extractCreditedArtists = (song) => {
 };
 
 /**
+ * Rejects obvious spam audio formats, amateur meme songs, and remix variants.
+ * Does NOT apply artist-whitelist signals, so getAlbum keeps all legitimate album tracks.
+ */
+export const isSpamTrack = (song) => {
+  if (!song) return false;
+  const combined = `${song.title || ''} ${song.artist || ''} ${song.album || ''} ${song.singers || ''}`.toLowerCase();
+  return (
+    SPAM_PATTERNS.some((pattern) => pattern.test(combined)) ||
+    /\b(remix|remake|mashup|chill\s*trap|lo-?fi|flip)\b/i.test(song.title || '')
+  );
+};
+
+/**
  * Validates whether a song originates from an official film release or reputable label
  * Uses positive signals (official label, "From <film>", recognized composer/singer)
  * with a short junk filter for obvious spam.
@@ -118,10 +130,7 @@ export const isOfficialFilmRelease = (song) => {
   }
 
   // Reject obvious spam audio formats and amateur remix variants
-  if (
-    SPAM_PATTERNS.some((pattern) => pattern.test(combined)) ||
-    /\b(remix|remake|mashup|chill\s*trap|lo-?fi|flip)\b/i.test(song.title || '')
-  ) {
+  if (isSpamTrack(song)) {
     return false;
   }
 
@@ -344,7 +353,11 @@ export class MusicProviderManager {
     if (curatedMatch) return curatedMatch;
 
     try {
-      return await this.activeProvider.getAlbum(id);
+      const album = await this.activeProvider.getAlbum(id);
+      if (album && Array.isArray(album.songs)) {
+        return { ...album, songs: album.songs.filter((s) => !isSpamTrack(s)) };
+      }
+      return album;
     } catch (err) {
       console.warn('getAlbum error:', err.message);
       return null;

@@ -4,6 +4,7 @@
  * and at most 3 upstream provider calls per request (falling back to cached pool on error).
  */
 import { applyCachedEnrichment, measureMetadataCoverage, schedulePoolEnrichment } from './enrich.js';
+import { isSpamTrack } from '../music/providerManager.js';
 
 export const MAX_CANDIDATES = 200;
 export const MAX_POOL_SIZE = 500;
@@ -40,6 +41,7 @@ export function isTamilTrack(song) {
   if (lang && NON_TAMIL_LANGS.has(lang)) return false;
   const text = `${song.title || ''} ${song.album || ''}`;
   if (NON_TAMIL_TAG_RE.test(text)) return false;
+  if (isSpamTrack(song)) return false;
   return true;
 }
 
