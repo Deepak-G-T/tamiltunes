@@ -1,0 +1,23 @@
+TamilTune Duplicate & Album Status Report
+Generated: 2026-12-30T19:51:21.018Z
+==========================================
+
+HOME FEED: live + curated (54 songs across 10 shelves)
+  After dedupe: 54 songs, 54 unique groups, 0 duplicate groups
+  Album status: total=54 verified=0 (0.0%) unverified=54 (100.0%) single=0 (0.0%) conflict=0 (0.0%)
+
+QUEUE [tt_trending_1]: seedFound=true algo=v2 poolSize=79
+  After dedupe: 20 songs, 20 unique groups, 0 duplicate groups
+  Album status: total=20 verified=0 (0.0%) unverified=20 (100.0%) single=0 (0.0%) conflict=0 (0.0%)
+QUEUE [saavn_ahQg3u9E]: seedFound=true algo=v2 poolSize=82
+  After dedupe: 20 songs, 20 unique groups, 0 duplicate groups
+  Album status: total=20 verified=0 (0.0%) unverified=20 (100.0%) single=0 (0.0%) conflict=0 (0.0%)
+QUEUE [saavn_IJ3C0q7f]: seedFound=true algo=v2 poolSize=89
+  After dedupe: 20 songs, 20 unique groups, 0 duplicate groups
+  Album status: total=20 verified=0 (0.0%) unverified=20 (100.0%) single=0 (0.0%) conflict=0 (0.0%)
+QUEUE [saavn__GIuQbB_]: seedFound=true algo=v2 poolSize=102
+  After dedupe: 20 songs, 20 unique groups, 0 duplicate groups
+  Album status: total=20 verified=0 (0.0%) unverified=20 (100.0%) single=0 (0.0%) conflict=0 (0.0%)
+QUEUE [saavn_x2z_VPDG]: seedFound=true algo=v2 poolSize=106
+  After dedupe: 20 songs, 20 unique groups, 0 duplicate groups
+  Album status: total=20 verified=0 (0.0%) unverified=20 (100.0%) single=0 (0.0%) conflict=0 (0.0%)
