@@ -405,16 +405,18 @@ export async function retrieveCandidates({
   enriched.sort((a, b) => b._retrieval.retrievalPriority - a._retrieval.retrievalPriority);
 
   // Dedupe versions and cross-ID-family duplicates using transitive songGroups (normalized title + artist-set overlap)
+  // AND strip queue-only version suffixes like (Slowed)/(Lo-Fi) via isSameSongTitleAndArtist.
   // Exclude seed, current song, recent played (last 50), existing queue items, and any member of same song group.
   const excluded = [seed, ...(Array.isArray(excludeSongs) ? excludeSongs.filter(Boolean) : [])];
   const groups = collapseSongGroups(enriched);
   const deduped = [];
   for (const g of groups) {
-    if (g.members.some((m) => excluded.some((k) => areSameSongGroup(k, m)))) continue;
+    if (g.members.some((m) => excluded.some((k) => areSameSongGroup(k, m) || isSameSongTitleAndArtist(k, m)))) continue;
     // Pick the highest-priority member from this group (enriched is already sorted by priority desc)
     const topRanked = g.members.reduce((best, cur) =>
       ((cur._retrieval?.retrievalPriority || 0) > (best._retrieval?.retrievalPriority || 0) ? cur : best)
     );
+    if (deduped.some((kept) => isSameSongTitleAndArtist(kept, topRanked))) continue;
     deduped.push(topRanked);
     if (deduped.length >= limit) break;
   }
