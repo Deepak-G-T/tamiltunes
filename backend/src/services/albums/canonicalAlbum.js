@@ -99,14 +99,16 @@ export function findAlbumOverride(song, overrides = loadAlbumOverrides()) {
 /**
  * Fail-closed display fields for API and UI consumers.
  * Never falls back to raw provider album text when unverified or conflict.
+ * Exposes filmName as albumDisplay for both "verified" and "verified_film".
  */
 export function getAlbumDisplayFields(song, resolved = null) {
   const status = resolved?.status || song?.albumStatus || 'unverified';
   const filmOrAlbum = resolved?.filmName || resolved?.albumName || song?.filmName || null;
-  const albumDisplay = status === 'verified'
+  const isVerifiedLike = status === 'verified' || status === 'verified_film';
+  const albumDisplay = isVerifiedLike
     ? (filmOrAlbum || null)
     : (status === 'single' ? 'Single' : null);
-  const albumArtwork = status === 'verified' && resolved?.artwork
+  const albumArtwork = isVerifiedLike && resolved?.artwork
     ? resolved.artwork
     : (song?.image || null);
   return {
@@ -114,7 +116,7 @@ export function getAlbumDisplayFields(song, resolved = null) {
     albumArtwork,
     albumStatus: status,
     canonicalAlbumId: resolved?.albumId ?? song?.canonicalAlbumId ?? null,
-    filmName: status === 'verified' ? filmOrAlbum : null,
+    filmName: isVerifiedLike ? filmOrAlbum : null,
   };
 }
 
@@ -312,10 +314,49 @@ export function isCompilationOrAnthology({ albumName = '', tracks = null, song =
   return false;
 }
 
+const SINGLE_RELEASE_TAG_RE = /(?:-\s*single\b|-\s*ep\b|\(\s*extended\s*\)|\b-\s*extended\b)/i;
+
+/**
+ * Returns true if the album is a single-release (must NEVER become the displayed album):
+ * - normalized album name (without From/Tamil/Single/EP/Extended) equals normalized song title
+ * - contains "- Single", "- EP", "(Extended)", or "- Extended"
+ * - has a verified/loaded track list of 1-2 tracks
+ */
+export function isSingleReleaseAlbum(albumName, song = null, tracks = null) {
+  const raw = String(albumName || '').trim();
+  if (!raw) return false;
+  if (SINGLE_RELEASE_TAG_RE.test(raw)) return true;
+  if (Array.isArray(tracks) && tracks.length >= 1 && tracks.length <= 2) return true;
+
+  if (song?.title) {
+    const cleanAlb = String(raw)
+      .replace(/&quot;|&#039;|&amp;/g, ' ')
+      .replace(/\(\s*from\s+["']?[^)"']+["']?\s*\)|\[\s*from\s+["']?[^\]"']+["']?\s*\]/gi, ' ')
+      .replace(/\(\s*tamil\s*\)/gi, ' ')
+      .replace(/\(\s*extended\s*\)|\b-\s*extended\b/gi, ' ')
+      .replace(/\s*-\s*(?:single|ep)\s*$/gi, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const cleanTitle = normalizeSongTitle(song.title)
+      .replace(/\(\s*tamil\s*\)/gi, ' ')
+      .replace(/\bextended\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleanAlb && cleanTitle && cleanAlb === cleanTitle) return true;
+  }
+  return false;
+}
+
+const TAMIL_SUFFIX_RE = /\(\s*tamil\s*\)/i;
+const NON_TAMIL_ORIGINAL_LANG_RE = /^(?:hindi|telugu|malayalam|kannada|bengali|bhojpuri|marathi|punjabi|gujarati|english|urdu|odia|oriya)$/i;
+
 export function classifyCandidateRejection(candidate, song = null) {
   const name = String(candidate?.albumName || candidate?.name || candidate?.album || '');
   const label = String(candidate?.label || '');
   const lang = String(candidate?.language || '').toLowerCase().trim();
+  const origLang = String(candidate?.originalLanguage || candidate?.more_info?.original_language || '').toLowerCase().trim();
   const tracks = candidate?.tracks || candidate?.songs || null;
   const year = candidate?.year ?? null;
 
@@ -323,6 +364,9 @@ export function classifyCandidateRejection(candidate, song = null) {
     return 'rejected_compilation';
   }
   if (DUBBED_LANG_RE.test(name)) return 'rejected_dubbed_language';
+  if (TAMIL_SUFFIX_RE.test(name) && origLang && NON_TAMIL_ORIGINAL_LANG_RE.test(origLang)) {
+    return 'rejected_dubbed_language';
+  }
   if (lang && lang !== 'tamil' && lang !== 'unknown') return 'rejected_non_tamil_language';
   if (ENGLISH_SOUNDTRACK_RE.test(name) || ENGLISH_SOUNDTRACK_RE.test(label)) return 'rejected_english_soundtrack';
   return null;
@@ -496,31 +540,42 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
 
   const best = valid[0];
   const bestName = best.albumName || best.name || best.album || '';
-  const filmName = best.filmName || normalizeFilmName(bestName) || null;
+  const bestTracks = best.tracks || best.songs || null;
+  const bestIsSingle = isSingleReleaseAlbum(bestName, song, bestTracks);
+  const rawFilmFromAlbum = best.filmName || normalizeFilmName(bestName) || null;
+  const filmName = bestIsSingle
+    ? (cueFilm || null)
+    : (best.filmName || bestName.replace(/\((?:tamil|original\s+motion\s+picture\s+soundtrack|ost)\)/gi, '').trim() || rawFilmFromAlbum);
   const bestYear = parseYear(best.year) || parseYear(song?.year);
 
-  // Provider (album name + track list + title cue) counts as ONE independent source,
-  // and ONLY when backed by a passing track-list check OR a From "Film" cue matching the album's film name.
-  // Raw song.album text alone NEVER earns the provider source.
-  const hasTrackEvidence = best._trackListVerified === true;
-  const hasCueMatch = Boolean(cueFilm && filmNamesMatch(bestName, cueFilm));
-  const agreementSources = (hasTrackEvidence || hasCueMatch) ? ['provider'] : [];
-  if (hasTrackEvidence) reasons.push('track_list_verified');
+  // Count "provider" as an independent source ONLY when:
+  // (a) a real getAlbum track-list check passed AND the album is NOT a single-release, OR
+  // (b) the provider's album name matches the film name from the cue AND the album is NOT a single-release.
+  // A single-release album MUST NEVER become the displayed album.
+  const hasRealTrackList = best._trackListVerified === true;
+  const albumMatchesCueNotSingle = Boolean(!bestIsSingle && cueFilm && filmNamesMatch(bestName, cueFilm));
+  const providerCountsAsSource = Boolean(!bestIsSingle && (hasRealTrackList || albumMatchesCueNotSingle));
+
+  const agreementSources = providerCountsAsSource ? ['provider'] : [];
+  if (hasRealTrackList) reasons.push('track_list_verified');
   else reasons.push('missing_track_list_verification');
-  if (hasCueMatch) reasons.push('from_cue_matches_album');
+  if (bestIsSingle) reasons.push('single_release_album');
+  if (albumMatchesCueNotSingle) reasons.push('from_cue_matches_album');
   reasons.push('single_source_only');
 
   if (isOfficialLabel(best.label)) reasons.push('official_label');
 
   const resolved = {
-    albumId: best.albumId || best.id || null,
-    albumName: bestName || null,
-    filmName: best.filmName || bestName.replace(/\((?:tamil|original\s+motion\s+picture\s+soundtrack|ost)\)/gi, '').trim() || filmName,
+    albumId: bestIsSingle ? null : (best.albumId || best.id || null),
+    albumName: bestIsSingle ? null : (bestName || null),
+    filmName,
     year: bestYear,
     label: best.label || null,
-    artwork: best.artwork || best.image || song?.image || null,
+    artwork: bestIsSingle ? (song?.image || null) : (best.artwork || best.image || song?.image || null),
     status: 'unverified',
     agreementSources,
+    isSingleRelease: bestIsSingle,
+    trackListPassed: hasRealTrackList && !bestIsSingle,
     albumRuleVersion: ALBUM_RULE_VERSION,
     reasons,
     rejectedReasons,

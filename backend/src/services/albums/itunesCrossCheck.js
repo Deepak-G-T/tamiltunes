@@ -5,7 +5,7 @@
  * - Never blocks responses (background/lazy batching)
  * - No match is neutral ("itunes_no_match"); real match disagreeing on film name or year (>1) gives "conflict".
  */
-import { normalizeSongTitle, normalizeText, normalizeFilmName, filmNamesMatch, classifyCandidateRejection } from './canonicalAlbum.js';
+import { normalizeSongTitle, normalizeText, normalizeFilmName, filmNamesMatch, classifyCandidateRejection, isSingleReleaseAlbum } from './canonicalAlbum.js';
 
 export const ITUNES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_ITUNES_CALLS_PER_REQUEST = 3;
@@ -151,6 +151,7 @@ export function applyItunesCrossCheck(resolved, itunesMatch, song = null) {
 
   const resolvedFilm = resolved.filmName || resolved.albumName || '';
   const itunesFilm = itunesMatch.filmName || itunesMatch.albumName || '';
+  const itunesIsSingle = isSingleReleaseAlbum(itunesMatch.albumName, song, null);
   const filmMatches = Boolean(resolvedFilm && itunesFilm && filmNamesMatch(resolvedFilm, itunesFilm));
 
   if (filmMatches) {
@@ -159,29 +160,52 @@ export function applyItunesCrossCheck(resolved, itunesMatch, song = null) {
       : (resolved.year || itunesMatch.year || null);
     const yearUpdated = Boolean(resolved.year && itunesMatch.year && itunesMatch.year < resolved.year);
     const baseSources = Array.isArray(resolved.agreementSources) ? resolved.agreementSources : [];
+
+    // A single-release cue in the song's title + iTunes returning the SAME single counts as ONE source, not two!
+    if (resolved.isSingleRelease && itunesIsSingle) {
+      const singleSources = [...new Set([...baseSources, 'itunes_single'])];
+      return {
+        ...resolved,
+        year: earlierYear,
+        status: 'unverified',
+        agreementSources: singleSources,
+        reasons: [
+          ...(resolved.reasons || []),
+          'same_single_one_source',
+        ],
+      };
+    }
+
     const sources = [...new Set([...baseSources, 'itunes'])];
+    const twoAgree = sources.length >= 2;
+    const nextStatus = twoAgree
+      ? (resolved.isSingleRelease ? 'verified_film' : 'verified')
+      : resolved.status;
+
     return {
       ...resolved,
       year: earlierYear,
-      status: sources.length >= 2 ? 'verified' : resolved.status,
+      status: nextStatus,
       agreementSources: sources,
       reasons: [
-        ...(resolved.reasons || []).filter((r) => (sources.length >= 2 ? r !== 'single_source_only' : true)),
+        ...(resolved.reasons || []).filter((r) => (twoAgree ? r !== 'single_source_only' : true)),
         yearUpdated ? 'itunes_earlier_year' : 'itunes_confirmed',
       ],
     };
   }
 
-  // If primary is already a track-list-verified film album and iTunes returns a differently named non-OST album (e.g. "Mazhaiyum Naanum: Saaral"), treat as neutral
-  if ((resolved.status === 'verified' || (resolved.reasons || []).includes('track_list_verified')) && !looksLikeDifferentFilmSoundtrack(itunesMatch.albumName)) {
-    return {
-      ...resolved,
-      reasons: [...(resolved.reasons || []), 'itunes_no_match'],
-    };
-  }
+  // Flag mismatched film names across sources (e.g. "O.M: Operation Mole" vs "OM Chapter 1: Udhiram - The Blood Wood")
+  // as conflict, NEVER verified.
+  if (resolvedFilm && itunesFilm && !filmMatches) {
+    // Only treat as neutral if primary is a verified multi-track film album AND iTunes returned a non-OST mood/theme collection
+    const isVerifiedPrimary = resolved.trackListPassed === true || (resolved.reasons || []).includes('track_list_verified');
+    if (isVerifiedPrimary && !looksLikeDifferentFilmSoundtrack(itunesMatch.albumName) && !/\b(?:chapter|part|vol|ost|soundtrack|from)\b/i.test(String(itunesMatch.albumName || ''))) {
+      return {
+        ...resolved,
+        reasons: [...(resolved.reasons || []), 'itunes_no_match'],
+      };
+    }
 
-  const filmDisagrees = Boolean(resolvedFilm && itunesFilm && !filmMatches);
-  if (filmDisagrees) {
     return {
       ...resolved,
       status: 'conflict',

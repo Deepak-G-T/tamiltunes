@@ -67,8 +67,10 @@ export function attachStoredAlbumFields(song, now = Date.now()) {
   return {
     ...song,
     ...fields,
-    // Keep image as verified canonical artwork only when verified; otherwise song's own cover
-    image: fields.albumStatus === 'verified' && fields.albumArtwork ? fields.albumArtwork : (song.image || null),
+    // Keep image as verified canonical artwork only when verified/verified_film; otherwise song's own cover
+    image: (fields.albumStatus === 'verified' || fields.albumStatus === 'verified_film') && fields.albumArtwork
+      ? fields.albumArtwork
+      : (song.image || null),
   };
 }
 
