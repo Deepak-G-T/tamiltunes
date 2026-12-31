@@ -20,7 +20,7 @@ const isTest = (f) => /\.test\.|\/test\//.test(f);
 describe('web app: no browser storage for files or caches', () => {
   // Exclude admin CSV export and playlist-import missing-list TXT export (both non-media) from client media storage scan
   const files = walk(path.join(root, 'src')).filter(
-    (f) => /\.(js|jsx)$/.test(f) && !isTest(rel(f)) && rel(f) !== 'src/sw.js' && rel(f) !== 'src/pages/admin/AdminUsers.jsx' && rel(f) !== 'src/components/modals/PlaylistImportModal.jsx'
+    (f) => /\.(js|jsx)$/.test(f) && !isTest(rel(f)) && rel(f) !== 'src/sw.js' && rel(f) !== 'src/pages/admin/AdminUsers.jsx' && rel(f) !== 'src/components/modals/PlaylistImportModal.jsx' && rel(f) !== 'src/components/import/ImportFlow.jsx'
   );
   const FORBIDDEN = /\bcaches\s*\.|\bCacheStorage\b|\bindexedDB\b|\bIDBDatabase\b|\bshowSaveFilePicker\b|navigator\.storage\b|\bFileSystem\w*\b|<a[^>]*\sdownload\b|\.download\s*=/;
   it('no Cache API, IndexedDB, file system or download links outside the service worker', () => {
@@ -40,6 +40,11 @@ describe('web app: no browser storage for files or caches', () => {
     expect(importModalFile).toMatch(/\.download\s*=\s*`not_found_songs_.*\.txt`/);
     expect(importModalFile).toMatch(/data:text\/plain;charset=utf-8,/);
     expect(importModalFile).not.toMatch(/createObjectURL/);
+
+    const importFlowFile = read(path.join(root, 'src/components/import/ImportFlow.jsx'));
+    expect(importFlowFile).toMatch(/\.download\s*=\s*'unmatched-songs\.csv'/);
+    expect(importFlowFile).toMatch(/data:text\/csv;charset=utf-8,/);
+    expect(importFlowFile).not.toMatch(/createObjectURL/);
   });
 });
 

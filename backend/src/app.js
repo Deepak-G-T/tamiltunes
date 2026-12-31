@@ -33,6 +33,7 @@ import songReportRoutes from './routes/songReportRoutes.js';
 import discoveryRoutes from './routes/discoveryRoutes.js';
 import { getDiscoveryAiHealth } from './controllers/discoveryController.js';
 import appUpdateRoutes from './routes/appUpdateRoutes.js';
+import importRoutes from './routes/importRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -138,6 +139,7 @@ app.use('/api', loginGate, relatedRoutes);
 app.use('/api/me', loginGate, meRoutes);
 app.use('/api/home', loginGate, homeRoutes);
 app.use('/api/discovery', loginGate, discoveryRoutes);
+app.use('/api/import', loginGate, importRoutes);
 app.use('/api/profile', loginGate, profileRoutes);
 app.use('/api/users', loginGate, userRoutes);
 app.use('/api/theme', loginGate, themeRoutes);

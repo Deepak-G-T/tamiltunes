@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { db } from '../prisma/client.js';
+import { songGroupKey } from '../services/dedupe/songGroups.js';
 
 export const createPlaylistSchema = z.object({
   name: z.string().min(1, 'Playlist name is required').max(100),
@@ -24,6 +25,23 @@ export const addSongSchema = z.object({
   image: z.string().optional(),
   duration: z.number().optional(),
   streamUrl: z.string().optional()
+});
+
+export const bulkAddSongsSchema = z.object({
+  songs: z
+    .array(
+      z.object({
+        songId: z.string().min(1).max(200),
+        title: z.string().min(1).max(300).optional(),
+        artist: z.string().max(300).optional(),
+        album: z.string().max(300).optional(),
+        image: z.string().max(1000).optional(),
+        duration: z.number().finite().nonnegative().optional(),
+        streamUrl: z.string().max(2000).optional()
+      })
+    )
+    .min(1, 'At least one song is required')
+    .max(300, 'Maximum 300 songs per bulk request')
 });
 
 export const getPlaylists = async (req, res, next) => {
@@ -216,6 +234,97 @@ export const addSongToPlaylist = async (req, res, next) => {
     res.status(201).json({
       success: true,
       item
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const bulkAddSongsToPlaylist = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { songs } = req.body;
+
+    const playlist = await db.playlist.findUnique({
+      where: { id },
+      include: { songs: { include: { song: true } } }
+    });
+    if (!playlist) {
+      return res.status(404).json({ success: false, message: 'Playlist not found' });
+    }
+    if (playlist.userId !== req.user.id) {
+      return res.status(403).json({ success: false, message: 'Not authorized to modify this playlist' });
+    }
+
+    const result = await db.$transaction(async (tx) => {
+      const existingIds = new Set();
+      const existingGroupKeys = new Set();
+      for (const ps of playlist.songs || []) {
+        if (ps.songId) existingIds.add(ps.songId);
+        const s = ps.song || { id: ps.songId };
+        const gk = songGroupKey(s);
+        if (gk) existingGroupKeys.add(gk);
+      }
+
+      let added = 0;
+      let skipped = 0;
+      let nextPosition = (playlist.songs || []).length;
+
+      for (const entry of songs) {
+        const songId = entry.songId;
+        const gk = songGroupKey({
+          id: songId,
+          title: entry.title || '',
+          artist: entry.artist || ''
+        });
+
+        if (existingIds.has(songId) || (gk && existingGroupKeys.has(gk))) {
+          skipped++;
+          continue;
+        }
+
+        if (entry.title) {
+          await tx.song.upsert({
+            where: { id: songId },
+            create: {
+              id: songId,
+              title: entry.title,
+              artist: entry.artist || 'Tamil Artist',
+              album: entry.album,
+              image: entry.image,
+              duration: entry.duration || 210,
+              streamUrl: entry.streamUrl,
+              isPlayable: true
+            },
+            update: {
+              title: entry.title,
+              artist: entry.artist || 'Tamil Artist',
+              album: entry.album,
+              image: entry.image
+            }
+          });
+        }
+
+        await tx.playlistSong.create({
+          data: {
+            playlistId: id,
+            songId,
+            position: nextPosition++
+          }
+        });
+
+        existingIds.add(songId);
+        if (gk) existingGroupKeys.add(gk);
+        added++;
+      }
+
+      return { added, skipped };
+    });
+
+    res.status(201).json({
+      success: true,
+      added: result.added,
+      skipped: result.skipped
     });
   } catch (err) {
     next(err);

@@ -9,6 +9,8 @@ import { cleanSearchTitle, detectLanguage, normalizeSearchLang } from './searchH
 import { ProviderError } from './providerResilience.js';
 import { isCompilationAlbumName, isValidSongArtworkUrl, mergeMetadataFieldByField } from './songMetadata.js';
 import { isSameSong, releaseRank } from '../related/identity.js';
+import { collapseSongGroups } from '../dedupe/songGroups.js';
+import { rerankSongs, suggestDidYouMean } from '../search/matcher.js';
 
 const inflightSearchRequests = new Map();
 
@@ -408,6 +410,17 @@ export class MusicProviderManager {
         provider: this.providerName,
         kind: this.activeProvider?._lastError?.kind || 'circuit_open',
       });
+    }
+
+    if (result.songs.length > 0) {
+      const collapsed = collapseSongGroups(result.songs).map(({ best, others }) => ({
+        ...best,
+        ...(others.length > 0 ? { otherVersions: others } : {}),
+      }));
+      const ranked = rerankSongs(query, collapsed);
+      result.songs = ranked.map((r) => r.song);
+      const didYouMean = suggestDidYouMean(query, ranked);
+      if (didYouMean) result.didYouMean = didYouMean;
     }
 
     musicCache.set(cacheKey, result, 180);

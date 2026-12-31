@@ -7,10 +7,12 @@ import {
   updatePlaylist,
   deletePlaylist,
   addSongToPlaylist,
+  bulkAddSongsToPlaylist,
   removeSongFromPlaylist,
   createPlaylistSchema,
   updatePlaylistSchema,
-  addSongSchema
+  addSongSchema,
+  bulkAddSongsSchema
 } from '../controllers/playlistController.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
@@ -41,6 +43,7 @@ router.post('/import/commit', requireAuth, playlistImportLimiter, validateBody(c
 router.get('/:id', optionalAuth, getPlaylistById);
 router.put('/:id', requireAuth, validateBody(updatePlaylistSchema), updatePlaylist);
 router.delete('/:id', requireAuth, deletePlaylist);
+router.post('/:id/songs/bulk', requireAuth, playlistBulkLimiter, validateBody(bulkAddSongsSchema), bulkAddSongsToPlaylist);
 router.post('/:id/songs', requireAuth, validateBody(addSongSchema), addSongToPlaylist);
 router.delete('/:id/songs/:songId', requireAuth, removeSongFromPlaylist);
 

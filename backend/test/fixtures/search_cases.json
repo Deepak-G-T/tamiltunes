@@ -1,0 +1,42 @@
+[
+  {
+    "query": "vaathi comming",
+    "expected": { "title": "Vaathi Coming", "artist": "Anirudh Ravichander", "status": "confirmed_from_common_spelling" }
+  },
+  {
+    "query": "veezha veera",
+    "expected": { "title": "to be confirmed by owner", "artist": "to be confirmed by owner", "status": "to be confirmed by owner" }
+  },
+  {
+    "query": "kolavari di",
+    "expected": { "title": "Why This Kolaveri Di", "artist": "Dhanush", "status": "to be confirmed by owner" }
+  },
+  {
+    "query": "enjoy enjaami",
+    "expected": { "title": "Enjoy Enjaami", "artist": "Dhee", "status": "to be confirmed by owner" }
+  },
+  {
+    "query": "rowdy baby",
+    "expected": { "title": "Rowdy Baby", "artist": "Dhanush", "status": "to be confirmed by owner" }
+  },
+  {
+    "query": "vaseegara",
+    "expected": { "title": "Vaseegara", "artist": "Bombay Jayashri", "status": "to be confirmed by owner" }
+  },
+  {
+    "query": "munbe vaa",
+    "expected": { "title": "Munbe Vaa", "artist": "Shreya Ghoshal", "status": "to be confirmed by owner" }
+  },
+  {
+    "query": "kannana kanne",
+    "expected": { "title": "Kannana Kanne", "artist": "Sid Sriram", "status": "to be confirmed by owner" }
+  },
+  {
+    "query": "kadhal rojave",
+    "expected": { "title": "Kadhal Rojave", "artist": "S. P. Balasubrahmanyam", "status": "to be confirmed by owner" }
+  },
+  {
+    "query": "oru naal koothu",
+    "expected": { "title": "to be confirmed by owner", "artist": "to be confirmed by owner", "status": "to be confirmed by owner" }
+  }
+]

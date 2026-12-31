@@ -24,6 +24,8 @@ const ArtistDetail = lazy(() => import('./pages/ArtistDetail'));
 const PlaylistDetail = lazy(() => import('./pages/PlaylistDetail'));
 const Favorites = lazy(() => import('./pages/Favorites'));
 const History = lazy(() => import('./pages/History'));
+const Library = lazy(() => import('./pages/Library'));
+const Import = lazy(() => import('./pages/Import'));
 const Login = lazy(() => import('./pages/Login'));
 const Profile = lazy(() => import('./pages/Profile'));
 const UserProfile = lazy(() => import('./pages/UserProfile'));
@@ -99,6 +101,8 @@ function App() {
                   <Route path="playlist/:id" element={<PlaylistDetail />} />
                   <Route path="favorites" element={<Favorites />} />
                   <Route path="history" element={<History />} />
+                <Route path="library" element={<Library />} />
+                <Route path="import" element={<Import />} />
                   <Route path="profile" element={<Profile />} />
                   <Route path="wrapped" element={<Wrapped />} />
                   <Route path="welcome" element={<Welcome />} />

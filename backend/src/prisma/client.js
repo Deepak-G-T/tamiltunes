@@ -622,6 +622,10 @@ class InMemoryDb {
       return { count: before - this._moodSessions.length };
     },
   };
+
+  async $transaction(fn) {
+    return fn(this);
+  }
 }
 
 const fallbackDb = new InMemoryDb();
