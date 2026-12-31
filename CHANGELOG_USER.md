@@ -1,5 +1,14 @@
 # TamilTunes Release Notes
 
+## 1.0.85
+
+### Performance & Background Stability
+- Memoized SongCard and its version sorting to cut unnecessary re-renders across Home and Library lists
+- Enabled async image decoding on CoverImage and FeaturedHero and eliminated cascading image error-reset renders
+- Paused the Featured Hero carousel timer while the app is backgrounded or screen-locked to save battery
+- Normalized GET request deduplication keys so equivalent parameter orders share one in-flight request
+- Cleaned up dev notification timer leaks in NativeMediaControls
+
 ## 1.0.84
 
 ### Cleaner Recommendations & Faster Home Refresh

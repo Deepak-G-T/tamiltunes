@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import { Play, Pause, Heart, Plus, MoreHorizontal, Video, ChevronDown, ChevronUp } from 'lucide-react';
 import { useAudio } from '../../context/AudioContext';
 import Equalizer from '../common/Equalizer';
@@ -67,7 +67,10 @@ const SongCard = ({ song, playlist, radio = false, showLanguage = false, onAddTo
   const playable = song.isPlayable !== false && Boolean(song.streamUrl || song.source === 'youtube' || song.videoId);
   const [showVersions, setShowVersions] = useState(false);
   const [showAllVersions, setShowAllVersions] = useState(false);
-  const { visible: visibleVersions, hidden: hiddenVersions, all: allVersions } = partitionOtherVersions(song.otherVersions);
+  const { visible: visibleVersions, hidden: hiddenVersions, all: allVersions } = useMemo(
+    () => partitionOtherVersions(song.otherVersions),
+    [song.otherVersions]
+  );
   const { handlers, guardClick } = useLongPress(() => {
     if (!playable) return;
     haptic(15);
@@ -296,4 +299,4 @@ const SongCard = ({ song, playlist, radio = false, showLanguage = false, onAddTo
   );
 };
 
-export default SongCard;
+export default memo(SongCard);

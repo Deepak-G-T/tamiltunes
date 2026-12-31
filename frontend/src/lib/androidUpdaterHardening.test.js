@@ -136,13 +136,13 @@ describe('Android auto-update hardening contract', () => {
     expect(formatUpdateStatus('cancelled')).toBe('Cancelled');
   });
 
-  it('build.gradle targets com.tamiltunes.app v1.0.84 (10084) and CHANGELOG_USER.md has 1.0.84 notes', () => {
+  it('build.gradle targets com.tamiltunes.app v1.0.85 (10085) and CHANGELOG_USER.md has 1.0.85 notes', () => {
     const gradle = fs.readFileSync(path.join(root, 'android/app/build.gradle'), 'utf8');
     expect(gradle).toContain('applicationId "com.tamiltunes.app"');
-    expect(gradle).toContain('?: "10084"');
-    expect(gradle).toContain('?: "1.0.84"');
+    expect(gradle).toContain('?: "10085"');
+    expect(gradle).toContain('?: "1.0.85"');
 
     const changelog = fs.readFileSync(path.join(root, '..', 'CHANGELOG_USER.md'), 'utf8');
-    expect(changelog).toContain('## 1.0.84');
+    expect(changelog).toContain('## 1.0.85');
   });
 });

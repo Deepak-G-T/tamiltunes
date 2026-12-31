@@ -35,7 +35,11 @@ const NativeMediaControls = () => {
   const [showPermissionPrompt, setShowPermissionPrompt] = useState(false);
   const [showDeniedHint, setShowDeniedHint] = useState(false);
   const [devToast, setDevToast] = useState('');
+  const devToastTimer = useRef(null);
   const checkedPermission = useRef(false);
+  useEffect(() => () => {
+    if (devToastTimer.current) clearTimeout(devToastTimer.current);
+  }, []);
 
   const ensure = useCallback(async () => {
     if (!plugin.current) {
@@ -149,7 +153,8 @@ const NativeMediaControls = () => {
         console.warn('[NativeMediaControls] Failed to update media controls:', err?.message || err);
         if (import.meta.env.DEV) {
           setDevToast(`[Dev] MediaControls: ${err?.message || 'Update failed'}`);
-          setTimeout(() => setDevToast(''), 4000);
+          if (devToastTimer.current) clearTimeout(devToastTimer.current);
+          devToastTimer.current = setTimeout(() => setDevToast(''), 4000);
         }
       }
     };

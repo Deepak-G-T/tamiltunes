@@ -249,13 +249,24 @@ api.interceptors.response.use(
   }
 );
 
+export function buildGetDedupeKey(url, params) {
+  if (!params || typeof params !== 'object') return `${url}::{}`;
+  const sorted = Object.keys(params)
+    .sort()
+    .reduce((acc, k) => {
+      if (params[k] !== undefined) acc[k] = params[k];
+      return acc;
+    }, {});
+  return `${url}::${JSON.stringify(sorted)}`;
+}
+
 // Deduplicate concurrent identical GET requests (when no caller signal is attached)
 const rawGet = api.get.bind(api);
 api.get = (url, config = {}) => {
   if (config?.signal || config?.skipDedupe) {
     return rawGet(url, config);
   }
-  const key = `${url}::${JSON.stringify(config?.params || {})}`;
+  const key = buildGetDedupeKey(url, config?.params);
   if (inFlightGets.has(key)) {
     return inFlightGets.get(key);
   }

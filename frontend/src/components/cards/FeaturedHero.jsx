@@ -45,17 +45,36 @@ const FeaturedHero = ({ song, slides: slidesProp, playlist }) => {
   const active = slides[safeIndex] || null;
   const rgb = useCoverColor(active?.image, active?.id);
 
-  // Restrained auto-advance; pauses on interaction and respects prefers-reduced-motion
+  // Restrained auto-advance; pauses on interaction, when backgrounded, and respects prefers-reduced-motion
   useEffect(() => {
     if (paused || slides.length <= 1) return undefined;
     const reduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduced) return undefined;
-    const timer = setInterval(() => {
-      setIndex((i) => (i + 1) % slides.length);
-    }, 8000);
-    return () => clearInterval(timer);
+    let timer = null;
+    const startTimer = () => {
+      if (timer || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return;
+      timer = setInterval(() => {
+        setIndex((i) => (i + 1) % slides.length);
+      }, 8000);
+    };
+    const stopTimer = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') startTimer();
+      else stopTimer();
+    };
+    startTimer();
+    document?.addEventListener?.('visibilitychange', onVis);
+    return () => {
+      stopTimer();
+      document?.removeEventListener?.('visibilitychange', onVis);
+    };
   }, [paused, slides.length]);
 
   if (!active) return null;
@@ -97,6 +116,7 @@ const FeaturedHero = ({ song, slides: slidesProp, playlist }) => {
         src={active.image || HERO_FALLBACK}
         alt=""
         fetchPriority="high"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={(e) => {
           e.currentTarget.onerror = null;
