@@ -1,0 +1,17 @@
+{
+  "packageName": "com.tamiltunes.app",
+  "channel": "production",
+  "versionName": "1.0.82",
+  "versionCode": 10082,
+  "minSupportedVersionCode": 10081,
+  "mandatory": false,
+  "downloadUrl": "https://github.com/Deepak-G-T/tamiltunes/releases/download/v1.0.82/app-release.apk",
+  "sha256": "992a5d8fda1638d66a8418aa1b945269a667008b9a4e0e248cc3e0e75b80a645",
+  "size": 6547565,
+  "releaseNotes": [
+    "Hardened Android in-app auto-updater with backend-first version checks",
+    "Enforced non-dismissible sheet for mandatory updates",
+    "Verified APK package ID, version code, and signing certificate before install",
+    "Includes Mobile UI V4, Lyrics V2, Player UI V3, Library redesign, and Spotify playlist import"
+  ]
+}
