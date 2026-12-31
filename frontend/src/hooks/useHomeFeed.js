@@ -6,11 +6,14 @@ import { getPreferredLanguages } from '../lib/taste';
 const TAB_PARAM = { '90s': 'nineties', '2000s': 'twoThousands' };
 const RESUME_STALE_MS = 5 * 60 * 1000;
 
-const feedCacheKey = (userId) => `tamiltunes_home_feed_v1_${userId || 'guest'}_all`;
+const feedCacheKey = (userId) => `tamiltunes_home_feed_v2_${userId || 'guest'}_all`;
+const legacyFeedCacheKey = (userId) => `tamiltunes_home_feed_v1_${userId || 'guest'}_all`;
 
 function readCachedFeed(tab, userId) {
   if (tab !== 'all' || typeof window === 'undefined') return null;
   try {
+    // Drop legacy pre-filter v1 cache so stale trending-version cards cannot persist after upgrade
+    window.localStorage?.removeItem(legacyFeedCacheKey(userId));
     const raw = window.localStorage?.getItem(feedCacheKey(userId));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
@@ -99,24 +102,34 @@ export function useHomeFeed({ tab, ready, excludeIds, artists = [], userId = 'gu
     return () => { gen.current += 1; };
   }, [tab, ready, retryTick, userId]);
 
-  // Refresh stale content safely when app resumes or when server recovers / user retries
+  // Refresh stale content safely when app resumes, reconnects, or when server recovers / user retries
   useEffect(() => {
     if (typeof document === 'undefined' && typeof window === 'undefined') return undefined;
-    const onVis = () => {
-      if (document.visibilityState !== 'visible') return;
+    const isStaleNow = () => {
       const ts = latest.current.generatedAt ? Date.parse(latest.current.generatedAt) : 0;
-      if (ts && Date.now() - ts > RESUME_STALE_MS) {
+      return !ts || Date.now() - ts > RESUME_STALE_MS || latest.current.stale || latest.current.status === 'error';
+    };
+    const refreshIfStale = () => {
+      if (isStaleNow()) {
+        visit.current = newVisit();
         setRetryTick((n) => n + 1);
       }
     };
+    const onVis = () => {
+      if (document.visibilityState !== 'visible') return;
+      refreshIfStale();
+    };
     const onRetryOrRecover = () => {
+      visit.current = newVisit();
       setRetryTick((n) => n + 1);
     };
     document?.addEventListener?.('visibilitychange', onVis);
+    window?.addEventListener?.('online', refreshIfStale);
     window?.addEventListener?.('tamiltunes:server-retry', onRetryOrRecover);
     window?.addEventListener?.('tamiltunes:server-recovered', onRetryOrRecover);
     return () => {
       document?.removeEventListener?.('visibilitychange', onVis);
+      window?.removeEventListener?.('online', refreshIfStale);
       window?.removeEventListener?.('tamiltunes:server-retry', onRetryOrRecover);
       window?.removeEventListener?.('tamiltunes:server-recovered', onRetryOrRecover);
     };

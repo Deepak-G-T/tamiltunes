@@ -81,4 +81,31 @@ describe('useHomeFeed error, retry, and stale-data handling', () => {
     const secRes = await api.get('/home/section/trending');
     expect(secRes.data.section.items[0].id).toBe('s2');
   });
+
+  it('uses v2 Home cache key and clears legacy v1 pre-filter cache on read', () => {
+    const store = new Map([
+      ['tamiltunes_home_feed_v1_u_test_all', JSON.stringify({ sections: [{ id: 'trending', items: [{ id: 'saavn_f3QFNdzF' }] }] })],
+    ]);
+    const prevWin = globalThis.window;
+    globalThis.window = {
+      localStorage: {
+        getItem: (k) => store.get(k) ?? null,
+        setItem: (k, v) => store.set(k, v),
+        removeItem: (k) => store.delete(k),
+      },
+    };
+    try {
+      api.get.mockResolvedValue({ data: { success: true, sections: [] } });
+      let captured;
+      const Probe = () => {
+        captured = useHomeFeed({ tab: 'all', ready: true, excludeIds: [], userId: 'u_test' });
+        return React.createElement('div', null, captured.status);
+      };
+      renderToStaticMarkup(React.createElement(Probe));
+      expect(store.has('tamiltunes_home_feed_v1_u_test_all')).toBe(false);
+      expect(captured.status).toBe('loading');
+    } finally {
+      globalThis.window = prevWin;
+    }
+  });
 });

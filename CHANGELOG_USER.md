@@ -1,5 +1,12 @@
 # TamilTunes Release Notes
 
+## 1.0.84
+
+### Cleaner Recommendations & Faster Home Refresh
+- Upgraded Home feed cache to clear stale pre-filter recommendations automatically without affecting login, playlists, or favourites
+- Automatically refreshes stale Home recommendations when resuming the app or reconnecting online
+- Benefits from server-side filtering that removes short clips and trending-version snippets while keeping full-length original songs
+
 ## 1.0.83
 
 ### Android Update Experience & Smart Notifications
