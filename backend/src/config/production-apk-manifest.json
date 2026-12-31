@@ -1,17 +1,18 @@
 {
   "packageName": "com.tamiltunes.app",
   "channel": "production",
-  "versionName": "1.0.82",
-  "versionCode": 10082,
+  "versionName": "1.0.83",
+  "versionCode": 10083,
   "minSupportedVersionCode": 10081,
   "mandatory": false,
-  "downloadUrl": "https://github.com/Deepak-G-T/tamiltunes/releases/download/v1.0.82/app-release.apk",
-  "sha256": "992a5d8fda1638d66a8418aa1b945269a667008b9a4e0e248cc3e0e75b80a645",
-  "size": 6547565,
+  "downloadUrl": "https://github.com/Deepak-G-T/tamiltunes/releases/download/v1.0.83/app-release.apk",
+  "sha256": "3bee4d1cdddd2af0b9ef6899bc097c16968020a999c754bd698a991aefa0a7a5",
+  "size": 6550989,
   "releaseNotes": [
-    "Hardened Android in-app auto-updater with backend-first version checks",
-    "Enforced non-dismissible sheet for mandatory updates",
-    "Verified APK package ID, version code, and signing certificate before install",
-    "Includes Mobile UI V4, Lyrics V2, Player UI V3, Library redesign, and Spotify playlist import"
+    "Improved in-app download progress with downloaded/total size, checksum verification status, and cancel control",
+    "Added quiet, deduplicated update notifications that never interrupt active playback and open the update sheet when tapped",
+    "Added local Update History in Profile showing installed version, latest version, last check, release notes, and recent status",
+    "Preserved strict APK package, version, downgrade, and signing certificate verification before install",
+    "Preserved validated manifest download URLs for production in-app downloads"
   ]
 }
