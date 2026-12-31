@@ -1,7 +1,12 @@
 package com.tamiltunes.app;
 
+import android.Manifest;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
@@ -11,6 +16,9 @@ import android.os.Build;
 import android.os.StatFs;
 import android.provider.Settings;
 
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSObject;
@@ -29,6 +37,7 @@ import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.security.MessageDigest;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * In-app update for the Android app (the only code in the app that downloads a file, and the only file it ever stores).
@@ -51,8 +60,14 @@ public class AppUpdaterPlugin extends Plugin {
     private static final String DIR_NAME = "updates";
     private static final String APK_NAME = "TamilTunes-update.apk";
     private static final String PART_NAME = "TamilTunes-update.apk.part";
+    private static final String UPDATE_CHANNEL_ID = "tamiltunes_updates";
+    private static final int UPDATE_NOTIFICATION_ID = 41083;
+    private static final String PREFS_NAME = "tamiltunes_update_prefs";
+    private static final String PREF_LAST_NOTIFIED_CODE = "last_notified_version_code";
+    static final String EXTRA_OPEN_UPDATE_SHEET = "open_update_sheet";
 
     private volatile boolean cancelled = false;
+    private final AtomicBoolean downloading = new AtomicBoolean(false);
 
     /** Thrown with one of the error codes. */
     private static final class UpdateException extends Exception {
@@ -178,6 +193,7 @@ public class AppUpdaterPlugin extends Plugin {
         final String expected = call.getString("sha256") == null ? "" : call.getString("sha256").toLowerCase();
         final long expectedSize = call.getLong("size") == null ? 0L : call.getLong("size");
         if (url == null || !expected.matches("[0-9a-f]{64}")) { call.reject("not_allowed", "not_allowed"); return; }
+        if (!downloading.compareAndSet(false, true)) { call.reject("busy", "busy"); return; }
         cancelled = false;
         File dir = updatesDir();
         File part = new File(dir, PART_NAME);
@@ -214,6 +230,7 @@ public class AppUpdaterPlugin extends Plugin {
                         JSObject p = new JSObject();
                         p.put("received", received);
                         p.put("total", total);
+                        p.put("phase", "downloading");
                         notifyListeners("progress", p);
                     }
                 }
@@ -221,12 +238,18 @@ public class AppUpdaterPlugin extends Plugin {
                 out.close();
                 in.close();
             }
+            JSObject verifying = new JSObject();
+            verifying.put("received", received);
+            verifying.put("total", total);
+            verifying.put("phase", "verifying");
+            notifyListeners("progress", verifying);
             String actual = hex(md.digest());
             if (!actual.equals(expected)) throw new UpdateException("hash_mismatch");
             if (!part.renameTo(apk)) throw new UpdateException("failed");
             JSObject done = new JSObject();
             done.put("received", received);
             done.put("total", total);
+            done.put("phase", "verified");
             notifyListeners("progress", done);
             JSObject ret = new JSObject();
             ret.put("bytes", received);
@@ -239,6 +262,7 @@ public class AppUpdaterPlugin extends Plugin {
             call.reject(code, code);
         } finally {
             if (c != null) c.disconnect();
+            downloading.set(false);
         }
     }
 
@@ -353,5 +377,116 @@ public class AppUpdaterPlugin extends Plugin {
         File[] files = dir.listFiles();
         if (files != null) { for (File f : files) f.delete(); }
         call.resolve();
+    }
+
+    private void ensureUpdateChannel(Context ctx) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null || nm.getNotificationChannel(UPDATE_CHANNEL_ID) != null) return;
+        NotificationChannel ch = new NotificationChannel(
+                UPDATE_CHANNEL_ID,
+                "App updates",
+                NotificationManager.IMPORTANCE_LOW
+        );
+        ch.setDescription("Quiet notifications when a new TamilTune version is available.");
+        ch.setShowBadge(false);
+        nm.createNotificationChannel(ch);
+    }
+
+    @PluginMethod
+    public void notifyUpdate(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            String versionName = call.getString("versionName", "");
+            long versionCode = call.getLong("versionCode") == null ? 0L : call.getLong("versionCode");
+            boolean mandatory = Boolean.TRUE.equals(call.getBoolean("mandatory", false));
+            JSObject ret = new JSObject();
+
+            if (versionName == null || versionName.isEmpty() || versionCode <= 0) {
+                ret.put("shown", false);
+                ret.put("reason", "invalid_version");
+                call.resolve(ret);
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                ret.put("shown", false);
+                ret.put("reason", "permission_denied");
+                call.resolve(ret);
+                return;
+            }
+            if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) {
+                ret.put("shown", false);
+                ret.put("reason", "permission_denied");
+                call.resolve(ret);
+                return;
+            }
+
+            SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            long lastNotified = prefs.getLong(PREF_LAST_NOTIFIED_CODE, 0L);
+            if (lastNotified >= versionCode) {
+                ret.put("shown", false);
+                ret.put("reason", "already_notified");
+                call.resolve(ret);
+                return;
+            }
+
+            ensureUpdateChannel(ctx);
+            Intent launch = new Intent(ctx, MainActivity.class);
+            launch.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            launch.putExtra(EXTRA_OPEN_UPDATE_SHEET, true);
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getActivity(ctx, UPDATE_NOTIFICATION_ID, launch, piFlags);
+
+            String title = mandatory
+                    ? "TamilTune " + versionName + " required"
+                    : "TamilTune " + versionName + " available";
+            String body = "Tap to review release notes and update safely.";
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, UPDATE_CHANNEL_ID)
+                    .setSmallIcon(ctx.getApplicationInfo().icon)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setAutoCancel(true)
+                    .setOnlyAlertOnce(true)
+                    .setSilent(true)
+                    .setPriority(NotificationCompat.PRIORITY_LOW)
+                    .setContentIntent(pi);
+
+            NotificationManagerCompat.from(ctx).notify(UPDATE_NOTIFICATION_ID, builder.build());
+            prefs.edit().putLong(PREF_LAST_NOTIFIED_CODE, versionCode).apply();
+            ret.put("shown", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            JSObject ret = new JSObject();
+            ret.put("shown", false);
+            ret.put("reason", "failed");
+            call.resolve(ret);
+        }
+    }
+
+    @PluginMethod
+    public void consumePendingUpdateOpen(PluginCall call) {
+        boolean shouldOpen = false;
+        if (getActivity() != null && getActivity().getIntent() != null) {
+            Intent intent = getActivity().getIntent();
+            if (intent.getBooleanExtra(EXTRA_OPEN_UPDATE_SHEET, false)) {
+                shouldOpen = true;
+                intent.removeExtra(EXTRA_OPEN_UPDATE_SHEET);
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("open", shouldOpen);
+        call.resolve(ret);
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_OPEN_UPDATE_SHEET, false)) {
+            intent.removeExtra(EXTRA_OPEN_UPDATE_SHEET);
+            JSObject data = new JSObject();
+            data.put("open", true);
+            notifyListeners("openUpdateSheet", data);
+        }
     }
 }

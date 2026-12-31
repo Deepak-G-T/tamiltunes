@@ -1,5 +1,21 @@
 # TamilTunes Release Notes
 
+## 1.0.83
+
+### Android Update Experience & Smart Notifications
+- Improved in-app download progress with downloaded/total size, checksum verification status, and cancel control
+- Added quiet, deduplicated update notifications that never interrupt active playback and open the update sheet when tapped
+- Added local Update History in Profile showing installed version, latest version, last check, release notes, and recent status
+- Preserved strict APK package, version, downgrade, and signing certificate verification before install
+- Preserved validated manifest download URLs for production in-app downloads
+
+## 1.0.82
+
+### Hardened Auto-Updater
+- Backend-first production version checks via `/api/app/version` with strict manifest validation
+- Non-dismissible update sheet for mandatory updates
+- Package ID, version code, and signing certificate verification before Android install
+
 ## 1.0.81
 
 ### Session & Connection Recovery

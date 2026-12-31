@@ -96,6 +96,9 @@ export function parseVersionInfo(raw) {
   if (j.mandatory !== undefined) {
     info.mandatory = Boolean(j.mandatory);
   }
+  if (typeof j.downloadUrl === 'string' && isDirectApkDownloadUrl(j.downloadUrl)) {
+    info.downloadUrl = j.downloadUrl;
+  }
   return { ok: true, info };
 }
 
@@ -144,6 +147,7 @@ export function updateErrorMessage(code) {
     case 'invalid_apk': return 'The downloaded APK file is invalid or corrupted and was deleted.';
     case 'not_allowed': return 'The update address is not allowed.';
     case 'cancelled': return 'Update cancelled.';
+    case 'busy': return 'An update download is already in progress.';
     case 'need_permission': return 'Allow TamilTunes to install apps, then tap Update now again.';
     case 'bad_channel': return 'Update metadata did not match this release channel.';
     case 'bad_json': case 'bad_version_code': case 'bad_version_name': case 'bad_hash': case 'bad_size': return 'Unable to check for updates. The update information is not valid.';
@@ -153,10 +157,34 @@ export function updateErrorMessage(code) {
 }
 
 /** The quiet automatic check: native app only, at most every 12 hours, never while music plays. */
-export function shouldAutoCheck({ native, lastChecked, now = Date.now(), isPlaying }) {
+export const shouldAutoCheck = ({ native, lastChecked, now = Date.now(), isPlaying }) => {
   if (!native || isPlaying) return false;
   const last = Number(lastChecked);
   return !Number.isFinite(last) || last <= 0 || now - last >= AUTO_CHECK_MS || last > now;
+};
+
+/** Smart update notification gate: native only, never while music plays, never repeat the same versionCode. */
+export function shouldNotifyUpdate({ native, versionCode, lastNotifiedCode = 0, isPlaying = false }) {
+  if (!native || isPlaying) return false;
+  const v = whole(versionCode);
+  const last = whole(lastNotifiedCode);
+  if (!Number.isInteger(v) || v <= 0) return false;
+  if (Number.isInteger(last) && last >= v) return false;
+  return true;
+}
+
+export const UPDATE_HISTORY_LIMIT = 10;
+
+export function formatUpdateStatus(status) {
+  switch (status) {
+    case 'checked_latest': return 'Up to date';
+    case 'available': return 'Update available';
+    case 'downloaded': return 'Verified & ready';
+    case 'install_opened': return 'Installer opened';
+    case 'cancelled': return 'Cancelled';
+    case 'failed': return 'Failed';
+    default: return 'Checked';
+  }
 }
 
 export const formatBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);

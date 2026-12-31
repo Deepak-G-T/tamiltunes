@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronUp, History, Loader2, RefreshCw } from 'lucide-react';
 import { useAudio } from '../../context/AudioContext';
 import { isNativeApp } from '../../lib/platform';
-import { describeLastChecked, isMandatoryUpdate, updateErrorMessage } from '../../lib/appUpdate';
+import { describeLastChecked, formatUpdateStatus, isMandatoryUpdate, updateErrorMessage } from '../../lib/appUpdate';
 import { RELEASE_CHANNEL } from '../../config/app';
-import { getInstalled, runUpdateCheck } from '../../lib/updater';
+import { consumePendingUpdateOpen, getInstalled, runUpdateCheck, subscribeOpenUpdateSheet } from '../../lib/updater';
 import { useUpdateState } from '../../lib/updateState';
 import UpdateSheet from './UpdateSheet';
 
-/** Profile: "Version 1.0.0" and a "Check for updates" button. Only inside the Android app (nothing on the website or the PWA). */
+/** Profile: "Version 1.0.x", "Check for updates", and collapsible local Update History. Only inside the Android app. */
 const AppUpdateCardInner = () => {
   const { showToast } = useAudio();
   const saved = useUpdateState();
@@ -17,13 +17,19 @@ const AppUpdateCardInner = () => {
   const [checkedStatus, setCheckedStatus] = useState(''); // '' | 'latest' | 'available' | 'error'
   const [error, setError] = useState('');
   const [sheet, setSheet] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
 
-  useEffect(() => { getInstalled().then(setInstalled).catch(() => {}); }, []);
+  useEffect(() => {
+    getInstalled().then(setInstalled).catch(() => {});
+    consumePendingUpdateOpen().then((open) => { if (open) setSheet(true); });
+    return subscribeOpenUpdateSheet(() => setSheet(true));
+  }, []);
 
   const installedCode = installed?.versionCode ?? saved.installedCode ?? 0;
   const sameChannel = !saved.channel || saved.channel === RELEASE_CHANNEL;
   const latest = sameChannel && saved.latest && saved.latest.versionCode > installedCode ? saved.latest : null;
   const required = Boolean(latest && isMandatoryUpdate(installedCode, latest));
+  const history = Array.isArray(saved.history) ? saved.history : [];
 
   const check = async () => {
     if (checking) return;
@@ -47,7 +53,7 @@ const AppUpdateCardInner = () => {
   };
 
   return (
-    <section aria-label="App version" data-testid="app-update-card" className="mt-4 rounded-xl bg-black/30 px-4 py-3">
+    <section aria-label="App version" data-testid="app-update-card" className="mt-4 rounded-xl bg-black/30 border border-white/5 px-4 py-3">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-white" data-testid="app-version">Version {installed?.versionName || '…'}</p>
@@ -60,9 +66,9 @@ const AppUpdateCardInner = () => {
         </button>
       </div>
       {latest && !checking && (
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-brand-500/10 border border-brand-500/30 px-3 py-2">
-          <div className="text-xs text-zinc-200 space-y-0.5">
-            <p className="font-semibold text-brand-300" data-testid="update-available">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#E11D48]/10 border border-[#E11D48]/30 px-3 py-2">
+          <div className="text-xs text-zinc-200 space-y-0.5 min-w-0">
+            <p className="font-semibold text-rose-300" data-testid="update-available">
               {required ? 'Required update available' : 'Optional update available'}
             </p>
             <p className="text-zinc-400">
@@ -70,7 +76,7 @@ const AppUpdateCardInner = () => {
             </p>
           </div>
           <button type="button" onClick={() => setSheet(true)} data-testid="open-update-sheet"
-            className="press px-3 py-1.5 rounded-full bg-brand-500 text-black text-xs font-bold">
+            className="press px-3 py-1.5 rounded-full bg-[#E11D48] hover:bg-rose-500 text-white text-xs font-bold">
             Update now
           </button>
         </div>
@@ -87,6 +93,57 @@ const AppUpdateCardInner = () => {
           </button>
         </div>
       )}
+      <div className="mt-3 pt-2.5 border-t border-white/5">
+        <button
+          type="button"
+          onClick={() => setShowHistory((v) => !v)}
+          data-testid="toggle-update-history"
+          aria-expanded={showHistory}
+          className="w-full flex items-center justify-between text-xs font-medium text-zinc-400 hover:text-zinc-200"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <History className="w-3.5 h-3.5" aria-hidden="true" />
+            Update history
+          </span>
+          {showHistory ? <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />}
+        </button>
+        {showHistory && (
+          <div className="mt-2 space-y-2 text-xs" data-testid="update-history-panel">
+            <div className="grid grid-cols-2 gap-2 text-[11px] bg-white/[0.03] rounded-lg p-2">
+              <div>
+                <p className="text-zinc-500">Installed</p>
+                <p className="text-zinc-200 font-medium">{installed?.versionName || saved.installedName || '—'}{installedCode ? ` (${installedCode})` : ''}</p>
+              </div>
+              <div>
+                <p className="text-zinc-500">Latest known</p>
+                <p className="text-zinc-200 font-medium">{latest ? `${latest.versionName} (${latest.versionCode})` : (installed?.versionName || '—')}</p>
+              </div>
+            </div>
+            {latest?.changelog?.length > 0 && (
+              <div className="text-[11px] text-zinc-400">
+                <p className="text-zinc-500 mb-1">Release notes ({latest.versionName})</p>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  {latest.changelog.slice(0, 5).map((line, i) => <li key={i}>{line.replace(/^[-*]\s*/, '')}</li>)}
+                </ul>
+              </div>
+            )}
+            {history.length === 0 ? (
+              <p className="text-[11px] text-zinc-500">No update activity recorded yet.</p>
+            ) : (
+              <ul className="space-y-1 max-h-36 overflow-y-auto" data-testid="update-history-list">
+                {history.map((item, idx) => (
+                  <li key={`${item.timestamp}-${idx}`} className="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-white/[0.04] last:border-0">
+                    <span className="text-zinc-300 truncate">
+                      {item.versionName ? `v${item.versionName}` : 'Check'} · {formatUpdateStatus(item.status)}
+                    </span>
+                    <span className="text-zinc-500 flex-shrink-0">{describeLastChecked(item.timestamp)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
       <UpdateSheet open={sheet} onClose={() => setSheet(false)} info={latest} installedName={installed?.versionName} installedCode={installedCode} />
     </section>
   );

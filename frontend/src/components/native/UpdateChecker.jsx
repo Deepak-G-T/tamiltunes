@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useAudio } from '../../context/AudioContext';
 import { isNativeApp } from '../../lib/platform';
 import { AUTO_CHECK_MS, shouldAutoCheck } from '../../lib/appUpdate';
-import { cleanupDownloads, runUpdateCheck } from '../../lib/updater';
+import { cleanupDownloads, notifyUpdateAvailable, runUpdateCheck } from '../../lib/updater';
 import { getUpdateState } from '../../lib/updateState';
 
 /** Android app only (renders nothing). At start it deletes any leftover downloaded APK, then checks for a new version quietly: at most every
@@ -18,13 +18,22 @@ const UpdateChecker = () => {
   useEffect(() => {
     if (!native) return undefined;
     if (!cleaned.current) { cleaned.current = true; cleanupDownloads(); }
+    const checkQuietly = () => {
+      runUpdateCheck()
+        .then((r) => {
+          if (r?.state === 'available' && !isPlayingRef.current) {
+            notifyUpdateAvailable(r.latest, { native, isPlaying: isPlayingRef.current });
+          }
+        })
+        .catch(() => {});
+    };
     if (!tried.current && shouldAutoCheck({ native, lastChecked: getUpdateState().lastChecked, isPlaying })) {
       tried.current = true;
-      runUpdateCheck().catch(() => {});
+      checkQuietly();
     }
     const timer = setInterval(() => {
       if (shouldAutoCheck({ native, lastChecked: getUpdateState().lastChecked, isPlaying: isPlayingRef.current })) {
-        runUpdateCheck().catch(() => {});
+        checkQuietly();
       }
     }, AUTO_CHECK_MS);
     return () => clearInterval(timer);

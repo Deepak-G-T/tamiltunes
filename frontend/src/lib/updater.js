@@ -7,11 +7,12 @@ import {
   isDirectApkDownloadUrl,
   parseStagingVersionInfo,
   parseVersionInfo,
+  shouldNotifyUpdate,
   versionJsonUrl,
 } from './appUpdate';
 import { RELEASE_CHANNEL } from '../config/app';
 import api from '../services/api';
-import { saveUpdateState } from './updateState';
+import { getUpdateState, recordUpdateEvent, saveUpdateState } from './updateState';
 
 const err = (code) => Object.assign(new Error(code), { code });
 const codeOf = (e) => e?.code || (typeof e?.message === 'string' && /^[a-z_]+$/.test(e.message) ? e.message : 'failed');
@@ -122,17 +123,25 @@ export function openStagingDownload(info, openFn = typeof window !== 'undefined'
 /** True when the update has a direct signed .apk URL and SHA-256 hash for in-app download + verification. */
 export function canDownloadDirectly(info) {
   if (!info || !/^[0-9a-f]{64}$/i.test(String(info.sha256 || ''))) return false;
-  const targetUrl = info.channel === 'staging' ? info.downloadUrl : apkUrl();
+  const targetUrl = info.downloadUrl && isDirectApkDownloadUrl(info.downloadUrl)
+    ? info.downloadUrl
+    : (info.channel === 'staging' ? info.downloadUrl : apkUrl());
   return isDirectApkDownloadUrl(targetUrl);
 }
 
-/** Downloads and verifies the APK (progress: { received, total }). Throws an Error with a code. */
+/** Downloads and verifies the APK (progress: { received, total, phase }). Throws an Error with a code. */
 export async function downloadUpdate(info, onProgress, plugin = AppUpdater) {
-  const targetUrl = info?.channel === 'staging' ? info.downloadUrl : apkUrl();
+  const targetUrl = info?.downloadUrl && isDirectApkDownloadUrl(info.downloadUrl)
+    ? info.downloadUrl
+    : (info?.channel === 'staging' ? info.downloadUrl : apkUrl());
   if (!isDirectApkDownloadUrl(targetUrl)) throw err('not_allowed');
   let handle = null;
   try {
-    handle = await plugin.addListener('progress', (p) => onProgress?.({ received: Number(p?.received) || 0, total: Number(p?.total) || info.size || 0 }));
+    handle = await plugin.addListener('progress', (p) => onProgress?.({
+      received: Number(p?.received) || 0,
+      total: Number(p?.total) || info.size || 0,
+      phase: p?.phase || 'downloading',
+    }));
     await plugin.download({ url: targetUrl, sha256: info.sha256, size: info.size });
   } catch (e) {
     throw err(codeOf(e));
@@ -151,15 +160,69 @@ export async function installUpdate() {
   try { await AppUpdater.install(); } catch (e) { throw err(codeOf(e)); }
 }
 
-/** A check that also remembers the result (time, channel, newest version) for the Profile card and the dot. A failed check does not count as checked. */
+/** Quiet, deduplicated Android notification when a newer version is available (never interrupts active playback). */
+export async function notifyUpdateAvailable(info, { native = true, isPlaying = false, plugin = AppUpdater } = {}) {
+  const state = getUpdateState();
+  if (!shouldNotifyUpdate({ native, versionCode: info?.versionCode, lastNotifiedCode: state.lastNotifiedCode, isPlaying })) {
+    return { shown: false, reason: 'skipped' };
+  }
+  if (typeof plugin?.notifyUpdate !== 'function') return { shown: false, reason: 'unsupported' };
+  try {
+    const res = await plugin.notifyUpdate({
+      versionName: String(info.versionName || ''),
+      versionCode: Number(info.versionCode) || 0,
+      mandatory: Boolean(info.mandatory),
+    });
+    if (res?.shown || res?.reason === 'already_notified') {
+      saveUpdateState({ lastNotifiedCode: Number(info.versionCode) || 0 });
+    }
+    return res || { shown: false, reason: 'failed' };
+  } catch {
+    return { shown: false, reason: 'failed' };
+  }
+}
+
+export async function consumePendingUpdateOpen(plugin = AppUpdater) {
+  if (typeof plugin?.consumePendingUpdateOpen !== 'function') return false;
+  try {
+    const res = await plugin.consumePendingUpdateOpen();
+    return Boolean(res?.open);
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeOpenUpdateSheet(cb, plugin = AppUpdater) {
+  if (typeof plugin?.addListener !== 'function') return () => {};
+  let handle = null;
+  let active = true;
+  Promise.resolve(plugin.addListener('openUpdateSheet', () => { if (active) cb?.(); }))
+    .then((h) => { if (active) handle = h; else h?.remove?.(); })
+    .catch(() => {});
+  return () => {
+    active = false;
+    handle?.remove?.();
+  };
+}
+
+/** A check that also remembers the result (time, channel, newest version, history) for the Profile card and the dot. */
 export async function runUpdateCheck(opts) {
   const r = await checkForUpdate(opts);
+  const now = Date.now();
   saveUpdateState({
-    lastChecked: Date.now(),
+    lastChecked: now,
     channel: r.channel,
     installedCode: r.installed.versionCode,
     installedName: r.installed.versionName,
     latest: r.state === 'available' ? r.latest : null,
+  });
+  recordUpdateEvent({
+    versionName: r.state === 'available' ? r.latest.versionName : r.installed.versionName,
+    versionCode: r.state === 'available' ? r.latest.versionCode : r.installed.versionCode,
+    status: r.state === 'available' ? 'available' : 'checked_latest',
+    mandatory: r.state === 'available' && Boolean(r.latest.mandatory),
+    channel: r.channel,
+    timestamp: now,
   });
   return r;
 }
