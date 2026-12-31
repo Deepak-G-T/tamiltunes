@@ -1,0 +1,175 @@
+TamilTune Canonical Album Report
+Provider: undefined
+Songs evaluated: 100
+Verified: 38
+Unverified: 18
+Conflict: 41
+Single: 3
+Provider calls used: 260
+iTunes calls used: 87
+
+=== CONFLICTS (41) ===
+- [tt_trending_1] "Badass (Leo)" (Anirudh Ravichander)
+    Primary: album="Leo" film="Leo" year=2023
+    iTunes:  album="Badass (From "Leo") - Single" film="badass leo single" year=2023
+    Reasons: rejected_not_in_track_list:Ordinary Person (From "Leo"), rejected_not_in_track_list:Leo Das Entry (From "Leo"), rejected_not_in_track_list:Ratata (From "Leo"), track_list_verified, itunes_conflict
+- [tt_trending_2] "Hukum - Thalaivar Alappara" (Anirudh Ravichander, Super Subu)
+    Primary: album="Jailer" film="Jailer" year=2023
+    iTunes:  album="Hukum - Thalaivar Alappara (From "Jailer") - Single" film="hukum thalaivar alappara jailer single" year=2023
+    Reasons: rejected_not_in_track_list:Jailer 2, rejected_not_in_track_list:One Name (From "Jailer 2"), rejected_not_in_track_list:One Sun One Moon (From "Jailer 2"), track_list_verified, itunes_conflict
+- [tt_trending_4] "Vaathi Coming" (Anirudh Ravichander, Gana Balachandar)
+    Primary: album="Master" film="Master" year=2020
+    iTunes:  album="Vaathi Coming (From "Master") - Single" film="vaathi coming master single" year=2020
+    Reasons: rejected_not_in_track_list:Master (Original Background Score), rejected_not_in_track_list:Master the Blaster (From "Master"), rejected_not_in_track_list:Vaathi Kabaddi (From "Master"), track_list_verified, itunes_conflict
+- [tt_trending_5] "Aalaporaan Thamizhan" (A.R. Rahman, Kailash Kher, Sathya Prakash)
+    Primary: album="Mersal" film="Mersal" year=2017
+    iTunes:  album="Aalaporaan Thamizhan (From "Mersal") - Single" film="aalaporaan thamizhan mersal single" year=2017
+    Reasons: rejected_compilation:Aalaporaan Thamizhan (Dance Remix by DJ Mastermind) [From "Mersal"], rejected_compilation:Mersalaana Intro Songs, Vol. 2, rejected_not_in_track_list:Mersal Mechanical, track_list_verified, itunes_conflict
+- [tt_gana_1] "Vaathi Coming" (Anirudh Ravichander, Gana Balachandar)
+    Primary: album="Master" film="Master" year=2020
+    iTunes:  album="Vaathi Coming (From "Master") - Single" film="vaathi coming master single" year=2020
+    Reasons: rejected_not_in_track_list:Master (Original Background Score), rejected_not_in_track_list:Master the Blaster (From "Master"), rejected_not_in_track_list:Vaathi Kabaddi (From "Master"), track_list_verified, itunes_conflict
+- [tt_gana_2] "Aaluma Doluma" (Anirudh Ravichander, Badshah, G. Rokesh)
+    Primary: album="Vedalam" film="Vedalam" year=2015
+    iTunes:  album="Anirudh Certified Bangers" film="anirudh certified bangers" year=2015
+    Reasons: rejected_not_in_track_list:Jai Vedhalam, rejected_not_in_track_list:KAVI VETHALAM, track_list_verified, itunes_conflict
+- [tt_90s_3] "Thendral Vanthu Theendum Pothu" (Ilaiyaraaja, S. Janaki)
+    Primary: album="Avatharam" film="Avatharam" year=2017
+    iTunes:  album="Avathaaram (Original Motion Picture Soundtrack)" film="avathaaram" year=1991
+    Reasons: rejected_not_in_track_list:Theruvorom (From Avathaaram Series), rejected_not_in_track_list:Avatharam, track_list_verified, itunes_conflict
+- [saavn_jkBxAPVG] "Nenjinile" (A.R. Rahman, S. Janaki)
+    Primary: album="Uyire" film="Uyire" year=1998
+    iTunes:  album="Hits of A.R.Rahman - Isai Saral" film="hits of a r rahman isai saral" year=1998
+    Reasons: rejected_not_in_track_list:Uyire oru varthai sollada, rejected_not_in_track_list:Uyire Unakkaka, rejected_not_in_track_list:Uyirin Uyire...And Other Smash Hits, track_list_verified, itunes_conflict
+- [saavn_ZNW-oxfX] "Kaadhal Rojave" (S.P. Balasubrahmanyam, Sujatha Mohan)
+    Primary: album="Roja (Tamil)" film="Roja" year=1992
+    iTunes:  album="Sujatha - Tamil Hits" film="sujatha tamil hits" year=1992
+    Reasons: rejected_not_in_track_list:Roja, rejected_not_in_track_list:Roja Kkoottam, rejected_not_in_track_list:Sikappu Rojakkal, track_list_verified, itunes_conflict
+- [tt_2000s_1] "Vaseegara" (Harris Jayaraj, Bombay Jayashri)
+    Primary: album="Minnalae" film="Minnalae" year=2001
+    iTunes:  album="Vaseegara (From "Minnalae") [Slowed And Reverbed] - Single" film="vaseegara minnalae slowed and reverbed single" year=2023
+    Reasons: rejected_not_in_track_list:Minnalena (From "Narivettai"), rejected_not_in_track_list:Minnale, rejected_not_in_track_list:Adikkum Minnale (From "Many Many Happy Returns") (Tamil), track_list_verified, itunes_conflict
+- [tt_2000s_2] "Munbe Vaa" (A.R. Rahman, Naresh Iyer, Shreya Ghoshal)
+    Primary: album="Sillunu Oru Kadhal" film="Sillunu Oru Kadhal" year=2006
+    iTunes:  album="A. R. Rahman Vibration" film="a r rahman vibration" year=2006
+    Reasons: rejected_not_in_track_list:Sillunu Oru Kadhal- Original Sound Track, track_list_verified, itunes_conflict
+- [saavn_1rW6ByTr] "Uyirin Uyire" (Harris Jayaraj, KK, Suchitra)
+    Primary: album="Kaakha Kaakha" film="Kaakha Kaakha" year=2003
+    iTunes:  album="Evergreen Sad" film="evergreen sad" year=1998
+    Reasons: rejected_not_in_track_list:Kaaka Kadha (From "Think Indie"), rejected_not_in_track_list:Joshua Imai Pol Kaakha (Original Motion Picture Soundtrack), track_list_verified, itunes_conflict
+- [saavn_I_iPV9M4] "Vaarayo Vaarayo" (Harris Jayaraj, Chinmayi, Unnikrishnan, MEGA, Kabilan)
+    Primary: album="This is Kaadhal" film="This is Kaadhal" year=2026
+    iTunes:  album="All About Love: Suriya" film="all about love suriya" year=2009
+    Reasons: rejected_not_in_track_list:Saroja - Tamil, rejected_not_in_track_list:Papanasam (Original Motion Picture Soundtrack), rejected_not_in_track_list:This Is Love, track_list_verified, itunes_conflict
+- [saavn_skwUmsP8] "Vaarayo Vaarayo (From "Aadhavan")" (Harris Jayaraj, Chinmayi, Unnikrishnan, MEGA, Kabilan)
+    Primary: album="The Love Diaries of Rahman & Harris" film="The Love Diaries of Rahman & Harris" year=2026
+    iTunes:  album="All About Love: Suriya" film="all about love suriya" year=2009
+    Reasons: rejected_not_in_track_list:The Diaries, rejected_not_in_track_list:The Diaries, rejected_not_in_track_list:The Diaries, track_list_verified, itunes_conflict
+- [saavn_jgdyckNk] "Ennamo Yeadho (From "Ko")" (Harris Jayaraj, Aalap Raju, Prashanthini, Emcee Jesz, Sricharan, Madhan Karky)
+    Primary: album="The Love Diaries of Rahman & Harris" film="The Love Diaries of Rahman & Harris" year=2026
+    iTunes:  album="The Ultimate Feel Good Mixtape" film="the ultimate feel good mixtape" year=2011
+    Reasons: rejected_not_in_track_list:The Diaries, rejected_not_in_track_list:The Diaries, rejected_not_in_track_list:The Diaries, track_list_verified, itunes_conflict
+- [tt_2000s_3] "Kannaana Kanney" (D. Imman, Sid Sriram)
+    Primary: album="Viswasam" film="Viswasam" year=2020
+    iTunes:  album="Kannaana Kanney - Instrumental Cover By Jason Zac Band - Single" film="kannaana kanney instrumental cover by jason zac band single" year=2021
+    Reasons: rejected_not_in_track_list:Thala Viswasam, track_list_verified, itunes_conflict
+- [saavn_TZyc27Bh] "Thuli Thuli (From "Paiya")" (Yuvan Shankar Raja, Haricharan, Tanvi Shah, Na. Muthukumar)
+    Primary: album="Mazhai & Kaadhal" film="Mazhai & Kaadhal" year=2026
+    iTunes:  album="Mazhaiyum Naanum: Saaral" film="mazhaiyum naanum saaral" year=2009
+    Reasons: rejected_not_in_track_list:This is Kaadhal, rejected_not_in_track_list:20s Kaadhal Kuthu Paadalgal, rejected_not_in_track_list:Kaadhal Immsai, track_list_verified, itunes_conflict
+- [saavn_zdXrk3ov] "Thuli Thuli (From ''Paiyaa'')" (Yuvan Shankar Raja, Haricharan, Tanvi Shah, Na. Muthukumar)
+    Primary: album="In the Words of Na. Muthukumar" film="In the Words of Na. Muthukumar" year=2026
+    iTunes:  album="Paiya (Original Motion Picture Soundtrack)" film="paiya" year=2009
+    Reasons: track_list_verified, itunes_conflict
+- [saavn_6okFZZRr] "Thuli Thuli" (Tanvi Shah, Yuvan Shankar Raja, Haricharan, Na. Muthukumar)
+    Primary: album="Paiya" film="Paiya" year=2012
+    iTunes:  album="Mazhaiyum Naanum: Saaral" film="mazhaiyum naanum saaral" year=2009
+    Reasons: rejected_not_in_track_list:Paiya Dei (From "Think Indie"), rejected_not_in_track_list:Paiya Dei Promo (From "Think Indie"), track_list_verified, itunes_conflict
+- [saavn__GIuQbB_] "Rowdy Baby" (Dhanush, Yuvan Shankar Raja, Dhee)
+    Primary: album="Maari 2" film="Maari 2" year=2018
+    iTunes:  album="Best Of Dhanush" film="best of dhanush" year=2018
+    Reasons: rejected_compilation:20 Biggest Hits : Harris Jayaraj, Vol. 2, rejected_compilation:Ulagamellaam Amma, Vol. 2, track_list_verified, itunes_conflict
+- [saavn_ra067OC6] "En Kadhal Solla" (Yuvan Shankar Raja, Tanvi Shah, Na. Muthukumar)
+    Primary: album="This is Kaadhal" film="This is Kaadhal" year=2026
+    iTunes:  album="In the Words of Na. Muthukumar" film="in the words of na muthukumar" year=2009
+    Reasons: rejected_not_in_track_list:Saroja - Tamil, rejected_not_in_track_list:Papanasam (Original Motion Picture Soundtrack), rejected_not_in_track_list:This Is Love, track_list_verified, itunes_conflict
+- [saavn_2hqxU8Nc] "Engeyo Paartha" (Yuvan Shankar Raja, Udit Narayan, Na. Muthukumar)
+    Primary: album="Yaaradi Nee Mohini" film="Yaaradi Nee Mohini" year=2011
+    iTunes:  album="In the Words of Na. Muthukumar" film="in the words of na muthukumar" year=2008
+    Reasons: rejected_not_in_track_list:Utthama Putthiran, rejected_not_in_track_list:Singer Special - Mukesh, rejected_compilation:Marakkamudiyuna - Sivaji Ganesan Remix, track_list_verified, itunes_conflict
+- [saavn_FomCHmbH] "Theerathae (From "Pancharaaksharam")" (Sid Sriram)
+    Primary: album="Romantic Weekend Songs" film="Romantic Weekend Songs" year=2019
+    iTunes:  album="Theerathae (feat. Santhosh Pratap, Ashwin Jerome, Gokul, Madhu Shalini & Sana Altaf) [From "Pancharaaksharam"] - Single" film="theerathae feat santhosh pratap ashwin jerome gokul madhu shalini sana altaf pancharaaksharam single" year=2018
+    Reasons: track_list_verified, itunes_conflict
+- [saavn_UJbLamcy] "Adi Aathadi (Sad)" (Ilaiyaraaja, Malaysia Vasudevan, S. Janaki)
+    Primary: album="Kadalora Kavithaigal" film="Kadalora Kavithaigal" year=2022
+    iTunes:  album="Kadalora Kavithaigal (Original Motion Picture Soundtrack) - EP" film="kadalora kavithaigal ep" year=1986
+    Reasons: track_list_verified, itunes_conflict
+- [saavn_TbL4xqna] "Un Manasula Paattuthaan (Sad)" (Ilaiyaraaja, S.P. Balasubrahmanyam, K. S. Chithra)
+    Primary: album="Paandi Nattu Thangam" film="Paandi Nattu Thangam" year=2024
+    iTunes:  album="Paandi Nattu Thangam (Original Motion Picture Soundtrack)" film="paandi nattu thangam" year=1984
+    Reasons: track_list_verified, itunes_conflict
+- [saavn_PKJowtO8] "Sadha Sadha" (Ilaiyaraaja)
+    Primary: album="Rajavin Ramanamalai" film="Rajavin Ramanamalai" year=1991
+    iTunes:  album="Rajavin Ramanamalai" film="rajavin ramanamalai" year=1981
+    Reasons: track_list_verified, itunes_conflict
+- [tt_folk_2] "Kaavaalaa" (Anirudh Ravichander, Shilpa Rao)
+    Primary: album="Jailer" film="Jailer" year=2023
+    iTunes:  album="Kaavaalaa (From "Jailer") - Single" film="kaavaalaa jailer single" year=2023
+    Reasons: rejected_not_in_track_list:Jailer 2, rejected_not_in_track_list:One Name (From "Jailer 2"), rejected_not_in_track_list:One Sun One Moon (From "Jailer 2"), track_list_verified, itunes_conflict
+- [tt_folk_3] "Rowdy Baby" (Dhanush, Yuvan Shankar Raja, Dhee)
+    Primary: album="Maari 2" film="Maari 2" year=2018
+    iTunes:  album="Best Of Dhanush" film="best of dhanush" year=2018
+    Reasons: rejected_compilation:20 Biggest Hits : Harris Jayaraj, Vol. 2, rejected_compilation:Ulagamellaam Amma, Vol. 2, track_list_verified, itunes_conflict
+- [tt_folk_4] "Aaluma Doluma" (Anirudh Ravichander, Badshah, G. Rokesh)
+    Primary: album="Vedalam" film="Vedalam" year=2015
+    iTunes:  album="Anirudh Certified Bangers" film="anirudh certified bangers" year=2015
+    Reasons: rejected_not_in_track_list:Jai Vedhalam, rejected_not_in_track_list:KAVI VETHALAM, track_list_verified, itunes_conflict
+- [album_master] "Master" (Anirudh Ravichander)
+    Primary: album="Master" film="Master" year=2020
+    iTunes:  album="Master the Blaster (From "Master") - Single" film="master the blaster master single" year=2021
+    Reasons: rejected_not_in_track_list:Vaathi Kabaddi (From "Master"), track_list_verified, itunes_conflict
+- [album_roja] "Roja" (A.R. Rahman)
+    Primary: album="Roja (Tamil)" film="Roja" year=1992
+    iTunes:  album="Roja (Marathi) [Original Motion Picture Soundtrack]" film="roja marathi" year=1996
+    Reasons: rejected_not_in_track_list:Roja, rejected_not_in_track_list:Sikappu Rojakkal, track_list_verified, itunes_conflict
+- [saavn_hyVwtsO5] "Naa Ready (From "Leo")" (Anirudh Ravichander, Vijay, Asal Kolaar, Vishnu Edavan)
+    Primary: album="Thalapathy Vijay Kondattam" film="Thalapathy Vijay Kondattam" year=2026
+    iTunes:  album="Celebrating Thalapathy Vijay" film="celebrating thalapathy vijay" year=2023
+    Reasons: track_list_verified, itunes_conflict
+- [saavn_PaDPLtYH] "Naa Ready (From "Leo")" (Anirudh Ravichander, Vijay, Asal Kolaar, Vishnu Edavan)
+    Primary: album="Leo" film="Leo" year=2023
+    iTunes:  album="Celebrating Thalapathy Vijay" film="celebrating thalapathy vijay" year=2023
+    Reasons: rejected_not_in_track_list:Varisu, rejected_not_in_track_list:Ordinary Person (From "Leo"), rejected_not_in_track_list:Raavana Mavandaa (From "Jana Nayagan"), track_list_verified, itunes_conflict
+- [saavn_9OVElFVu] "Naa Ready (From "Leo")" (Anirudh Ravichander, Vijay, Asal Kolaar, Vishnu Edavan)
+    Primary: album="Leo" film="Leo" year=2023
+    iTunes:  album="Celebrating Thalapathy Vijay" film="celebrating thalapathy vijay" year=2023
+    Reasons: rejected_not_in_track_list:Ordinary Person (From "Leo"), rejected_not_in_track_list:Jawan (TAMIL), rejected_not_in_track_list:Jailer, track_list_verified, itunes_conflict
+- [saavn_or8LPjW6] "Hukum - Thalaivar Alappara" (Anirudh Ravichander, Super Subu)
+    Primary: album="Jailer" film="Jailer" year=2023
+    iTunes:  album="Hukum - Thalaivar Alappara (From "Jailer") - Single" film="hukum thalaivar alappara jailer single" year=2023
+    Reasons: rejected_not_in_track_list:Jailer 2, rejected_not_in_track_list:One Name (From "Jailer 2"), rejected_not_in_track_list:One Sun One Moon (From "Jailer 2"), track_list_verified, itunes_conflict
+- [saavn_rzk7NUDq] "Hukum - Thalaivar Alappara (From "Jailer")" (Anirudh Ravichander, Super Subu)
+    Primary: album="Ultimate Mass Songs - Anirudh Ravichander" film="Ultimate Mass Songs - Anirudh Ravichander" year=2025
+    iTunes:  album="Hukum - Thalaivar Alappara (From "Jailer") - Single" film="hukum thalaivar alappara jailer single" year=2023
+    Reasons: rejected_compilation:Ultimate Workout Anthem Non-Stop Mashup, track_list_verified, itunes_conflict
+- [saavn_IJ3C0q7f] "Vaathi Coming" (Anirudh Ravichander, Gana Balachandar)
+    Primary: album="Master" film="Master" year=2020
+    iTunes:  album="Vaathi Coming (From "Master") - Single" film="vaathi coming master single" year=2020
+    Reasons: rejected_not_in_track_list:Master (Original Background Score), rejected_not_in_track_list:Master the Blaster (From "Master"), rejected_not_in_track_list:Vaathi Kabaddi (From "Master"), track_list_verified, itunes_conflict
+- [saavn_OKccAuu-] "Vaathi Coming (From "Master")" (Anirudh Ravichander, Gana Balachandar)
+    Primary: album="Thalapathy Vijay Kondattam" film="Thalapathy Vijay Kondattam" year=2026
+    iTunes:  album="Vaathi Coming (From "Master") - Single" film="vaathi coming master single" year=2020
+    Reasons: track_list_verified, itunes_conflict
+- [saavn_Pq9msjMq] "Vaathi Coming (From "Master")" (Anirudh Ravichander, Gana Balachandar)
+    Primary: album="Anirudh Certified Bangers" film="Anirudh Certified Bangers" year=2026
+    iTunes:  album="Vaathi Coming (From "Master") - Single" film="vaathi coming master single" year=2020
+    Reasons: track_list_verified, itunes_conflict
+- [saavn_Vlhe68ZW] "Vaathi Coming (From "Master")" (Anirudh Ravichander, Gana Balachandar)
+    Primary: album="Master" film="Master" year=2020
+    iTunes:  album="Vaathi Coming (From "Master") - Single" film="vaathi coming master single" year=2020
+    Reasons: track_list_verified, itunes_conflict
+- [saavn_muLwe7wf] "Vaathi Coming (From "Master")" (Anirudh Ravichander, Gana Balachandar)
+    Primary: album="Master" film="Master" year=2020
+    iTunes:  album="Vaathi Coming (From "Master") - Single" film="vaathi coming master single" year=2020
+    Reasons: rejected_not_in_track_list:Kanda Sashti Kavacham, rejected_not_in_track_list:Kandha Sashti Kavasam, rejected_not_in_track_list:Oh My Kadavule, track_list_verified, itunes_conflict

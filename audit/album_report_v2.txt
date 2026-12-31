@@ -1,0 +1,21 @@
+TamilTune Canonical Album Report
+Provider: jiosaavn
+Songs evaluated: 100
+Verified: 57
+Unverified: 38
+Conflict: 2
+Single: 3
+Provider calls used: 247
+Provider calls per song: 2.47
+iTunes calls used: 81
+Conflicts by cause: film_name_mismatch=2, no_candidates=0, compilation_only=0
+
+=== CONFLICTS (2) ===
+- [saavn_6okFZZRr] "Thuli Thuli" (Tanvi Shah, Yuvan Shankar Raja, Haricharan, Na. Muthukumar)
+    Primary: album="Paiya" film="Paiya" year=2012
+    iTunes:  album="Mazhaiyum Naanum: Saaral" film="mazhaiyum naanum saaral" year=2009
+    Reasons: track_list_verified, itunes_conflict
+- [saavn_-enkV8dF] "Pathala Pathala (From "Vikram")" (Anirudh Ravichander, Kamal Haasan)
+    Primary: album="Gym Blast (Tamil)" film="Gym Blast" year=2025
+    iTunes:  album="Pathala Pathala (From "Vikram") - Single" film="vikram" year=2022
+    Reasons: missing_track_list_verification, itunes_conflict

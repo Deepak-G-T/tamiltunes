@@ -555,3 +555,21 @@ test('album_coverage_v2.txt single-release, verified_film, conflict, and dubbed-
   assert.equal(bindaas.trackListPassed, true);
   assert.deepEqual(bindaas.agreementSources, ['provider', 'itunes']);
 });
+
+test('soundtrack/re-release album far later than original film year is rejected in favor of original album', () => {
+  const song = { id: 'saavn_sWuL4ksm', title: 'The Return Of Maari', artist: 'Yuvan Shankar Raja', album: 'Maari 2 (Original Sound Track)', year: 2026 };
+  const res = resolveCanonicalAlbum(
+    song,
+    [
+      { albumId: '84073143', albumName: 'Maari 2 (Original Sound Track)', year: 2026, tracks: [{ title: 'The Return Of Maari' }, { title: 'Rowdy Baby' }, { title: 'Maari Gethu' }] },
+      { albumId: '14479394', albumName: 'Maari 2', year: 2018, label: 'Divo', tracks: [{ title: 'The Return Of Maari' }, { title: 'Rowdy Baby' }, { title: 'Maari Gethu' }] },
+    ],
+    {
+      itunesMatch: { matched: true, albumName: 'Maari 2 (Original Motion Picture Soundtrack)', filmName: 'Maari 2', year: 2018 },
+    }
+  );
+  assert.equal(res.status, 'verified');
+  assert.equal(res.albumId, '14479394');
+  assert.equal(res.year, 2018);
+  assert.equal(res.rejectedReasons.some((r) => r.includes('rejected_rerelease_year') && r.includes('2026')), true);
+});

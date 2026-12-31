@@ -460,20 +460,17 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
     prelim.push({ ...cand, _trackListVerified: tl.checked && tl.found });
   }
 
-  // Reject re-releases (>= 2024) when another candidate or iTunes has the same film in a much earlier year
+  // Reject soundtrack/re-release albums whose year is far later (>= 5 yrs) than an original album when one exists
   const valid = prelim.filter((cand) => {
     const y = parseYear(cand.year);
-    if (!y || y < 2024) return true;
+    if (!y) return true;
     const cName = cand.albumName || cand.name || cand.album || '';
     const hasEarlierSibling = prelim.some((other) => {
       if (other === cand) return false;
       const oy = parseYear(other.year);
-      return oy && oy < 2024 && (y - oy) >= 5 && filmNamesMatch(cName, other.albumName || other.name || other.album || '');
+      return oy && (y - oy) >= 5 && filmNamesMatch(cName, other.albumName || other.name || other.album || '');
     });
-    const hasEarlierItunes = Boolean(
-      itunesYear && itunesYear < 2024 && (y - itunesYear) >= 5 && itunesFilm && filmNamesMatch(cName, itunesFilm)
-    );
-    if (hasEarlierSibling || hasEarlierItunes) {
+    if (hasEarlierSibling) {
       rejectedReasons.push(`rejected_rerelease_year:${cName}(${y})`);
       return false;
     }

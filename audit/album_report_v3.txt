@@ -1,0 +1,142 @@
+TamilTune Canonical Album Report
+Provider: jiosaavn
+Song set: disjoint_v3 (overlap with v1/v2: 0)
+Songs evaluated: 100
+Verified: 37
+Unverified: 59
+Conflict: 4
+Single: 0
+Provider calls used: 286
+Provider calls per song: 2.86
+iTunes calls used: 52
+Conflicts by cause: film_name_mismatch=4, no_candidates=0, compilation_only=0
+Unverified by cause: no_candidates=0, all_rejected=59, track_list_missing=0, call_budget_exhausted=0
+
+=== UNVERIFIED BY CAUSE (up to 3 examples each) ===
+* no_candidates (0)
+* all_rejected (59)
+  - "Kadhale Kadhale (From "Indru Netru Naalai")" (Shankar Mahadevan, Padmalatha) | candidates=[Double Delights | Double Delights] | reason=compilation_only; rejected_compilation:Double Delights; rejected_compilation:Double Delights
+  - "Yennai Maatrum Kadhale" (Anirudh Ravichander, Sid Sriram, Vignesh Shivan) | candidates=[Romantic Melody | Romantic Hits | A.R. Rahman Romantic Hits | Evergreen Romantic Hits Tamil] | reason=no_valid_ost_candidate; rejected_not_in_track_list:Romantic Melody; rejected_compilation:Romantic Hits
+  - "Kadhale Kadhale (From "Indru Netru Naalai")" (Shankar Mahadevan, Padmalatha) | candidates=[In the Words of Na. Muthukumar | M. Kumaran S/O Mahalakshmi | Penned By Na Muthukumar | Kumari Kottam] | reason=no_valid_ost_candidate; rejected_compilation:In the Words of Na. Muthukumar; rejected_not_in_track_list:M. Kumaran S/O Mahalakshmi
+* track_list_missing (0)
+* call_budget_exhausted (0)
+
+=== CONFLICTS (4) ===
+- [saavn_TZ1ML9zG] "Kadalenum (From "Kadhalar Dhinam")" (A.R. Rahman, S. P. Balasubrahmanyam, Swarnalatha, Vaali)
+    Primary: album="Elangaathu Visuthe" film="Elangaathu Visuthe" year=2000
+    iTunes:  album="Kadhalar Dhinam (Original Motion Picture Soundtrack)" film="kadhalar dhinam" year=1999
+    Reasons: track_list_verified, itunes_conflict
+- [saavn_99cqA1Je] "Pachai Nirame" (A.R. Rahman, Hariharan, Clinton Cerejo)
+    Primary: album="Alaipayuthey Bombay" film="Alaipayuthey Bombay" year=2000
+    iTunes:  album="Pachai Nirame (From "Alaipayuthey") [Trap Vibe] - Single" film="alaipayuthey" year=2023
+    Reasons: track_list_verified, itunes_conflict
+- [saavn_mhdwg_eV] "Pachai Nirame (From "Alaipayuthey")" (Hariharan, Clinton Cerejo)
+    Primary: album="Trend Setter Mani Ratnam Hits" film="Trend Setter Mani Ratnam Hits" year=2019
+    iTunes:  album="Pachai Nirame (From "Alaipayuthey") [Trap Vibe] - Single" film="alaipayuthey" year=2023
+    Reasons: track_list_verified, itunes_conflict
+- [saavn_PiVIoox8] "Kannum Kannum (From ''Anniyan'')" (Harris Jayaraj, Leslie Lewis, Andrea Jeremiah, Vasundhara Das)
+    Primary: album="Harris Jayaraj Love Beats" film="Harris Jayaraj Love Beats" year=2026
+    iTunes:  album="Anniyan (Original Motion Picture Soundtrack)" film="anniyan" year=2005
+    Reasons: missing_track_list_verification, itunes_conflict
+
+=== ALL SONGS (100) ===
+  1. [saavn_VP1DutLG] "Kaathalae Kaathalae (Version 1)" | album="96 (Original Motion Picture Soundtrack)" | film="96" | year=2018 | status=verified
+  2. [saavn_upubEB8F] "Kadhale Kadhale" | album="Indru Netru Naalai (Original Motion Picture Soundtrack)" | film="Indru Netru Naalai" | year=2015 | status=verified
+  3. [saavn_Wqsd_E2U] "Kadhale Kadhale (From "Indru Netru Naalai")" | album="Double Delights" | film="-" | year=2019 | status=unverified
+  4. [saavn_d6Y-O_nc] "Kadhale Kadhale" | album="Indru Netru Naalai (Original Motion Picture Soundtrack)" | film="Indru Netru Naalai" | year=2015 | status=verified
+  5. [saavn_Pl9MILW_] "Yennai Maatrum Kadhale" | album="Latest Evergreen Melody" | film="-" | year=2026 | status=unverified
+  6. [saavn_pSkMYG4Z] "Yennai Maatrum Kadhale" | album="Naanum Rowdy Dhaan" | film="Naanum Rowdy Dhaan" | year=2015 | status=verified
+  7. [saavn_zJ5h3B2j] "Kadhale Kadhale (From "Indru Netru Naalai")" | album="C.V. Kumar Hits" | film="-" | year=2017 | status=unverified
+  8. [saavn_EtGhbuOG] "Kadhale Kadhale (From "Indru Netru Naalai")" | album="Double Delights" | film="-" | year=2019 | status=unverified
+  9. [saavn_766SDUoW] "Kadhale Kadhale" | album="Monishaa En Monalisa" | film="Monishaa En Monalisa" | year=1999 | status=verified
+ 10. [saavn_ral7VBQ6] "Yennai Maatrum Kadhale (From "Naanum Rowdy Dhaan")" | album="Valentine's Love Voltage" | film="-" | year=2024 | status=unverified
+ 11. [saavn_hloks2sY] "O Kadhale" | album="Tere Ishk Mein (Tamil)" | film="Tere Ishk Mein" | year=2025 | status=verified
+ 12. [saavn_JEIbxkGV] "O Kadhale (From "Tere Ishk Mein")" | album="Tere Ishk Mein (Tamil)" | film="Tere Ishk Mein" | year=2025 | status=verified
+ 13. [saavn_Kx5YXHkx] "O Kadhale (From "Tere Ishk Mein")" | album="Kadhal Isai Mazhai - 2026 Valentines Day Special" | film="-" | year=2026 | status=unverified
+ 14. [saavn_JFIPkJAi] "O Kadhale (From "Tere Ishk Mein")" | album="2026 - Kollywood - The Valentine Special" | film="-" | year=2026 | status=unverified
+ 15. [saavn_6SsjggDR] "Kadalenum (From "Kadhalar Dhinam")" | album="S.P.B And K.J. Yesudas Hits" | film="-" | year=2026 | status=unverified
+ 16. [saavn_Akm0V_0d] "Kadalenum (From "Kadhalar Dhinam")" | album="Top Singers" | film="-" | year=2026 | status=unverified
+ 17. [saavn_D2R5tD1D] "Kadalenum (From "Kadhalar Dhinam")" | album="Love Birds" | film="-" | year=2026 | status=unverified
+ 18. [saavn_Vitcb9LV] "Kadalenum (From "Kadhalar Dhinam")" | album="Hits Of A.R.Rahman And Harris Jayaraj" | film="-" | year=2026 | status=unverified
+ 19. [saavn_ThrYNCPl] "Kadalenum (From "Kadhalar Dhinam")" | album="Golden Melodies Of Great Singers (Vol. 1)" | film="-" | year=2026 | status=unverified
+ 20. [saavn_3tgGNQSB] "Kadalenum (From "Kadhalar Dhinam")" | album="Chellam I Love U" | film="-" | year=2026 | status=unverified
+ 21. [saavn_1vHPM_Dj] "Kadalenum (From "Kadhalar Dhinam")" | album="Hits Of Chithra And Swarnalatha" | film="-" | year=2026 | status=unverified
+ 22. [saavn_LYOg9vuU] "Kadalenum (From "Kadhalar Dhinam")" | album="Star's Mix (Vol. 1)" | film="-" | year=2026 | status=unverified
+ 23. [saavn_1nS9w3Fj] "Kadalenum (From "Kadhalar Dhinam")" | album="Isai Sangamam" | film="-" | year=2026 | status=unverified
+ 24. [saavn_TZ1ML9zG] "Kadalenum (From "Kadhalar Dhinam")" | album="Elangaathu Visuthe" | film="Elangaathu Visuthe" | year=2000 | status=conflict
+ 25. [saavn_-TboI3_s] "Kadalenum (From "Kadhalar Dhinam")" | album="Kadhalar Dhinam" | film="Kadhalar Dhinam" | year=1999 | status=verified
+ 26. [saavn_NtEPUw0X] "Kadalenum (From "Kadhalar Dhinam")" | album="Actor Special Kunal Hits" | film="-" | year=2026 | status=unverified
+ 27. [saavn_OjJSL5Ep] "Kadalenum (From "Kadhalar Dhinam")" | album="Evergreen Romantic Hits Tamil" | film="-" | year=2026 | status=unverified
+ 28. [saavn_SU8_ttz5] "Kadalenum (From "Kadhalar Dhinam")" | album="Always Be Mine" | film="-" | year=2026 | status=unverified
+ 29. [saavn_GYNHOabU] "Kadalenum (From "Kadhalar Dhinam")" | album="Melting Melodies Of Duet Songs" | film="-" | year=2026 | status=unverified
+ 30. [saavn_PZFR_-3c] "Pachai Nirame" | album="Alaipayuthey" | film="Alaipayuthey" | year=2000 | status=verified
+ 31. [saavn_99cqA1Je] "Pachai Nirame" | album="Alaipayuthey Bombay" | film="Alaipayuthey Bombay" | year=2000 | status=conflict
+ 32. [saavn_9yPhQ8ka] "Pachai Nirame (From "Alaipayuthey")" | album="A.R. Rahman - The Musical Storm - Tamil" | film="-" | year=2019 | status=unverified
+ 33. [saavn_q4E9RBv9] "Pachai Nirame (From "Alaipayuthey")" | album="Forever Hits Of Mani Ratnam -Tamil" | film="-" | year=2020 | status=unverified
+ 34. [saavn_ksuEsu2J] "Pachai Nirame (From "Alaipayuthey")" | album="The Musical Storm - A.R. Rahman" | film="-" | year=2018 | status=unverified
+ 35. [saavn_O0QdAGj-] "Pachai Nirame (From "Alaipayuthey")" | album="Musically A.R. Rahman - Tamil" | film="-" | year=2017 | status=unverified
+ 36. [saavn_mhdwg_eV] "Pachai Nirame (From "Alaipayuthey")" | album="Trend Setter Mani Ratnam Hits" | film="Trend Setter Mani Ratnam Hits" | year=2019 | status=conflict
+ 37. [saavn_qer2dLel] "Pachai Nirame (From "Alaipayuthey")" | album="Renowned Musicians - A.R. Rahman" | film="-" | year=2020 | status=unverified
+ 38. [saavn_ZOHErLx4] "Pachai Nirame - Sakiye (From "Alaipayuthey")" | album="2 - In - 1 Hits Of Maddy" | film="-" | year=2001 | status=unverified
+ 39. [saavn_MB6BHacr] "Kandukondain Kandukondain" | album="Kandukondain Kandukondain" | film="Kandukondain Kandukondain" | year=2000 | status=verified
+ 40. [saavn_nTuUuowE] "Kandukondain Kandukondain" | album="Romantic Melody" | film="-" | year=2026 | status=unverified
+ 41. [saavn_ZuEdeGhE] "Enna Solla Pogirai" | album="Kandukondain Kandukondain" | film="Kandukondain Kandukondain" | year=2000 | status=verified
+ 42. [saavn_sV_mJgZb] "Enna Solla Pogirai" | album="Kandukondain Kandukondain" | film="Kandukondain Kandukondain" | year=2000 | status=verified
+ 43. [saavn_VbOVcY17] "Kandukondain Kandukondian" | album="Kandukondain Kandukondain" | film="Kandukondain Kandukondain" | year=2000 | status=verified
+ 44. [saavn_jZTG1YoI] "Konjum Mainaakkale" | album="Kandukondain Kandukondain" | film="Kandukondain Kandukondain" | year=2000 | status=verified
+ 45. [saavn_EXPkadXR] "Konjum Mainakkale" | album="Kandukondain Kandukondain" | film="Kandukondain Kandukondain" | year=2000 | status=verified
+ 46. [saavn_2BatNzee] "Enge Enadhu Kavithai" | album="Kandukondain Kandukondain" | film="Kandukondain Kandukondain" | year=2000 | status=verified
+ 47. [saavn_Kbdtrz7H] "Smiyai" | album="Kandukondain Kandukondain" | film="Kandukondain Kandukondain" | year=2000 | status=verified
+ 48. [saavn_V4Cw54QG] "Smayiyai" | album="Kandukondain Kandukondain" | film="Kandukondain Kandukondain" | year=2000 | status=verified
+ 49. [saavn_V2SbEdr_] "Kannamoochchi Yaenada (Duet)" | album="Kandukondain Kandukondain" | film="Kandukondain Kandukondain" | year=2000 | status=verified
+ 50. [saavn_yTUp0KIc] "Suttum Vizhi" | album="Kandukondain Kandukondain" | film="Kandukondain Kandukondain" | year=2000 | status=verified
+ 51. [saavn_fq-jOCEt] "Kannamoochchi - Duet" | album="Kandukondain Kandukondain" | film="Kandukondain Kandukondain" | year=2000 | status=verified
+ 52. [saavn_456BcuDS] "Selfie Pulla" | album="Kaththi" | film="Kaththi" | year=2025 | status=verified
+ 53. [saavn_Eces5KBN] "Selfie Pulla (From "Kaththi")" | album="Thalapathy Vijay Kondattam" | film="-" | year=2026 | status=unverified
+ 54. [saavn_H3w05fg2] "Selfie Pulla (From "Kaththi")" | album="Celebrating Thalapathy Vijay" | film="-" | year=2026 | status=unverified
+ 55. [saavn_aZWKCicW] "Selfie Pulla (From "Kaththi")" | album="Anirudh Love Anthems" | film="-" | year=2026 | status=unverified
+ 56. [saavn_hx8Gkvwl] "Google Google" | album="Thuppakki" | film="Thuppakki" | year=2012 | status=verified
+ 57. [saavn_EJP3QCEm] "Google Google" | album="Thuppakki" | film="Thuppakki" | year=2012 | status=verified
+ 58. [saavn_JyQu2ejz] "Appadipodu (From "Gilli")" | album="Gilli (Tamil)" | film="Gilli" | year=2004 | status=verified
+ 59. [saavn_YRsuAaP_] "Appadipodu (From "Gilli")" | album="Director Special - Dharani" | film="-" | year=2026 | status=unverified
+ 60. [saavn_yRDKDlbW] "Appadipodu (From "Gilli")" | album="Appadipodu (From "Gilli")" | film="Appadipodu (From "Gilli")" | year=2026 | status=verified
+ 61. [saavn_FyDNLCfX] "Appadipodu (From "Gilli")" | album="Appadipodu (From "Gilli")" | film="Appadipodu (From "Gilli")" | year=2026 | status=verified
+ 62. [saavn_XOyYJNjO] "Appadipodu (From "Gilli")" | album="Top 25 Hit Songs" | film="-" | year=2026 | status=unverified
+ 63. [saavn_QHDKkonT] "Appadipodu (From "Gilli")" | album="Vijay Hits (Vol. 2)" | film="-" | year=2026 | status=unverified
+ 64. [saavn__pDovzX3] "Appadipodu (From "Gilli")" | album="Mega Star Of Vijay And Surya Hits" | film="-" | year=2026 | status=unverified
+ 65. [saavn_GFl-1w4A] "Appadipodu (From "Gilli")" | album="All-Time Hits of Vidyasagar" | film="-" | year=2026 | status=unverified
+ 66. [saavn_JaKfwryU] "Appadipodu (From "Gilli")" | album="Gilli (Tamil)" | film="Gilli" | year=2004 | status=verified
+ 67. [saavn_CP9pqDfs] "Appadipodu (From "Gilli")" | album="Oru Ponnu Onnu Naan Parthen - Love Songs" | film="-" | year=2026 | status=unverified
+ 68. [saavn_7uRq7cI-] "Appadipodu (From "Gilli")" | album="Sweet Voice Of K.K" | film="-" | year=2026 | status=unverified
+ 69. [saavn_0XLnEOVf] "Appadipodu (From "Gilli")" | album="Sweet Voice Of Anuradha Sriram (Vol. 2)" | film="-" | year=2026 | status=unverified
+ 70. [saavn_Rpa8oTS9] "Appadipodu (From "Gilli")" | album="Paadava Pudhu Paadalai" | film="Paadava Pudhu Paadalai" | year=2004 | status=verified
+ 71. [saavn_dCEdlZuQ] "Appadipodu (From "Gilli")" | album="Your Favourite Songs" | film="-" | year=2026 | status=unverified
+ 72. [saavn_BG7BF0nM] "Appadipodu (From "Gilli")" | album="Mega Star Of Vijay (Vol. 2)" | film="-" | year=2026 | status=unverified
+ 73. [saavn_6niAQZbI] "Balleilakka" | album="Sivaji" | film="Sivaji" | year=2007 | status=verified
+ 74. [saavn_WhEx1Dvs] "Kadhal Anukkal" | album="Enthiran" | film="Enthiran" | year=2010 | status=verified
+ 75. [saavn_twPTNJi4] "Kadhal Anukkal" | album="Enthiran" | film="Enthiran" | year=2010 | status=verified
+ 76. [saavn_TkO3UXTm] "Kadhal Anukkal (From "Enthiran")" | album="Love" | film="-" | year=2015 | status=unverified
+ 77. [saavn_hclx6bEq] "Kannum Kannum" | album="Anniyan" | film="Anniyan" | year=2005 | status=verified
+ 78. [saavn_veb7gq2T] "Kannum Kannum" | album="Anniyan" | film="Anniyan" | year=2005 | status=verified
+ 79. [saavn_PiVIoox8] "Kannum Kannum (From ''Anniyan'')" | album="Harris Jayaraj Love Beats" | film="Harris Jayaraj Love Beats" | year=2026 | status=conflict
+ 80. [saavn_oG_i5mr4] "Kannum Kannum (From "Anniyan")" | album="The Golden Era (Yuvan & Harris Edition)" | film="-" | year=2026 | status=unverified
+ 81. [saavn_Mc62Xvk8] "Kannum Kannum (From "Anniyan")" | album="The Love Diaries of Rahman & Harris" | film="-" | year=2026 | status=unverified
+ 82. [saavn_wTL1heZ9] "Kannum Kannum - Karoake" | album="Anniyan - Karoake" | film="Anniyan - Karoake" | year=2005 | status=verified
+ 83. [saavn_BrmV6KrI] "Kannum Kannum - Unplugged Vocals" | album="Anniyan - Unplugged Vocals" | film="-" | year=2005 | status=unverified
+ 84. [saavn_00vceW1I] "Nenjae Yezhu" | album="Maryan" | film="Maryan" | year=2013 | status=verified
+ 85. [saavn_FjLJIZ7R] "Nenjae Yezhu (From "Maryan")" | album="MasterWorks - A.R. Rahman" | film="-" | year=2016 | status=unverified
+ 86. [saavn_yPqO1PMc] "Nenjae Yezhu (From "Maryan")" | album="The Karuthu Tapes" | film="-" | year=2016 | status=unverified
+ 87. [saavn__E22WEzw] "Nenjae Yezhu (From "Maryan")" | album="Rahman Rewind: Absolute Hits" | film="-" | year=2019 | status=unverified
+ 88. [saavn_0loYvj3o] "Nenjae Yezhu (From "Maryan")" | album="Rise and Repeat" | film="-" | year=2019 | status=unverified
+ 89. [saavn_zdbaP7sk] "Nenjae Yezhu (From "Maryan")" | album="Timeless at 50 : A.R. Rahman, Vol. 2" | film="-" | year=2017 | status=unverified
+ 90. [saavn_Cf1bNIgW] "Nenjae Yezhu (From "Maryan")" | album="Voice of Rahman" | film="-" | year=2013 | status=unverified
+ 91. [saavn_NMkkwYyi] "Nenjae Yezhu (From "Maryan")" | album="My Voice, Vol. 2" | film="-" | year=2015 | status=unverified
+ 92. [saavn_kqSHIn2t] "Nenjae Yezhu (From "Maryan")" | album="Playback: Nenjae Yezhu - Tamil Songs That Inspire" | film="-" | year=2015 | status=unverified
+ 93. [saavn_tqF5W2nf] "Nenjae Yezhu (From "Maryan")" | album="A.R. Rahman Essentials (Nostalgia)" | film="-" | year=2018 | status=unverified
+ 94. [saavn_NGI0h4RT] "Nenjae Yezhu (From "Maryan")" | album="Biggest Hits of Rahman" | film="-" | year=2014 | status=unverified
+ 95. [saavn_kP0L47iX] "Nenjae Yezhu (From "Maryan")" | album="Dhanush Dhamaka" | film="-" | year=2014 | status=unverified
+ 96. [saavn_xwAgQ0-F] "Nenjae Yezhu (From "Maryan")" | album="Maattram Ondrudhaan Maaraadhadhu" | film="-" | year=2014 | status=unverified
+ 97. [saavn_UuWTge1d] "Po Nee Po (The Pain of Love)" | album="3" | film="3" | year=2011 | status=verified
+ 98. [saavn_IkyuWfcQ] "Po Nee Po (From "3") (The Pain of Love)" | album="Broken Hearts Club" | film="-" | year=2026 | status=unverified
+ 99. [saavn_eGO3EDnL] "Po Nee Po (From "3") (The Pain of Love)" | album="Best of 2012, Vol. 1" | film="-" | year=2012 | status=unverified
+100. [saavn_LbWziVwT] "Po Nee Po (From "3") (The Pain of Love)" | album="Hits of Dhanush" | film="-" | year=2012 | status=unverified
