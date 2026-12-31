@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { provider } from '../../lib/playlistProvider';
 import DirectImport from './DirectImport';
+import SpotifyPublicImportTab from './SpotifyPublicImportTab';
 import api from '../../services/api';
 import CoverImage from '../common/CoverImage';
 import SafeImage from '../common/SafeImage';
@@ -611,8 +612,9 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
           {step === 'input' && (
             <div className="space-y-4">
               {/* Source Tabs */}
-              <div className="flex rounded-xl bg-zinc-900/80 p-1 border border-zinc-800">
-                <button type="button" onClick={() => setSourceType('url')} className={`flex-1 py-2 text-xs font-semibold rounded-lg ${sourceType === 'url' ? 'bg-zinc-800 text-white' : 'text-zinc-400'}`}>Playlist URL</button>
+              <div className="flex rounded-xl bg-zinc-900/80 p-1 border border-zinc-800 overflow-x-auto gap-0.5">
+                <button type="button" onClick={() => setSourceType('spotify')} className={`flex-1 py-2 px-2 text-xs font-semibold rounded-lg whitespace-nowrap ${sourceType === 'spotify' ? 'bg-emerald-500/20 text-emerald-300' : 'text-zinc-400'}`}>Spotify</button>
+                <button type="button" onClick={() => setSourceType('url')} className={`flex-1 py-2 px-2 text-xs font-semibold rounded-lg whitespace-nowrap ${sourceType === 'url' ? 'bg-zinc-800 text-white' : 'text-zinc-400'}`}>Playlist URL</button>
                 <button
                   type="button"
                   onClick={() => setSourceType('text')}
@@ -635,11 +637,16 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
                 </button>
               </div>
 
+              {/* Credential-free Spotify Public Import Tab */}
+              {sourceType === 'spotify' && (
+                <SpotifyPublicImportTab onImported={onImported} onClose={handleClose} />
+              )}
+
               {/* Neutral External Playlist Link Warning */}
               <div hidden={sourceType !== 'url'}>
                 <DirectImport onClose={handleClose} url={playlistUrl} setUrl={setPlaylistUrl} onFallback={() => setSourceType('file')} />
               </div>
-              {sourceType !== 'url' && detectedExternalLink && (
+              {sourceType !== 'url' && sourceType !== 'spotify' && detectedExternalLink && (
                 <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2.5">
                   <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
                   <div className="space-y-1">
@@ -1148,7 +1155,7 @@ export default function PlaylistImportModal({ isOpen, onClose, onImported }) {
         </div>
 
         {/* Footer Navigation */}
-        {step === 'input' && sourceType !== 'url' && (
+        {step === 'input' && sourceType !== 'url' && sourceType !== 'spotify' && (
           <div className="px-5 py-3.5 border-t border-zinc-800/80 bg-[#121215] flex items-center justify-between">
             <button
               type="button"

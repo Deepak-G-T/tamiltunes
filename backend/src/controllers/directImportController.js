@@ -10,6 +10,7 @@ import {
   finishSpotify,
   pairSpotify,
 } from '../services/playlistImport/playlistUrlResolver.js';
+import { fetchSpotifyPublicPlaylist } from '../services/playlistImport/spotifyPublicEmbed.js';
 import { validateBody } from '../middleware/validate.js';
 import { requireAuth } from '../middleware/auth.js';
 import { playlistImportLimiter } from '../middleware/rateLimiter.js';
@@ -70,6 +71,11 @@ export function registerDirectImports(router) {
         .optional(),
     },
     confirm
+  );
+  post(
+    'spotify-public',
+    { url: z.string().trim().min(1).max(2048) },
+    (_userId, { url }) => fetchSpotifyPublicPlaylist(url)
   );
   post('spotify', {}, (userId) => ({ url: connectSpotify(userId) }));
   post(

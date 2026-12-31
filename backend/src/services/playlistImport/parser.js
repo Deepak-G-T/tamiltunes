@@ -4,8 +4,8 @@
  * Detects Spotify links and gives neutral guidance.
  */
 
-export const MAX_IMPORT_BYTES = 2 * 1024 * 1024; // 2 MB
-export const MAX_IMPORT_SONGS = 500;
+export const MAX_IMPORT_BYTES = Number(process.env.IMPORT_MAX_BYTES) || 10 * 1024 * 1024; // 10 MB (configurable)
+export const MAX_IMPORT_SONGS = Number(process.env.IMPORT_MAX_SONGS) || 5000; // supports 300, 500, 1000, 5000+ rows (configurable)
 export const MIN_IMPORT_SONGS = 1;
 
 export const SPOTIFY_LINK_REGEX = /(?:https?:\/\/open\.spotify\.com\/(?:intl-[a-z]+\/)?playlist\/[a-zA-Z0-9]+|spotify:playlist:[a-zA-Z0-9]+)/i;

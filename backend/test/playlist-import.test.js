@@ -127,13 +127,13 @@ assert.doesNotMatch(linkResult.message, /future|coming soon|roadmap/i, 'Must not
 console.log('✓ isSpotifyLink: neutral explanation returned with no third-party mentions or promises');
 
 // 5. Size and Count Caps
-const oversizedContent = 'a'.repeat(2 * 1024 * 1024 + 10);
+const oversizedContent = 'a'.repeat(10 * 1024 * 1024 + 10);
 assert.throws(() => parseImportPayload({ type: 'text', content: oversizedContent }), /too large/i);
 
-const manyLines = Array.from({ length: 600 }, (_, i) => `Song ${i} - Artist ${i}`).join('\n');
+const manyLines = Array.from({ length: 5100 }, (_, i) => `Song ${i} - Artist ${i}`).join('\n');
 const parsedMany = parseText(manyLines);
-assert.equal(parsedMany.length, 500, 'Must cap parsed songs at 500');
-console.log('✓ safety limits: 2 MB payload size limit and 500 songs cap enforced');
+assert.equal(parsedMany.length, 5000, 'Must cap parsed songs at 5000');
+console.log('✓ safety limits: 10 MB payload size limit and 5000 songs cap enforced');
 
 console.log('--- Playlist Import Matcher & Scoring Tests ---');
 

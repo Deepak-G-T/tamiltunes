@@ -3,8 +3,8 @@
  * Matches backend parser logic 1:1.
  */
 
-export const MAX_IMPORT_BYTES = 2 * 1024 * 1024; // 2 MB
-export const MAX_IMPORT_SONGS = 500;
+export const MAX_IMPORT_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_IMPORT_SONGS = 5000; // supports 300, 500, 1000, 5000+ metadata rows
 export const MIN_IMPORT_SONGS = 1;
 
 export const SPOTIFY_LINK_REGEX = /(?:https?:\/\/open\.spotify\.com\/(?:intl-[a-z]+\/)?playlist\/[a-zA-Z0-9]+|spotify:playlist:[a-zA-Z0-9]+)/i;

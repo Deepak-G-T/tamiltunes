@@ -157,12 +157,12 @@ describe('Frontend Playlist Parser', () => {
     expect(parseText(`${ytmPl}\n${applePl}\nNaa Ready - Anirudh`)).toHaveLength(1);
   });
 
-  it('caps at 500 songs and enforces 2 MB limit', () => {
-    const manyLines = Array.from({ length: 550 }, (_, i) => `Song ${i} - Artist ${i}`).join('\n');
+  it('caps at 5000 songs and enforces 10 MB limit', () => {
+    const manyLines = Array.from({ length: 5100 }, (_, i) => `Song ${i} - Artist ${i}`).join('\n');
     const songs = parseText(manyLines);
-    expect(songs).toHaveLength(500);
+    expect(songs).toHaveLength(5000);
 
-    const oversized = 'a'.repeat(2 * 1024 * 1024 + 50);
+    const oversized = 'a'.repeat(10 * 1024 * 1024 + 50);
     expect(() => parseImportPayload({ type: 'text', content: oversized })).toThrow(/too large/i);
   });
 

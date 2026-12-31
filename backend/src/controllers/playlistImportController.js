@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { db } from '../prisma/client.js';
-import { parseImportPayload, SPOTIFY_LINK_MESSAGE } from '../services/playlistImport/parser.js';
+import { parseImportPayload, SPOTIFY_LINK_MESSAGE, MAX_IMPORT_SONGS } from '../services/playlistImport/parser.js';
 import { matchBatch } from '../services/playlistImport/matcher.js';
 import { getDailyImportCount, recordImport, MAX_DAILY_IMPORTS, serializeImport } from '../services/playlistImport/store.js';
 import { resolveSongs } from '../services/queueState/resolve.js';
@@ -46,7 +46,7 @@ export const commitImportSchema = z.object({
   source: z.string().max(50).default('text'),
   destinationPlaylistId: z.string().trim().min(1).max(128).nullish(),
   allowDuplicateName: z.boolean().optional(),
-  songIds: z.array(songId).min(1, 'At least one song must be selected').max(500, 'Cannot import more than 500 songs'),
+  songIds: z.array(songId).min(1, 'At least one song must be selected').max(MAX_IMPORT_SONGS, `Cannot import more than ${MAX_IMPORT_SONGS} songs`),
   counts: z.object({
     total: z.number().int().nonnegative().optional().default(0),
     matched: z.number().int().nonnegative().optional().default(0),
