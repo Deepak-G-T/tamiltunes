@@ -573,3 +573,48 @@ test('soundtrack/re-release album far later than original film year is rejected 
   assert.equal(res.year, 2018);
   assert.equal(res.rejectedReasons.some((r) => r.includes('rejected_rerelease_year') && r.includes('2026')), true);
 });
+
+test('sole later soundtrack re-release (2026) is rejected when iTunes confirms earlier original film year (2018)', () => {
+  const song = { id: 'saavn_sWuL4ksm', title: 'The Return Of Maari', artist: 'Yuvan Shankar Raja', album: 'Maari 2 (Original Sound Track)', year: 2026 };
+  const res = resolveCanonicalAlbum(
+    song,
+    [
+      { albumId: '84073143', albumName: 'Maari 2 (Original Sound Track)', year: 2026, tracks: [{ title: 'The Return Of Maari' }, { title: 'Rowdy Baby' }, { title: 'Maari Gethu' }] },
+    ],
+    {
+      itunesMatch: { matched: true, albumName: 'Maari 2 (Original Motion Picture Soundtrack)', filmName: 'Maari 2', year: 2018 },
+    }
+  );
+  assert.notEqual(res.albumId, '84073143');
+  assert.equal(res.rejectedReasons.some((r) => r.includes('rejected_rerelease_year') && r.includes('2026')), true);
+  assert.equal(res.year, 2018);
+});
+
+test('verified_film granted for From "Film" cue + matching iTunes film (display = film name, no albumId); mismatch stays conflict', () => {
+  const cases = [
+    { id: 'c1', title: 'Leo Das Entry (From "Leo")', artist: 'Anirudh Ravichander', album: 'Leo Das Entry (From "Leo")', film: 'Leo', year: 2023 },
+    { id: 'c2', title: 'Ordinary Person (From "Leo")', artist: 'Anirudh Ravichander', album: 'Ordinary Person (From "Leo")', film: 'Leo', year: 2023 },
+    { id: 'c3', title: 'Verappa (From "Jana Nayagan")', artist: 'Anirudh Ravichander', album: 'Verappa (From "Jana Nayagan")', film: 'Jana Nayagan', year: 2026 },
+    { id: 'c4', title: 'Thalapathy Kacheri (From "Jana Nayagan")', artist: 'Anirudh Ravichander', album: 'Thalapathy Kacheri (From "Jana Nayagan")', film: 'Jana Nayagan', year: 2026 },
+  ];
+  for (const c of cases) {
+    const res = resolveCanonicalAlbum(
+      { id: c.id, title: c.title, artist: c.artist, album: c.album, year: c.year },
+      [{ albumId: `single_${c.id}`, albumName: c.album, year: c.year, tracks: [{ title: c.title }] }],
+      { itunesMatch: { matched: true, albumName: `${c.film} (Original Motion Picture Soundtrack)`, filmName: c.film, year: c.year } }
+    );
+    assert.equal(res.status, 'verified_film', `${c.title} should be verified_film`);
+    assert.equal(res.albumId, null, `${c.title} must not expose single albumId`);
+    assert.equal(res.filmName.toLowerCase(), c.film.toLowerCase());
+    assert.ok(res.agreementSources.includes('from_cue') && res.agreementSources.includes('itunes'));
+  }
+
+  // Mismatched film name MUST stay conflict
+  const conflictRes = resolveCanonicalAlbum(
+    { id: 'c_conf', title: 'Leo Das Entry (From "Leo")', artist: 'Anirudh Ravichander', album: 'Leo Das Entry (From "Leo")', year: 2023 },
+    [{ albumId: 'single_conf', albumName: 'Leo Das Entry (From "Leo")', year: 2023, tracks: [{ title: 'Leo Das Entry' }] }],
+    { itunesMatch: { matched: true, albumName: 'Jailer (Original Motion Picture Soundtrack)', filmName: 'Jailer', year: 2023 } }
+  );
+  assert.equal(conflictRes.status, 'conflict');
+  assert.equal(conflictRes.conflictCause, 'film_name_mismatch');
+});

@@ -470,7 +470,13 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
       const oy = parseYear(other.year);
       return oy && (y - oy) >= 5 && filmNamesMatch(cName, other.albumName || other.name || other.album || '');
     });
-    if (hasEarlierSibling) {
+    const SOUNDTRACK_RERELEASE_RE = /\b(?:original\s+sound\s*track|sound\s*track|ost|re-?release)\b/i;
+    const laterThanMatchingItunes = Boolean(
+      itunesYear && itunesFilm && (y - itunesYear) >= 5
+      && filmNamesMatch(cName, itunesFilm)
+      && SOUNDTRACK_RERELEASE_RE.test(cName)
+    );
+    if (hasEarlierSibling || laterThanMatchingItunes) {
       rejectedReasons.push(`rejected_rerelease_year:${cName}(${y})`);
       return false;
     }
@@ -496,14 +502,16 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
 
   if (valid.length === 0) {
     const allCompilationRejected = list.length > 0 && rejectedReasons.every((r) => r.startsWith('rejected_compilation:'));
+    const hasRejectedRerelease = rejectedReasons.some((r) => r.startsWith('rejected_rerelease_year:'));
     return {
-      albumId: song?.albumId || null,
-      albumName: song?.album || null,
-      filmName: null,
-      year: parseYear(song?.year),
+      albumId: hasRejectedRerelease ? null : (song?.albumId || null),
+      albumName: hasRejectedRerelease ? null : (song?.album || null),
+      filmName: cueFilm || null,
+      year: hasRejectedRerelease && itunesYear ? itunesYear : parseYear(song?.year),
       label: song?.label || null,
       artwork: song?.image || null,
       status: 'unverified',
+      agreementSources: cueFilm ? ['from_cue'] : [],
       albumRuleVersion: ALBUM_RULE_VERSION,
       reasons: [allCompilationRejected ? 'compilation_only' : 'no_valid_ost_candidate'],
       rejectedReasons,
@@ -553,7 +561,9 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
   const albumMatchesCueNotSingle = Boolean(!bestIsSingle && cueFilm && filmNamesMatch(bestName, cueFilm));
   const providerCountsAsSource = Boolean(!bestIsSingle && (hasRealTrackList || albumMatchesCueNotSingle));
 
-  const agreementSources = providerCountsAsSource ? ['provider'] : [];
+  const agreementSources = providerCountsAsSource
+    ? ['provider']
+    : (bestIsSingle && cueFilm ? ['from_cue'] : []);
   if (hasRealTrackList) reasons.push('track_list_verified');
   else reasons.push('missing_track_list_verification');
   if (bestIsSingle) reasons.push('single_release_album');
