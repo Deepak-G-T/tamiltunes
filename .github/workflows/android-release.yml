@@ -149,7 +149,12 @@ jobs:
 
       - name: Write version.json and the release notes
         run: |
-          node scripts/read-user-changelog.mjs --file ../CHANGELOG_USER.md --version "$VERSION_NAME" --out "$RUNNER_TEMP/changelog.txt"
+          if [ "${{ inputs.artifact_only }}" = "true" ]; then
+            node scripts/read-user-changelog.mjs --file ../CHANGELOG_USER.md --version "$VERSION_NAME" --out "$RUNNER_TEMP/changelog.txt" || \
+              echo "Artifact-only production build $VERSION_NAME ($VERSION_CODE) from $GITHUB_SHA" > "$RUNNER_TEMP/changelog.txt"
+          else
+            node scripts/read-user-changelog.mjs --file ../CHANGELOG_USER.md --version "$VERSION_NAME" --out "$RUNNER_TEMP/changelog.txt"
+          fi
           cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/app-release.apk"
           node scripts/make-version-json.mjs --tag "$RELEASE_TAG" --apk "$RUNNER_TEMP/app-release.apk" --changelog "$RUNNER_TEMP/changelog.txt" --out "$RUNNER_TEMP/version.json"
           { echo "TamilTunes $VERSION_NAME"; echo; cat "$RUNNER_TEMP/changelog.txt"; echo; echo "SHA-256: $(sha256sum "$RUNNER_TEMP/app-release.apk" | cut -d' ' -f1)"; } > "$RUNNER_TEMP/notes.md"
