@@ -143,20 +143,25 @@ const ImportFlow = ({ onSaved }) => {
         description: markImportedDescription(`Imported ${songs.length} songs`),
       });
       const playlistId = created?.playlist?.id;
+      const batches = chunkRows(songs, 100);
       let added = 0;
-      for (const song of songs) {
-        await api.post(`/playlists/${playlistId}/songs`, {
-          songId: song.id,
-          title: song.title,
-          artist: song.artist || undefined,
-          album: song.albumDisplay || undefined, // fail-closed: never send raw unverified album
-          image: song.image || undefined,
-          duration: song.duration || undefined,
-          streamUrl: song.streamUrl || undefined,
+      let serverSkipped = 0;
+      for (const batch of batches) {
+        const { data: bulkRes } = await api.post(`/playlists/${playlistId}/songs/bulk`, {
+          songs: batch.map((song) => ({
+            songId: song.id,
+            title: song.title,
+            artist: song.artist || undefined,
+            album: song.albumDisplay || undefined, // fail-closed: never send raw unverified album
+            image: song.image || undefined,
+            duration: song.duration || undefined,
+            streamUrl: song.streamUrl || undefined,
+          })),
         });
-        added++;
+        added += Number(bulkRes?.added || 0);
+        serverSkipped += Number(bulkRes?.skipped || 0);
       }
-      const summary = { playlistId, name, added, duplicatesSkipped };
+      const summary = { playlistId, name, added, duplicatesSkipped: duplicatesSkipped + serverSkipped };
       setSaveSummary(summary);
       if (onSaved) onSaved(summary);
     } catch (err) {

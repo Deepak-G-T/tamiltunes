@@ -302,6 +302,10 @@ class InMemoryDb {
       return { count: before - this._queueEvents.length };
     }
   };
+
+  async $transaction(fn) {
+    return fn(this);
+  }
 }
 
 const fallbackDb = new InMemoryDb();

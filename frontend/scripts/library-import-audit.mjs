@@ -91,6 +91,11 @@ try {
         playlists.push(created);
         return route.fulfill({ status: 201, json: { success: true, playlist: created } });
       }
+      if (url.includes('/songs/bulk') && method === 'POST') {
+        const body = route.request().postDataJSON();
+        const count = Array.isArray(body?.songs) ? body.songs.length : 0;
+        return route.fulfill({ status: 201, json: { success: true, added: count, skipped: 0 } });
+      }
       if (url.includes('/songs') && method === 'POST') {
         return route.fulfill({ status: 201, json: { success: true, item: { id: 'ps_new' } } });
       }
