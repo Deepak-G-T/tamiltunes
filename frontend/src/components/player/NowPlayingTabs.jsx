@@ -5,6 +5,13 @@ import {
 import api from '../../services/api';
 import { fetchRelated } from '../../lib/radioApi';
 import { parseLyrics, findActiveLyricIndex, findActiveWordIndex } from '../../lib/lrcParser';
+import {
+  LYRICS_LANG_OPTIONS,
+  detectLyricsScript,
+  getSavedLyricsLang,
+  saveLyricsLang,
+  transliterateTamilToTanglish,
+} from '../../lib/tamilTransliterate';
 import { formatTimestamp } from '../../lib/format';
 import { normalizeSongMetadata } from '../../lib/songMetadata';
 import { haptic } from '../../lib/haptics';
@@ -22,10 +29,20 @@ const QueueFallback = () => (
 
 const TAMIL_FONT_FAMILY = "'Noto Sans Tamil', 'Nirmala UI', 'Latha', system-ui, sans-serif";
 
-// Client-side session caches to avoid duplicate lyrics/related requests for the same track
+// Bounded client-side session caches to avoid duplicate lyrics/related requests for the same track
+export const LYRICS_CACHE_MAX = 100;
 const lyricsClientCache = new Map();
 const lyricsInFlight = new Map();
 const relatedClientCache = new Map();
+
+function setBoundedCache(map, key, value, max = LYRICS_CACHE_MAX) {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > max) {
+    const oldestKey = map.keys().next().value;
+    map.delete(oldestKey);
+  }
+}
 
 export const resetNowPlayingCachesForTests = () => {
   lyricsClientCache.clear();
@@ -114,18 +131,28 @@ const NowPlayingTabsInner = ({
   queueComponent: QueueComp = LazyQueueContent,
 }) => {
   const songId = currentSong?.id || '';
-  const [lyricsState, setLyricsState] = useState({ status: 'idle', raw: null, source: null, enhanced: false });
+  const [lyricsState, setLyricsState] = useState({ status: 'idle', raw: null, translation: null, source: null, enhanced: false });
   const [retryToken, setRetryToken] = useState(0);
   const [relatedState, setRelatedState] = useState({ status: 'idle', items: [] });
   const [autoScrollPaused, setAutoScrollPaused] = useState(false);
+  const [lyricsLang, setLyricsLang] = useState(() => getSavedLyricsLang());
 
   const lyricsScrollRef = useRef(null);
   const activeLineRef = useRef(null);
   const lastScrolledIdxRef = useRef(-1);
   const programmaticScrollRef = useRef(false);
   const pauseTimerRef = useRef(null);
+  const scrollTimerRef = useRef(null);
   const lyricsSeqRef = useRef(0);
   const relatedSeqRef = useRef(0);
+
+  const handleSelectLyricsLang = useCallback((lang) => {
+    haptic(6);
+    setLyricsLang(lang);
+    saveLyricsLang(lang);
+    lastScrolledIdxRef.current = -1;
+    setAutoScrollPaused(false);
+  }, []);
 
   // Reset scroll tracking on track change
   useEffect(() => {
@@ -139,6 +166,7 @@ const NowPlayingTabsInner = ({
 
   useEffect(() => () => {
     if (pauseTimerRef.current) clearTimeout(pauseTimerRef.current);
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
   }, []);
 
   // Load lyrics for current track when Lyrics tab is opened
@@ -162,7 +190,7 @@ const NowPlayingTabsInner = ({
 
     const seq = ++lyricsSeqRef.current;
     const controller = new AbortController();
-    setLyricsState({ status: 'loading', raw: null, source: null, enhanced: false });
+    setLyricsState({ status: 'loading', raw: null, translation: null, source: null, enhanced: false });
 
     const params = {};
     if (currentSong?.title) params.title = currentSong.title;
@@ -181,17 +209,18 @@ const NowPlayingTabsInner = ({
             const ready = {
               status: 'ready',
               raw: data.lyrics,
+              translation: typeof data.translation === 'string' && data.translation.trim() ? data.translation : null,
               source: data.source || 'verified-provider',
               enhanced: Boolean(data.enhanced),
             };
-            lyricsClientCache.set(songId, ready);
+            setBoundedCache(lyricsClientCache, songId, ready);
             return ready;
           }
           if (data?.transientError) {
-            return { status: 'error', raw: null, source: null, enhanced: false };
+            return { status: 'error', raw: null, translation: null, source: null, enhanced: false };
           }
-          const unavailable = { status: 'unavailable', raw: null, source: 'unavailable', enhanced: false };
-          lyricsClientCache.set(songId, unavailable);
+          const unavailable = { status: 'unavailable', raw: null, translation: null, source: 'unavailable', enhanced: false };
+          setBoundedCache(lyricsClientCache, songId, unavailable);
           return unavailable;
         })
         .finally(() => {
@@ -259,17 +288,42 @@ const NowPlayingTabsInner = ({
     : lyricsState;
 
   const parsedLyrics = useMemo(() => parseLyrics(effectiveLyricsState.raw), [effectiveLyricsState.raw]);
+  const lyricsScript = useMemo(() => detectLyricsScript(effectiveLyricsState.raw), [effectiveLyricsState.raw]);
+  const verifiedTranslation = useMemo(() => {
+    const t = currentSong?.translation || effectiveLyricsState.translation || null;
+    return typeof t === 'string' && t.trim() ? parseLyrics(t) : null;
+  }, [currentSong?.translation, effectiveLyricsState.translation]);
+  const displayLyrics = useMemo(() => {
+    if (lyricsLang === 'english') {
+      return verifiedTranslation || { synced: false, enhanced: false, lines: [] };
+    }
+    if (lyricsLang === 'tanglish' && (lyricsScript === 'tamil' || lyricsScript === 'mixed')) {
+      return {
+        ...parsedLyrics,
+        lines: parsedLyrics.lines.map((line) => ({
+          ...line,
+          text: transliterateTamilToTanglish(line.text),
+          ...(Array.isArray(line.words)
+            ? { words: line.words.map((w) => ({ ...w, text: transliterateTamilToTanglish(w.text) })) }
+            : {}),
+        })),
+      };
+    }
+    return parsedLyrics;
+  }, [lyricsLang, lyricsScript, parsedLyrics, verifiedTranslation]);
   const activeLyricIndex = useMemo(
-    () => (parsedLyrics.synced ? findActiveLyricIndex(parsedLyrics.lines, currentTime) : -1),
-    [parsedLyrics, currentTime]
+    () => (displayLyrics.synced ? findActiveLyricIndex(displayLyrics.lines, currentTime) : -1),
+    [displayLyrics, currentTime]
   );
 
   const scrollToActiveLine = useCallback((behavior = 'smooth') => {
     if (!activeLineRef.current || typeof activeLineRef.current.scrollIntoView !== 'function') return;
     programmaticScrollRef.current = true;
     activeLineRef.current.scrollIntoView({ block: 'center', behavior });
-    setTimeout(() => {
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
       programmaticScrollRef.current = false;
+      scrollTimerRef.current = null;
     }, 450);
   }, []);
 
@@ -279,13 +333,13 @@ const NowPlayingTabsInner = ({
     if (lastScrolledIdxRef.current === activeLyricIndex) return;
     lastScrolledIdxRef.current = activeLyricIndex;
     scrollToActiveLine('smooth');
-  }, [activeTab, activeLyricIndex, autoScrollPaused, scrollToActiveLine]);
+  }, [activeTab, activeLyricIndex, autoScrollPaused, lyricsLang, scrollToActiveLine]);
 
   const handleManualScroll = useCallback(() => {
-    if (!parsedLyrics.synced || programmaticScrollRef.current) return;
+    if (!displayLyrics.synced || programmaticScrollRef.current) return;
     setAutoScrollPaused(true);
     if (pauseTimerRef.current) clearTimeout(pauseTimerRef.current);
-  }, [parsedLyrics.synced]);
+  }, [displayLyrics.synced]);
 
   const handleResumeAutoScroll = useCallback(() => {
     haptic(6);
@@ -297,11 +351,13 @@ const NowPlayingTabsInner = ({
     return null;
   }
 
-  const syncLabel = parsedLyrics.enhanced
-    ? 'Karaoke Word Sync'
-    : parsedLyrics.synced
-      ? 'Synchronized Lyrics · Tap a line to seek'
-      : 'Plain Lyrics · Not time-synced';
+  const syncLabel = lyricsLang === 'english' && !verifiedTranslation
+    ? 'Translation Unavailable'
+    : displayLyrics.enhanced
+      ? 'Karaoke Word Sync'
+      : displayLyrics.synced
+        ? 'Synchronized Lyrics · Tap a line to seek'
+        : 'Plain Lyrics · Not time-synced';
 
   return (
     <div
@@ -348,27 +404,79 @@ const NowPlayingTabsInner = ({
 
             {effectiveLyricsState.status === 'ready' && parsedLyrics.lines.length > 0 && (
               <div className="space-y-2 pb-[calc(6rem+var(--safe-bottom))]">
-                <div className="flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-zinc-400 pb-3 mb-2 border-b border-white/10">
-                  <span className="inline-flex items-center gap-1.5">
-                    {parsedLyrics.synced && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#e11d48]" aria-hidden="true" />
-                    )}
-                    <span>{syncLabel}</span>
-                  </span>
-                  {effectiveLyricsState.source && (
-                    <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[10px] text-zinc-300">
-                      {effectiveLyricsState.source}
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-2 border-b border-white/10">
+                  <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider text-zinc-400">
+                    <span className="inline-flex items-center gap-1.5">
+                      {displayLyrics.synced && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#e11d48]" aria-hidden="true" />
+                      )}
+                      <span>{syncLabel}</span>
                     </span>
-                  )}
+                    {effectiveLyricsState.source && (
+                      <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[10px] text-zinc-300">
+                        {effectiveLyricsState.source}
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Lyrics language"
+                    data-testid="lyrics-lang-switcher"
+                    className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-white/5 border border-white/10"
+                  >
+                    {LYRICS_LANG_OPTIONS.map(({ id, label }) => {
+                      const active = lyricsLang === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => handleSelectLyricsLang(id)}
+                          aria-pressed={active}
+                          data-testid={`lyrics-lang-${id}`}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                            active
+                              ? 'bg-[#e11d48] text-white'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                {parsedLyrics.lines.map((line, idx) => {
-                  const isActive = parsedLyrics.synced && idx === activeLyricIndex;
-                  const distance = parsedLyrics.synced && activeLyricIndex >= 0 ? Math.abs(idx - activeLyricIndex) : 0;
-                  const hasWords = isActive && parsedLyrics.enhanced && Array.isArray(line.words) && line.words.length > 0;
+                {lyricsLang === 'tanglish' && (lyricsScript === 'tamil' || lyricsScript === 'mixed') && (
+                  <p className="text-[11px] text-zinc-400 pb-1" data-testid="lyrics-tanglish-note">
+                    Tanglish transliteration generated from verified Tamil script.
+                  </p>
+                )}
+
+                {lyricsLang === 'tamil' && lyricsScript === 'latin' && (
+                  <p className="text-[11px] text-zinc-400 pb-1" data-testid="lyrics-latin-note">
+                    Original lyrics from provider are already in Latin script.
+                  </p>
+                )}
+
+                {lyricsLang === 'english' && !verifiedTranslation && (
+                  <div
+                    data-testid="lyrics-translation-unavailable"
+                    className="rounded-xl bg-white/5 border border-white/10 px-4 py-6 text-center space-y-2"
+                  >
+                    <p className="text-sm font-semibold text-white">English translation unavailable</p>
+                    <p className="text-xs text-zinc-400">
+                      No verified English translation is available for this song yet. Switch to Tamil or Tanglish to view the original lyrics.
+                    </p>
+                  </div>
+                )}
+
+                {displayLyrics.lines.map((line, idx) => {
+                  const isActive = displayLyrics.synced && idx === activeLyricIndex;
+                  const distance = displayLyrics.synced && activeLyricIndex >= 0 ? Math.abs(idx - activeLyricIndex) : 0;
+                  const hasWords = isActive && displayLyrics.enhanced && Array.isArray(line.words) && line.words.length > 0;
                   const activeWordIdx = hasWords ? findActiveWordIndex(line.words, currentTime) : -1;
 
-                  if (parsedLyrics.synced && typeof line.timeSec === 'number') {
+                  if (displayLyrics.synced && typeof line.timeSec === 'number') {
                     const inactiveTone =
                       distance === 1
                         ? 'text-zinc-300/80 hover:text-white'
@@ -480,7 +588,7 @@ const NowPlayingTabsInner = ({
           </div>
         )}
 
-        {activeTab === 'lyrics' && parsedLyrics.synced && autoScrollPaused && (
+        {activeTab === 'lyrics' && displayLyrics.synced && autoScrollPaused && (
           <div className="absolute bottom-[calc(1rem+var(--safe-bottom))] left-1/2 -translate-x-1/2 z-30">
             <button
               type="button"

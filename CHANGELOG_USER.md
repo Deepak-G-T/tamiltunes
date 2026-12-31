@@ -1,5 +1,13 @@
 # TamilTunes Release Notes
 
+## 1.0.86
+
+### Tamil & Tanglish Lyrics Switcher
+- Added deterministic Tamil-to-Tanglish transliteration preserving long vowels, consonant clusters, line breaks, and verse structure without altering original Tamil lyrics
+- Added persistent தமிழ் / Tanglish / English switcher inside the Lyrics tab (saved across restarts)
+- Supports synchronized line highlighting and word-level karaoke sync in both Tamil and Tanglish modes
+- Shows an honest unavailable state when no verified English translation exists (never fabricates lyrics)
+
 ## 1.0.85
 
 ### Performance & Background Stability
