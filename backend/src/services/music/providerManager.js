@@ -45,8 +45,39 @@ const SPAM_PATTERNS = [
   /trending\s+gana/i,
   /gana\s+surya/i,
   /gana\s+suriya/i,
-  /gana\s+velu/i
+  /gana\s+velu/i,
+  /\b(snippet|preview|teaser|short\s+version|reel\s+version|instagram\s+reel|shorts\s+version|ringtone\s+cut)\b/i
 ];
+
+export const MIN_FULL_SONG_DURATION_SEC = 120;
+const SHORT_ALLOWED_PATTERN = /\b(theme|bgm|intro|interlude|instrumental|overture)\b/i;
+
+/**
+ * True when a song matches spam/remix/trending-version/snippet patterns.
+ */
+export const isSpamTrack = (song) => {
+  if (!song) return true;
+  const combined = `${song.title || ''} ${song.artist || ''} ${song.album || ''} ${song.singers || ''}`.toLowerCase();
+  return SPAM_PATTERNS.some((pattern) => pattern.test(combined));
+};
+
+/**
+ * True when a track is unsuitable for Home Trending / Featured promotion:
+ * either matches spam/incomplete patterns OR has a known duration shorter than
+ * MIN_FULL_SONG_DURATION_SEC (120s) without being a theme/instrumental/interlude.
+ */
+export const isIncompleteForRecommendation = (song) => {
+  if (!song) return true;
+  if (isSpamTrack(song)) return true;
+  const dur = Number(song.duration);
+  if (Number.isFinite(dur) && dur > 0 && dur < MIN_FULL_SONG_DURATION_SEC) {
+    const title = String(song.title || '');
+    if (!SHORT_ALLOWED_PATTERN.test(title)) {
+      return true;
+    }
+  }
+  return false;
+};
 
 // Top authentic Tamil music directors, singers, poets, indie artists, and lyricists
 const RECOGNIZED_TAMIL_ARTISTS = [

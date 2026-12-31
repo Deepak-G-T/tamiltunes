@@ -5,7 +5,7 @@
  */
 import { NO_REPEAT } from '../noRepeat/config.js';
 import { getBlocksStore } from '../noRepeat/blocksStore.js';
-import { musicService } from '../music/providerManager.js';
+import { musicService, isIncompleteForRecommendation, isSpamTrack } from '../music/providerManager.js';
 import { CURATED_ARTISTS } from '../music/localAudioProvider.js';
 import { musicCache } from '../cacheService.js';
 import { getSignalsStore } from '../related/signalsStore.js';
@@ -108,7 +108,7 @@ async function search(query, ttlSec = 600) {
     try {
       const provider = musicService.activeProvider;
       const songs = await withRetryAndTimeout(() => provider.searchSongs?.(query, 15)).catch(() => []);
-      const safe = Array.isArray(songs) ? songs : [];
+      const safe = Array.isArray(songs) ? songs.filter((s) => !isSpamTrack(s)) : [];
       if (safe.length) musicCache.set(key, safe, ttlSec);
       return safe;
     } finally {
@@ -119,7 +119,7 @@ async function search(query, ttlSec = 600) {
   return p;
 }
 
-const playable = (list) => (list || []).filter((s) => s?.id && s.title && s.streamUrl);
+const playable = (list) => (list || []).filter((s) => s?.id && s.title && s.streamUrl && !isIncompleteForRecommendation(s));
 
 async function poolFor(name, feed, extra = true, ttlSec = 600) {
   const base = playable(feed?.[name === 'new' ? 'latest' : name]);
