@@ -635,4 +635,12 @@ test('live candidate list: "The Return Of Maari" rejects 2026 OST re-release wit
   assert.equal(resSole.status, 'unverified');
   assert.equal(resSole.albumId, null);
   assert.equal(resSole.rejectedReasons.some((r) => r.includes('rejected_rerelease_year') && r.includes('2026')), true);
+
+  // Live case: song.year ALSO comes from the 2026 album itself, and no earlier independent year exists => unverified (never verified)
+  const songWithAlbumYear = { id: 'saavn_sWuL4ksm', title: 'The Return Of Maari', artist: 'Yuvan Shankar Raja', album: 'Maari 2 (Original Sound Track)', year: 2026 };
+  const resLone2026 = resolveCanonicalAlbum(songWithAlbumYear, [liveCandidates[0]], {
+    itunesMatch: { matched: true, albumName: 'Maari 2 (Original Sound Track)', filmName: 'Maari 2', year: 2026 },
+  });
+  assert.equal(resLone2026.status, 'unverified', 'Lone 2024+ Original Sound Track with no earlier independent year must stay unverified');
+  assert.ok(resLone2026.reasons.includes('lone_modern_ost_rerelease'));
 });

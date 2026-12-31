@@ -132,8 +132,8 @@ export function normalizeText(str) {
 export function normalizeSongTitle(title) {
   return String(title || '')
     .replace(/&quot;|&#039;|&amp;/g, ' ')
-    .replace(/\(from\s+["']?[^)"']+["']?\)/gi, '')
-    .replace(/\[from\s+["']?[^\]"']+["']?\]/gi, '')
+    .replace(/\(from\s+[^)]+\)/gi, '')
+    .replace(/\[from\s+[^\]]+\]/gi, '')
     .replace(/\s*-\s*from\s+["']?[^"']+["']?$/gi, '')
     .replace(/\([^)]*(?:remix|lo-?fi|slowed|reverb|unplugged|acoustic|karaoke|instrumental|edm|version)[^)]*\)/gi, '')
     .toLowerCase()
@@ -233,13 +233,18 @@ function isOfficialLabel(label) {
 function trackAppearsInAlbum(song, candidate) {
   const tracks = candidate?.tracks || candidate?.songs;
   if (!Array.isArray(tracks)) return { checked: false, found: true };
+  // Prefer exact song ID match when track objects carry IDs
+  const hasTrackIds = Boolean(song?.id) && tracks.some((t) => t && typeof t === 'object' && t.id);
+  if (hasTrackIds) {
+    return { checked: true, found: tracks.some((t) => t && typeof t === 'object' && String(t.id) === String(song.id)) };
+  }
   const targetTitle = normalizeSongTitle(song?.title);
   if (!targetTitle) return { checked: true, found: false };
 
   const found = tracks.some((t) => {
     const tTitle = normalizeSongTitle(typeof t === 'string' ? t : t?.title || t?.name);
     if (!tTitle) return false;
-    return tTitle === targetTitle || tTitle.includes(targetTitle) || targetTitle.includes(tTitle);
+    return tTitle === targetTitle;
   });
   return { checked: true, found };
 }
@@ -576,6 +581,17 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
 
   if (isOfficialLabel(best.label)) reasons.push('official_label');
 
+  const LONE_OST_RE = /\b(?:original\s+sound\s*track|sound\s*track|ost|re-?release)\b/i;
+  const isLoneModernOstRerelease = Boolean(
+    valid.length === 1 &&
+    LONE_OST_RE.test(bestName) &&
+    bestYear && bestYear >= 2024 &&
+    !(itunesYear && itunesYear < bestYear)
+  );
+  if (isLoneModernOstRerelease) {
+    reasons.push('lone_modern_ost_rerelease');
+  }
+
   const resolved = {
     albumId: bestIsSingle ? null : (best.albumId || best.id || null),
     albumName: bestIsSingle ? null : (bestName || null),
@@ -592,7 +608,15 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
     rejectedReasons,
   };
 
-  return opts.itunesMatch ? applyItunesCrossCheck(resolved, opts.itunesMatch, song) : resolved;
+  const checked = opts.itunesMatch ? applyItunesCrossCheck(resolved, opts.itunesMatch, song) : resolved;
+  if (isLoneModernOstRerelease && checked.status === 'verified') {
+    return {
+      ...checked,
+      status: 'unverified',
+      reasons: [...new Set([...(checked.reasons || []), 'lone_modern_ost_rerelease'])],
+    };
+  }
+  return checked;
 }
 
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
