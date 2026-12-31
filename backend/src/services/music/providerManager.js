@@ -5,6 +5,13 @@ import { musicCache } from '../cacheService.js';
 import { config } from '../../config/env.js';
 import { db } from '../../prisma/client.js';
 import { collapseSongGroups, dedupeHomeFeedGlobally, HOME_SHELF_PRIORITY } from '../dedupe/songGroups.js';
+import {
+  normalizeQuery,
+  collapseTransliteration,
+  isExactTitleMatch,
+  rerankSongs,
+  suggestDidYouMean,
+} from '../search/matcher.js';
 import { attachStoredAlbumFieldsList, scheduleCanonicalAlbumResolution } from '../albums/albumBackgroundResolver.js';
 
 // Recognized official Tamil cinema distributors, indie channels, and devotional labels
@@ -233,15 +240,19 @@ export class MusicProviderManager {
   }
 
   /**
-   * Search tracks via active provider (with 10-minute cache)
+   * Search tracks via active provider (with 10-minute cache, max 3 upstream calls).
    */
   async searchTracks(query, options = {}) {
-    const q = (query || '').toLowerCase().trim();
+    const rawQuery = String(query || '').trim();
+    const q = rawQuery.toLowerCase();
     const type = options.type || 'all';
+    const wantExplain = Boolean(options.explain) && config.nodeEnv !== 'production';
     const cacheKey = `search_${this.providerName}_${q}_${type}`;
 
-    const cached = musicCache.get(cacheKey);
-    if (cached) return cached;
+    if (!wantExplain) {
+      const cached = musicCache.get(cacheKey);
+      if (cached) return cached;
+    }
 
     if (this.providerName === 'youtube') {
       const ytData = await this.providers.youtube.searchTracks(query, options);
@@ -250,17 +261,75 @@ export class MusicProviderManager {
     }
 
     let result = { songs: [], albums: [], artists: [] };
+    const explain = wantExplain ? [] : null;
+    const rawSongs = [];
+    const seenRawIds = new Set();
 
-    // 1. Query active provider
-    try {
-      const liveData = await this.activeProvider.search(query, type);
-      if (liveData) {
-        result.songs = (liveData.songs || []).filter((s) => s.streamUrl && isOfficialFilmRelease(s));
-        result.albums = liveData.albums || [];
-        result.artists = liveData.artists || [];
+    // Build up to 2 query variants (primary + normalized/collapsed, capped at 3 upstream calls total)
+    const normVariant = normalizeQuery(rawQuery);
+    const collapsedVariant = collapseTransliteration(rawQuery);
+    const queryVariants = [rawQuery];
+    if (normVariant && normVariant !== q && !queryVariants.includes(normVariant)) {
+      queryVariants.push(normVariant);
+    } else if (collapsedVariant && collapsedVariant !== q && !queryVariants.includes(collapsedVariant)) {
+      queryVariants.push(collapsedVariant);
+    }
+
+    const pushRawSongs = (songs = []) => {
+      for (const s of songs) {
+        if (!s) continue;
+        const key = s.id || `${s.title}__${s.artist}`;
+        if (seenRawIds.has(key)) continue;
+        seenRawIds.add(key);
+        rawSongs.push(s);
       }
-    } catch (err) {
-      console.warn(`Provider [${this.providerName}] search query error:`, err.message);
+    };
+
+    // 1. Query active provider (max 3 upstream calls)
+    let upstreamCalls = 0;
+    for (const qv of queryVariants.slice(0, 3)) {
+      upstreamCalls++;
+      try {
+        const liveData = await this.activeProvider.search(qv, type);
+        if (liveData) {
+          pushRawSongs(liveData.songs || []);
+          if (upstreamCalls === 1) {
+            result.albums = liveData.albums || [];
+            result.artists = liveData.artists || [];
+          }
+        }
+      } catch (err) {
+        console.warn(`Provider [${this.providerName}] search query error:`, err.message);
+      }
+    }
+
+    // Filter with explain logging; NEVER drop exact-title match solely due to artist whitelist
+    const filteredSongs = [];
+    for (const s of rawSongs) {
+      if (!s.streamUrl) {
+        if (explain) explain.push({ id: s.id, title: s.title, reason: 'no_stream_url' });
+        continue;
+      }
+      if (isSpamTrack(s)) {
+        if (explain) explain.push({ id: s.id, title: s.title, reason: 'spam_track' });
+        continue;
+      }
+      const lang = String(s.language || '').toLowerCase().trim();
+      const nonTamilExplicit =
+        (lang && lang !== 'tamil' && lang !== 'ta') ||
+        /\((?:telugu|hindi|kannada|malayalam|punjabi|marathi)\)|\[(?:telugu|hindi|kannada|malayalam|punjabi|marathi)\]/i.test(
+          `${s.title || ''} ${s.album || ''}`
+        );
+      if (nonTamilExplicit) {
+        if (explain) explain.push({ id: s.id, title: s.title, reason: 'non_tamil_language' });
+        continue;
+      }
+      const exactTitle = isExactTitleMatch(rawQuery, s.title);
+      if (!exactTitle && !isOfficialFilmRelease(s)) {
+        if (explain) explain.push({ id: s.id, title: s.title, reason: 'artist_whitelist' });
+        continue;
+      }
+      filteredSongs.push(s);
     }
 
     // 2. Augment with curated authentic Tamil tracks if matched
@@ -268,15 +337,23 @@ export class MusicProviderManager {
       (s) =>
         s.title.toLowerCase().includes(q) ||
         s.artist.toLowerCase().includes(q) ||
-        (s.album && s.album.toLowerCase().includes(q))
+        (s.album && s.album.toLowerCase().includes(q)) ||
+        (normVariant && normalizeQuery(s.title).includes(normVariant))
     );
 
-    const combinedSongs = [...curatedMatches, ...result.songs];
+    const combinedSongs = [...curatedMatches, ...filteredSongs];
     const collapsed = collapseSongGroups(combinedSongs).map(({ best, others }) => ({
       ...best,
       ...(others.length > 0 ? { otherVersions: others } : {}),
     }));
-    result.songs = attachStoredAlbumFieldsList(collapsed);
+
+    // 3. Rerank with shared matcher and compute didYouMean when best score is low
+    const ranked = rerankSongs(rawQuery, collapsed);
+    const didYouMean = suggestDidYouMean(rawQuery, ranked);
+    result.songs = attachStoredAlbumFieldsList(ranked.map((r) => r.song));
+    if (didYouMean) result.didYouMean = didYouMean;
+    if (explain) result.explain = explain;
+
     scheduleCanonicalAlbumResolution(result.songs, { provider: this.activeProvider, database: db });
 
     // Curated albums match
@@ -301,7 +378,9 @@ export class MusicProviderManager {
       }
     }
 
-    musicCache.set(cacheKey, result, 600); // 10 minute TTL
+    if (!wantExplain) {
+      musicCache.set(cacheKey, result, 600); // 10 minute TTL
+    }
     return result;
   }
 

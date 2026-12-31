@@ -43,7 +43,8 @@ export const searchMusic = async (req, res, next) => {
       });
     }
 
-    const found = await musicService.search(query.trim(), type);
+    const explain = req.query.explain === '1' || req.query.explain === 'true';
+    const found = await musicService.searchTracks(query.trim(), { type, explain });
     const data = { ...found, songs: videoLookup.attach(found.songs) };
     res.json({
       success: true,
