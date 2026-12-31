@@ -15,6 +15,7 @@ const UpdateSheetInner = ({ open, onClose, info, installedName, installedCode = 
   const busy = useRef(false);
 
   const close = () => {
+    if (mandatory) return; // Mandatory updates cannot be dismissed
     if (phase === 'downloading') cancelDownload();
     cleanupDownloads(); // Later / closing deletes anything downloaded
     onClose();
@@ -66,10 +67,12 @@ const UpdateSheetInner = ({ open, onClose, info, installedName, installedCode = 
 
   const pct = progress.total > 0 ? Math.min(100, Math.round((progress.received / progress.total) * 100)) : 0;
   return (
-    <BottomSheet open={open} onClose={close} title={`Version ${info.versionName} is available`} subtitle={installedName ? `You have version ${installedName}` : undefined} testId="update-sheet"
+    <BottomSheet open={open} onClose={close} dismissible={!mandatory} title={`Version ${info.versionName} is available`} subtitle={installedName ? `You have version ${installedName}` : undefined} testId="update-sheet"
       footer={(
         <div className="flex gap-2">
-          <button type="button" onClick={close} className="press flex-1 py-3 rounded-full bg-white/10 text-white text-sm font-semibold">Later</button>
+          {!mandatory && (
+            <button type="button" onClick={close} data-testid="update-later" className="press flex-1 py-3 rounded-full bg-white/10 text-white text-sm font-semibold">Later</button>
+          )}
           <button type="button" onClick={start} disabled={phase === 'downloading'} data-testid="update-now"
             className="press flex-1 py-3 rounded-full bg-brand-500 text-black text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-60">
             {phase === 'downloading' ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Download className="w-4 h-4" aria-hidden="true" />}

@@ -78,6 +78,7 @@ export function parseVersionInfo(raw) {
   if (typeof raw === 'string') { try { j = JSON.parse(raw); } catch { return { ok: false, reason: 'bad_json' }; } }
   if (!j || typeof j !== 'object') return { ok: false, reason: 'bad_json' };
   if (j.channel && j.channel !== 'production') return { ok: false, reason: 'bad_channel' };
+  if (j.packageName && j.packageName !== 'com.tamiltunes.app') return { ok: false, reason: 'wrong_package' };
   const code = Number(j.versionCode);
   if (!Number.isInteger(code) || code <= 0 || code > 2100000000) return { ok: false, reason: 'bad_version_code' };
   if (typeof j.versionName !== 'string' || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(j.versionName)) return { ok: false, reason: 'bad_version_name' };
@@ -137,6 +138,10 @@ export function updateErrorMessage(code) {
     case 'no_release': return 'No update has been published yet.';
     case 'low_storage': return 'Not enough free space on the phone to download the update.';
     case 'hash_mismatch': return 'The download was damaged, so it was deleted. Try again.';
+    case 'wrong_package': return 'This update package does not match TamilTune (com.tamiltunes.app) and was deleted.';
+    case 'downgrade': return 'This update is older than or equal to your installed version and was blocked.';
+    case 'signature_mismatch': return 'This update is not signed with the official TamilTunes key and was deleted.';
+    case 'invalid_apk': return 'The downloaded APK file is invalid or corrupted and was deleted.';
     case 'not_allowed': return 'The update address is not allowed.';
     case 'cancelled': return 'Update cancelled.';
     case 'need_permission': return 'Allow TamilTunes to install apps, then tap Update now again.';

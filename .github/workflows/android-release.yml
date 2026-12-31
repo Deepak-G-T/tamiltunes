@@ -13,6 +13,19 @@ on:
         required: true
         default: '1.0.70'
         type: string
+      channel:
+        description: 'Build channel (production is artifact-only on master)'
+        required: false
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+      artifact_only:
+        description: 'Upload artifact only (skip publishing a GitHub Release)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write   # needed to create the Release (the built-in GITHUB_TOKEN; no personal token anywhere)
@@ -29,11 +42,24 @@ jobs:
         with:
           fetch-depth: 0   # the changelog is the commit list since the previous tag
 
-      - name: Enforce staging-only branch for manual APK builds
-        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/staging/ai-discovery-ml'
+      - name: Enforce branch rules for manual APK builds
+        if: github.event_name == 'workflow_dispatch'
         run: |
-          echo "::error::Manual APK builds are only allowed from staging/ai-discovery-ml (got $GITHUB_REF)."
-          exit 1
+          CHANNEL="${{ inputs.channel || 'staging' }}"
+          ARTIFACT_ONLY="${{ inputs.artifact_only }}"
+          if [ "$CHANNEL" = "production" ]; then
+            if [ "$GITHUB_REF" != "refs/heads/master" ]; then
+              echo "::error::Manual production APK builds are only allowed from master (got $GITHUB_REF)."
+              exit 1
+            fi
+            if [ "$ARTIFACT_ONLY" != "true" ]; then
+              echo "::error::Manual production APK builds must set artifact_only=true (refusing to publish a release)."
+              exit 1
+            fi
+          elif [ "$GITHUB_REF" != "refs/heads/staging/ai-discovery-ml" ]; then
+            echo "::error::Manual staging APK builds are only allowed from staging/ai-discovery-ml (got $GITHUB_REF)."
+            exit 1
+          fi
 
       - uses: actions/setup-node@v4
         with:
@@ -90,9 +116,9 @@ jobs:
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}   # public Web client id (GitHub variable), see docs/GOOGLE_SIGNIN.md
           VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}   # optional: error reports from the app (docs/MONITORING.md); empty = off
-          VITE_API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && 'https://tamiltune-ai-backend-staging.onrender.com/api' || '' }}
-          VITE_RELEASE_CHANNEL: ${{ github.event_name == 'workflow_dispatch' && 'staging' || 'production' }}
-          VITE_STAGING_UPDATES: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
+          VITE_API_BASE_URL: ${{ (github.event_name == 'workflow_dispatch' && inputs.channel != 'production') && 'https://tamiltune-ai-backend-staging.onrender.com/api' || '' }}
+          VITE_RELEASE_CHANNEL: ${{ (github.event_name == 'workflow_dispatch' && inputs.channel != 'production') && 'staging' || 'production' }}
+          VITE_STAGING_UPDATES: ${{ (github.event_name == 'workflow_dispatch' && inputs.channel != 'production') && 'true' || 'false' }}
         run: npm run build:android
 
       - uses: gradle/actions/setup-gradle@v4
@@ -131,7 +157,7 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tamiltunes-${{ github.event_name == 'workflow_dispatch' && 'staging-' || '' }}v${{ env.VERSION_NAME }}-apk
+          name: tamiltunes-${{ (github.event_name == 'workflow_dispatch' && inputs.channel != 'production') && 'staging-' || '' }}v${{ env.VERSION_NAME }}-apk
           path: |
             ${{ runner.temp }}/app-release.apk
             ${{ runner.temp }}/version.json
@@ -139,7 +165,7 @@ jobs:
           retention-days: 14
 
       - name: Publish staging pre-release (direct APK asset, never marked Latest)
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/staging/ai-discovery-ml'
+        if: github.event_name == 'workflow_dispatch' && inputs.channel != 'production' && inputs.artifact_only != true && github.ref == 'refs/heads/staging/ai-discovery-ml'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

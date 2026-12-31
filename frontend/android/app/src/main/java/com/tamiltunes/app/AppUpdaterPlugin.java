@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.StatFs;
@@ -41,6 +43,7 @@ import java.security.MessageDigest;
 public class AppUpdaterPlugin extends Plugin {
 
     static final String REPO = "Deepak-G-T/tamiltunes";
+    static final String EXPECTED_PACKAGE = "com.tamiltunes.app";
     static final String[] HOSTS = {"github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"};
     private static final int MAX_REDIRECTS = 5;
     private static final long MAX_TEXT_BYTES = 64 * 1024;
@@ -265,12 +268,69 @@ public class AppUpdaterPlugin extends Plugin {
         }
     }
 
+    private static String[] extractSignerDigests(PackageInfo pi) throws Exception {
+        if (pi == null) return new String[0];
+        Signature[] sigs = null;
+        if (Build.VERSION.SDK_INT >= 28 && pi.signingInfo != null) {
+            SigningInfo si = pi.signingInfo;
+            sigs = si.hasMultipleSigners() ? si.getApkContentsSigners() : si.getSigningCertificateHistory();
+        } else {
+            sigs = pi.signatures;
+        }
+        if (sigs == null || sigs.length == 0) return new String[0];
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        String[] out = new String[sigs.length];
+        for (int i = 0; i < sigs.length; i++) {
+            md.reset();
+            out[i] = hex(md.digest(sigs[i].toByteArray()));
+        }
+        return out;
+    }
+
+    private static boolean hasCommonSigner(String[] a, String[] b) {
+        if (a.length == 0 || b.length == 0) return false;
+        for (String x : a) {
+            for (String y : b) {
+                if (x.equals(y)) return true;
+            }
+        }
+        return false;
+    }
+
+    private void verifyApkBeforeInstall(Context ctx, File apk) throws Exception {
+        PackageManager pm = ctx.getPackageManager();
+        int flags = Build.VERSION.SDK_INT >= 28
+                ? PackageManager.GET_SIGNING_CERTIFICATES
+                : PackageManager.GET_SIGNATURES;
+
+        PackageInfo installed = pm.getPackageInfo(ctx.getPackageName(), flags);
+        PackageInfo archive = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+        if (archive == null) throw new UpdateException("invalid_apk");
+
+        if (archive.packageName == null || !EXPECTED_PACKAGE.equals(archive.packageName)) {
+            throw new UpdateException("wrong_package");
+        }
+
+        long installedCode = Build.VERSION.SDK_INT >= 28 ? installed.getLongVersionCode() : installed.versionCode;
+        long archiveCode = Build.VERSION.SDK_INT >= 28 ? archive.getLongVersionCode() : archive.versionCode;
+        if (archiveCode <= installedCode) {
+            throw new UpdateException("downgrade");
+        }
+
+        String[] installedSigners = extractSignerDigests(installed);
+        String[] archiveSigners = extractSignerDigests(archive);
+        if (installedSigners.length == 0 || archiveSigners.length == 0 || !hasCommonSigner(installedSigners, archiveSigners)) {
+            throw new UpdateException("signature_mismatch");
+        }
+    }
+
     @PluginMethod
     public void install(PluginCall call) {
+        File apk = new File(updatesDir(), APK_NAME);
         try {
-            File apk = new File(updatesDir(), APK_NAME);
             if (!apk.isFile()) throw new UpdateException("failed");
             if (Build.VERSION.SDK_INT >= 26 && !getContext().getPackageManager().canRequestPackageInstalls()) throw new UpdateException("need_permission");
+            verifyApkBeforeInstall(getContext(), apk);
             Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(uri, "application/vnd.android.package-archive");
@@ -279,6 +339,9 @@ public class AppUpdaterPlugin extends Plugin {
             call.resolve();
         } catch (Exception e) {
             String code = codeOf(e);
+            if ("invalid_apk".equals(code) || "wrong_package".equals(code) || "downgrade".equals(code) || "signature_mismatch".equals(code)) {
+                apk.delete();
+            }
             call.reject(code, code);
         }
     }

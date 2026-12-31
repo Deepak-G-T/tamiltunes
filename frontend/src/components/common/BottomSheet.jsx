@@ -8,7 +8,7 @@ const FOCUSABLE = 'a[href],button:not([disabled]),textarea,input,select,[tabinde
  * Accessible modal: bottom sheet on phones, centered dialog on larger screens.
  * Traps focus, closes on Escape / backdrop, restores focus, respects safe areas.
  */
-const BottomSheet = ({ open, onClose, title, subtitle, children, footer, tall = false, testId, bare = false }) => {
+const BottomSheet = ({ open, onClose, title, subtitle, children, footer, tall = false, testId, bare = false, dismissible = true }) => {
   const ref = useRef(null);
   const dragY = useRef(null);
   const touchStartY = useRef(null);
@@ -26,7 +26,7 @@ const BottomSheet = ({ open, onClose, title, subtitle, children, footer, tall = 
       if (e.target?.closest?.('[role=menu]')) return; // a menu inside the sheet handles its own keys
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        if (dismissible) onClose();
       } else if (e.key === 'Tab' && node) {
         const items = [...node.querySelectorAll(FOCUSABLE)].filter((el) => el.offsetParent !== null);
         if (!items.length) return;
@@ -44,13 +44,13 @@ const BottomSheet = ({ open, onClose, title, subtitle, children, footer, tall = 
       document.body.style.overflow = prevOverflow;
       previous?.focus?.({ preventScroll: true });
     };
-  }, [open, onClose]);
+  }, [open, onClose, dismissible]);
 
   if (!open || typeof document === 'undefined') return null;
 
   return createPortal(
     <div style={{ zIndex: 100000 }} className="fixed inset-0 flex items-end sm:items-center justify-center pt-[var(--safe-top)]">
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={dismissible ? onClose : undefined} aria-hidden="true" />
       <div
         ref={ref}
         role="dialog"
@@ -64,6 +64,7 @@ const BottomSheet = ({ open, onClose, title, subtitle, children, footer, tall = 
         } sm:max-h-[85dvh]`}
       >
         {/* Drag handle: swipe down to close (phones). Escape, the backdrop and the X still work. */}
+        {dismissible && (
         <div
           aria-hidden="true"
           className="sm:hidden flex justify-center pt-2 pb-1 flex-shrink-0"
@@ -77,12 +78,14 @@ const BottomSheet = ({ open, onClose, title, subtitle, children, footer, tall = 
         >
           <span className="block w-10 h-1 rounded-full bg-white/25" />
         </div>
+        )}
         {!bare && (
         <div className="flex items-center justify-between gap-3 px-4 pt-2 pb-2 flex-shrink-0">
           <div className="min-w-0">
             <h2 id={titleId} className="text-base font-bold text-white truncate">{title}</h2>
             {subtitle && <p className="text-[11px] text-zinc-400 truncate">{subtitle}</p>}
           </div>
+          {dismissible && (
           <button
             type="button"
             onClick={onClose}
@@ -91,6 +94,7 @@ const BottomSheet = ({ open, onClose, title, subtitle, children, footer, tall = 
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
+          )}
         </div>
         )}
         {bare ? (

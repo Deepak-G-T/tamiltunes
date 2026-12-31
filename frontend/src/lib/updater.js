@@ -63,9 +63,32 @@ export async function checkForUpdate({
       };
     }
 
-    let text;
-    try { text = (await plugin.fetchText({ url: versionJsonUrl() })).text; } catch (e) { throw err(codeOf(e)); }
-    const parsed = parseVersionInfo(text);
+    // Production: query backend GET /api/app/version FIRST; validate strictly.
+    // Only fall back to GitHub version.json when the backend is genuinely unavailable (network/timeout/5xx/404).
+    // Never fall back when the backend returned a 2xx response with an invalid manifest.
+    let rawManifest = null;
+    let backendUnavailable = false;
+    try {
+      const res = await apiClient.get('/app/version');
+      rawManifest = res?.data;
+    } catch (e) {
+      const status = e?.response?.status;
+      if (status === 404 || (status >= 500 && status < 600) || !e?.response) {
+        backendUnavailable = true;
+      } else if (status === 429) {
+        throw err('rate_limited');
+      } else {
+        throw err('network_error');
+      }
+    }
+
+    if (backendUnavailable) {
+      let text;
+      try { text = (await plugin.fetchText({ url: versionJsonUrl() })).text; } catch (e) { throw err(codeOf(e)); }
+      rawManifest = text;
+    }
+
+    const parsed = parseVersionInfo(rawManifest);
     if (!parsed.ok) throw err(parsed.reason);
     const installed = await (plugin === AppUpdater ? getInstalled() : plugin.getInstalled().then((r) => ({ versionName: String(r?.versionName || ''), versionCode: Number(r?.versionCode) || 0 })));
     return {
