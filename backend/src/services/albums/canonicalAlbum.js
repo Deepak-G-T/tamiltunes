@@ -471,12 +471,16 @@ export function resolveCanonicalAlbum(song, candidates = [], opts = {}) {
       return oy && (y - oy) >= 5 && filmNamesMatch(cName, other.albumName || other.name || other.album || '');
     });
     const SOUNDTRACK_RERELEASE_RE = /\b(?:original\s+sound\s*track|sound\s*track|ost|re-?release)\b/i;
+    const songYear = parseYear(song?.year);
     const laterThanMatchingItunes = Boolean(
       itunesYear && itunesFilm && (y - itunesYear) >= 5
       && filmNamesMatch(cName, itunesFilm)
       && SOUNDTRACK_RERELEASE_RE.test(cName)
     );
-    if (hasEarlierSibling || laterThanMatchingItunes) {
+    const laterThanSongYear = Boolean(
+      songYear && (y - songYear) >= 5 && SOUNDTRACK_RERELEASE_RE.test(cName)
+    );
+    if (hasEarlierSibling || laterThanMatchingItunes || laterThanSongYear) {
       rejectedReasons.push(`rejected_rerelease_year:${cName}(${y})`);
       return false;
     }

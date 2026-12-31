@@ -1,0 +1,50 @@
+TamilTune Batch Canonical Album Coverage Report v6
+Generated: 2026-12-31T04:28:41.857Z
+==================================================
+
+Collected 97 unique songs (cap=200, home=54, queues=43)
+Cache resumed: 0/97
+Runtime: 26.22s (26217 ms)
+
+STATUS COUNTS
+-------------
+total:         97
+verified:      24 (24.7%)
+verified_film: 1 (1.0%)
+unverified:    67 (69.1%)
+single:        3 (3.1%)
+conflict:      2 (2.1%)
+
+UPSTREAM CALL COUNTS
+--------------------
+Provider getSong calls:  0
+Provider getAlbum calls: 1
+iTunes HTTP calls:       17 (cache hits: 80)
+
+VERIFIED SONGS (25)
+-------------------------------------------
+1. [saavn_9e4p_Byj] "Hunter Vantaar" -> status=verified display="Vettaiyan" (2024) | agreed=[provider, itunes] | trackListPassed=true
+2. [saavn__GqqNe3F] "Vettaiyan Theme" -> status=verified display="Vettaiyan" (2024) | agreed=[provider, itunes] | trackListPassed=true
+3. [saavn_I6jncR_O] "Manasilaayo" -> status=verified display="Vettaiyan" (2024) | agreed=[provider, itunes] | trackListPassed=true
+4. [saavn_ROQXnzhN] "Clean Shot" -> status=verified display="Vettaiyan" (2024) | agreed=[provider, itunes] | trackListPassed=true
+5. [saavn_Rb_eAOkP] "Big B Theme" -> status=verified display="Vettaiyan" (2024) | agreed=[provider, itunes] | trackListPassed=true
+6. [saavn_Lp-5Uhdr] "Battery Theme" -> status=verified display="Vettaiyan" (2024) | agreed=[provider, itunes] | trackListPassed=true
+7. [saavn_qYN8C1zT] "Hands Up" -> status=verified display="Vettaiyan" (2024) | agreed=[provider, itunes] | trackListPassed=true
+8. [saavn_XYZr-OZk] "Jailer Theme (Instrumental)" -> status=verified display="Jailer" (2023) | agreed=[provider, itunes] | trackListPassed=true
+9. [saavn_ObuZSVY8] "Jailer Drill Theme (Instrumental)" -> status=verified display="Jailer" (2023) | agreed=[provider, itunes] | trackListPassed=true
+10. [saavn_PRVqLP3U] "Thee Thalapathy" -> status=verified display="Varisu" (2022) | agreed=[provider, itunes] | trackListPassed=true
+11. [saavn_2jdAZqki] "Beat of Master (Instrumental)" -> status=verified display="Master" (2020) | agreed=[provider, itunes] | trackListPassed=true
+12. [saavn_IjNL79P7] "Vaathi Raid" -> status=verified display="Master" (2020) | agreed=[provider, itunes] | trackListPassed=true
+13. [saavn_AfvJVKG-] "Master the Blaster (Background Score)" -> status=verified display="Master (Original Background Score)" (2021) | agreed=[provider, itunes] | trackListPassed=true
+14. [saavn_BJdYur1d] "Neethanae" -> status=verified display="Mersal" (2017) | agreed=[provider, itunes] | trackListPassed=true
+15. [saavn_aPUTe4sb] "Maacho" -> status=verified display="Mersal" (2017) | agreed=[provider, itunes] | trackListPassed=true
+16. [saavn_vg4u5TIU] "Mersal Arasan" -> status=verified display="Mersal" (2017) | agreed=[provider, itunes] | trackListPassed=true
+17. [saavn_glyAtmvG] "Tamil Pasanga" -> status=verified display="Thalaivaa" (2013) | agreed=[provider, itunes] | trackListPassed=true
+18. [saavn_HmMnO4z4] "Madura Jilla" -> status=verified display="Thiruvilayadal Arambam" (2006) | agreed=[provider, itunes] | trackListPassed=true
+19. [saavn_-Q6uY8yz] "Mukkala Mukkabla (Tamil)" -> status=verified display="Kaadhalan" (1994) | agreed=[provider, itunes] | trackListPassed=true
+20. [saavn_7IoByq8K] "Maari Gethu" -> status=verified display="Maari 2" (2018) | agreed=[provider, itunes] | trackListPassed=true
+21. [saavn_eUgNtCfF] "Don'u Don'u Don'u (The Don's Romance)" -> status=verified display="Maari" (2015) | agreed=[provider, itunes] | trackListPassed=true
+22. [saavn_jlBMldVu] "Veezha Veera (From "O.M: Operation Mole")" -> status=verified_film display="O.M: Operation Mole" (2026) | agreed=[from_cue, itunes] | trackListPassed=false
+23. [saavn_sWuL4ksm] "The Return Of Maari" -> status=verified display="Maari 2 (Original Sound Track)" (2026) | agreed=[provider, itunes] | trackListPassed=true
+24. [saavn_NJws24eR] "Vaazh Veesum" -> status=verified display="Vettaiyan" (2024) | agreed=[provider, itunes] | trackListPassed=true
+25. [saavn_CSABPR2L] "Uchathila" -> status=verified display="Vettaiyan" (2024) | agreed=[provider, itunes] | trackListPassed=true

@@ -618,3 +618,21 @@ test('verified_film granted for From "Film" cue + matching iTunes film (display 
   assert.equal(conflictRes.status, 'conflict');
   assert.equal(conflictRes.conflictCause, 'film_name_mismatch');
 });
+
+test('live candidate list: "The Return Of Maari" rejects 2026 OST re-release without depending on iTunes', () => {
+  const songWithEarlierYear = { id: 'saavn_sWuL4ksm', title: 'The Return Of Maari', artist: 'Yuvan Shankar Raja', album: 'Maari 2 (Original Sound Track)', year: 2018 };
+  const liveCandidates = [
+    { albumId: '84073143', albumName: 'Maari 2 (Original Sound Track)', year: 2026, tracks: Array.from({ length: 21 }, (_, i) => ({ title: i === 0 ? 'The Return Of Maari' : `Track ${i}` })) },
+    { albumId: '14479394', albumName: 'Maari 2', year: 2018, tracks: [{ title: 'Rowdy Baby' }, { title: "Maari's Aanandhi" }, { title: 'Maari Gethu' }] },
+  ];
+  // No iTunes match supplied — rule must work independently of iTunes
+  const resBoth = resolveCanonicalAlbum(songWithEarlierYear, liveCandidates);
+  assert.equal(resBoth.rejectedReasons.some((r) => r.includes('rejected_rerelease_year') && r.includes('2026')), true);
+  assert.notEqual(resBoth.albumId, '84073143');
+
+  // Sole 2026 OST candidate much later than song's own year (2018) => unverified, never verified
+  const resSole = resolveCanonicalAlbum(songWithEarlierYear, [liveCandidates[0]]);
+  assert.equal(resSole.status, 'unverified');
+  assert.equal(resSole.albumId, null);
+  assert.equal(resSole.rejectedReasons.some((r) => r.includes('rejected_rerelease_year') && r.includes('2026')), true);
+});

@@ -29,8 +29,8 @@ import {
 } from '../src/services/albums/itunesCrossCheck.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const OUT_PATH = path.resolve(__dirname, '../../audit/album_coverage_v5.txt');
-const CACHE_PATH = path.resolve(__dirname, '../../audit/resolve_batch_cache_v5.json');
+const OUT_PATH = path.resolve(__dirname, '../../audit/album_coverage_v6.txt');
+const CACHE_PATH = path.resolve(__dirname, '../../audit/resolve_batch_cache_v6.json');
 
 const MAX_SONGS = 200;
 const BATCH_SIZE = 10;
@@ -77,7 +77,7 @@ async function run() {
     console.log(line);
   };
 
-  log('TamilTune Batch Canonical Album Coverage Report v5');
+  log('TamilTune Batch Canonical Album Coverage Report v6');
   log(`Generated: ${new Date().toISOString()}`);
   log('==================================================');
   log('');
