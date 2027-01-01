@@ -107,7 +107,7 @@ function isSingleTitleRepeat(candidate, title) {
   return Boolean(baseSq) && candSq === baseSq;
 }
 
-const COMPILATION_ALBUM_RE = /\b(?:best of|greatest hits|super\s*hits|top\s*\d+|top\s+hits|hit\s+songs|hits\s+of|evergreen|jukebox|mashup|non[- ]?stop|chartbusters?|anthology|rewind|mega\s+hits|golden\s+hits|retro\s+hits|party\s+hits|romantic\s+hits|melody\s+hits|sad\s+songs|love\s+songs|wedding\s+songs|devotional\s+hits|collection\s+of|hits\s+vol\.?\s*\d*|vol\.?\s*\d+\s+hits|(?:hits|songs)\s+(?:19|20)\d{2}|(?:19|20)\d{2}\s+(?:hits|songs)|special\s+20\d{2}|certified\s+bangers|bangers|essentials?|spotlight|vibes|party\s+mix|radio\s+mix|dj\s+mix|top\s+picks|curated\s+by|editorial|playlist)\b|\bhits$/i;
+const COMPILATION_ALBUM_RE = /^(?:this\s+is|all\s+out|love\s+of|sound\s+of)\s+\S|\b(?:best of|greatest hits|super\s*hits|top\s*\d+|top\s+hits|hit\s+songs|hits\s+of|evergreen|jukebox|mashup|non[- ]?stop|chartbusters?|anthology|rewind|mega\s+hits|golden\s+hits|retro\s+hits|party\s+hits|romantic\s+hits|melody\s+hits|sad\s+songs|love\s+songs|wedding\s+songs|devotional\s+hits|collection\s+of|hits\s+vol\.?\s*\d*|vol\.?\s*\d+\s+hits|(?:hits|songs)\s+(?:19|20)\d{2}|(?:19|20)\d{2}\s+(?:hits|songs)|special\s+20\d{2}|certified\s+bangers|bangers|essentials?|spotlight|vibes|party\s+mix|radio\s+mix|dj\s+mix|top\s+picks|curated\s+by|editorial|playlist|kondattam|trend\s*setter)\b|\bhits$/i;
 const SOUNDTRACK_ALBUM_RE = /\b(?:original\s+(?:motion\s+picture\s+)?soundtrack|ost)\b/i;
 
 const PLACEHOLDER_ARTWORK_RE = /images\.unsplash\.com\/photo-1511671782779|\/artists\//i;

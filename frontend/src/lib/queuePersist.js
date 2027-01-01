@@ -1,6 +1,6 @@
 // Saving and restoring the play queue. Pure functions, no network or React: tested in queuePersist.test.js.
 // Only song ids are saved. Titles, covers and stream URLs are fetched again on restore, so stale or tampered data is never reused.
-import { createQueueState, cleanRadioDuplicates, newUid, MAX_HISTORY, MAX_QUEUE } from './radioQueue';
+import { createQueueState, cleanRadioDuplicates, belongsToAlbumContext, newUid, MAX_HISTORY, MAX_QUEUE } from './radioQueue';
 
 export const GUEST_QUEUE_KEY = 'tamiltunes_queue_v1';
 export const QUEUE_SCHEMA_VERSION = 2;
@@ -8,6 +8,7 @@ export const DEVICE_KEY = 'tamiltunes_device';
 export const SAVE_DEBOUNCE_MS = 2000;
 const ID_OK = /^[\w.:\-~]{1,128}$/;
 const ORIGIN_CODE = { user: 'u', radio: 'r', context: 'c' };
+const VALID_CONTEXT_TYPES = new Set(['album', 'playlist', 'discovery', 'list']);
 
 /** Migrate v1 saved payloads (no version field) to v2 cleanly. */
 export function migrateSavedQueue(raw) {
@@ -43,6 +44,8 @@ export function toSaved(state, { positionSec = 0, deviceId = null } = {}) {
     repeat: ['off', 'all', 'one'].includes(state.repeat) ? state.repeat : 'off',
     autoplay: Boolean(state.autoplay),
     mode: state.mode === 'context' ? 'context' : 'radio',
+    contextType: state.mode === 'context' && VALID_CONTEXT_TYPES.has(state.context?.type) ? state.context.type : null,
+    contextId: state.mode === 'context' && typeof state.context?.id === 'string' && ID_OK.test(state.context.id) ? state.context.id : null,
     sourceLabel: state.context?.label ? String(state.context.label).slice(0, 120) : null,
     strictLanguage: state.context?.strictLanguage === 'tamil' ? 'tamil' : null,
     deviceId,
@@ -83,8 +86,21 @@ export function fromSaved(rawSaved, songsById, { autoplay = true } = {}) {
   let userCount = 0;
   while (userCount < after.length && after[userCount].o === 'u') userCount++;
   const sourceOrigin = saved.mode === 'context' ? 'context' : 'radio';
-  const upcoming = after.map((it, i) => ({ uid: newUid(), song: songsById[it.id], origin: i < userCount ? 'user' : sourceOrigin }));
+  const rawUpcoming = after.map((it, i) => ({ uid: newUid(), song: songsById[it.id], origin: i < userCount ? 'user' : sourceOrigin }));
   const historySongs = before.map((it) => songsById[it.id]);
+  const restoredContextType = VALID_CONTEXT_TYPES.has(saved.contextType)
+    ? saved.contextType
+    : (saved.strictLanguage === 'tamil' ? 'discovery' : 'playlist');
+  const restoredContextId = typeof saved.contextId === 'string' && ID_OK.test(saved.contextId) ? saved.contextId : null;
+  const restoredLabel = typeof saved.sourceLabel === 'string' ? saved.sourceLabel.slice(0, 120) : '';
+  const shouldIsolateAlbum = saved.mode === 'context' && restoredContextType === 'album' && Boolean(restoredContextId || restoredLabel);
+  const albumOk = (song) => song && (song.id === current.id || belongsToAlbumContext(song, { id: restoredContextId, label: restoredLabel }));
+  const upcoming = shouldIsolateAlbum
+    ? [...rawUpcoming.slice(0, userCount), ...rawUpcoming.slice(userCount).filter((e) => albumOk(e.song))]
+    : rawUpcoming;
+  const contextSongs = shouldIsolateAlbum
+    ? [...historySongs, current, ...upcoming.slice(userCount).map((e) => e.song)].filter(albumOk)
+    : [...historySongs, current, ...upcoming.slice(userCount).map((e) => e.song)];
 
   // Autoplay rows that repeat the playing song or an earlier row (same song under another id, spelling or album) are dropped; songs you added stay
   const state = cleanRadioDuplicates(createQueueState({
@@ -97,11 +113,11 @@ export function fromSaved(rawSaved, songsById, { autoplay = true } = {}) {
     mode: saved.mode === 'context' ? 'context' : 'radio',
     context: saved.mode === 'context'
       ? {
-          type: saved.strictLanguage === 'tamil' ? 'discovery' : 'playlist',
-          id: null,
-          label: saved.sourceLabel || '',
+          type: restoredContextType,
+          id: restoredContextId,
+          label: restoredLabel,
           ...(saved.strictLanguage === 'tamil' ? { strictLanguage: 'tamil' } : {}),
-          songs: [...historySongs, current, ...upcoming.slice(userCount).map((e) => e.song)],
+          songs: contextSongs,
         }
       : null,
     shuffle: Boolean(saved.shuffle),

@@ -10,6 +10,8 @@
  * both are tested with the same examples.
  */
 
+import { isCompilationAlbumName } from './songMetadata';
+
 const VERSION_WORDS = ['male version', 'female version', 'slowed and reverb', 'unplugged', 'acoustic', 'remixed', 'remix', 'reprise', 'lofi', 'lo fi', 'slowed', 'reverb', 'instrumental', 'karaoke', 'cover', '8d', 'version'];
 const VERSION_RE = new RegExp(`(?<![\\p{L}\\p{N}])(?:${VERSION_WORDS.map((w) => w.replace(/ /g, '\\s+')).join('|')})(?![\\p{L}\\p{N}])`, 'gu');
 const BRACKETS = /[(\[{][^)\]}]*[)\]}]/g;
@@ -303,7 +305,7 @@ const COMPILATION_RE = /\b(?:romantic hits|konjam paatu|pov|best of|jukebox|mash
 export const isCompilation = (song) => {
   const album = base(song?.album ?? song?.movie ?? '');
   if (!album || SOUNDTRACK_RE.test(album)) return false;
-  return COMPILATION_RE.test(album);
+  return isCompilationAlbumName(album) || COMPILATION_RE.test(album);
 };
 
 export const isDerivativeRelease = (song) => {

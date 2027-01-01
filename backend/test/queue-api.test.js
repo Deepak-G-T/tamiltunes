@@ -76,8 +76,29 @@ try {
   assert.equal((await call('PUT', '/me/queue', { token: A, body: payload([{ id: s1, o: 'u', title: 'Hacked', streamUrl: 'http://evil' }]) })).status, 400);
   assert.equal((await call('PUT', '/me/queue', { token: A, body: { ...payload([{ id: s1, o: 'u' }]), role: 'admin' } })).status, 400);
   assert.equal((await call('GET', '/me/queue', { token: A })).json.songs[s3].title, `Song ${s3}`);
-  // client persistence metadata (version, sessionId, strictLanguage) from toSaved() is accepted
+  // client persistence metadata (version, sessionId, strictLanguage, contextType, contextId) from toSaved() is accepted
   assert.equal((await call('PUT', '/me/queue', { token: A, body: { ...payload([{ id: s1, o: 'u' }]), version: 2, sessionId: 'sess_1', strictLanguage: 'tamil' } })).status, 200);
+  // album context persistence: Jailer albumId, shuffle and repeat round-trip cleanly
+  const albumPut = await call('PUT', '/me/queue', {
+    token: A,
+    body: payload(
+      [{ id: s1, o: 'r' }, { id: s2, o: 'c' }],
+      { currentIndex: 1, mode: 'context', contextType: 'album', contextId: 'album_jailer', sourceLabel: 'Jailer', shuffle: true, repeat: 'all' }
+    ),
+  });
+  assert.equal(albumPut.status, 200);
+  const albumGot = await call('GET', '/me/queue', { token: A });
+  assert.equal(albumGot.json.queue.mode, 'context');
+  assert.equal(albumGot.json.queue.contextType, 'album');
+  assert.equal(albumGot.json.queue.contextId, 'album_jailer');
+  assert.equal(albumGot.json.queue.sourceLabel, 'Jailer');
+  assert.equal(albumGot.json.queue.shuffle, true);
+  assert.equal(albumGot.json.queue.repeat, 'all');
+  // legacy payload without contextType/contextId preserves null (never invents context values)
+  await call('PUT', '/me/queue', { token: A, body: payload([{ id: s1, o: 'c' }], { mode: 'context', sourceLabel: 'Legacy Mix' }) });
+  const legacyGot = await call('GET', '/me/queue', { token: A });
+  assert.equal(legacyGot.json.queue.contextType, null);
+  assert.equal(legacyGot.json.queue.contextId, null);
 
   // validation
   const bad = [
@@ -88,6 +109,8 @@ try {
     payload([{ id: s1, o: 'u' }], { positionSec: -1 }),
     payload([{ id: s1, o: 'u' }], { repeat: 'twice' }),
     payload([{ id: s1, o: 'u' }], { mode: 'weird' }),
+    payload([{ id: s1, o: 'u' }], { contextType: 'evil_type' }),
+    payload([{ id: s1, o: 'u' }], { contextId: 'bad id/../x' }),
     payload([{ id: s1, o: 'u' }], { deviceId: 'a b' }),
     payload(Array.from({ length: 552 }, (_, i) => ({ id: `s${i}`, o: 'r' }))),
     { items: 'nope' },

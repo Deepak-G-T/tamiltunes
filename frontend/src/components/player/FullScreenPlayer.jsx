@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { classifyDoubleTap, useLongPress } from '../../lib/playerGestures';
-import { normalizeSongMetadata } from '../../lib/songMetadata';
+import { normalizeSongMetadata, isCompilationAlbumName } from '../../lib/songMetadata';
 import { formatTimestamp } from '../../lib/format';
 import { useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
@@ -119,11 +119,19 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
     addToQueue,
   } = useAudio();
 
-  // The full source name: the playlist or album being played, or the radio and what it started from
+  // Keep source identity strictly separate:
+  // - Context mode (album / playlist / discovery): show the exact source name.
+  // - Radio mode: never present a single track's album (or compilation playlist name) as the radio station.
   const sourceName = (() => {
     const label = queueSections?.nextFrom?.label || '';
-    if (queueSections?.mode === 'context' && label.startsWith('Next from ')) return label.slice('Next from '.length);
-    return currentSong?.album ? `Radio · ${currentSong.album}` : 'TamilTunes';
+    if (queueSections?.mode === 'context') {
+      if (label.startsWith('Next from ')) return label.slice('Next from '.length);
+      if (queueSections?.contextLabel) return queueSections.contextLabel;
+      if (queueSections?.contextType === 'album') return 'Album';
+      if (queueSections?.contextType === 'playlist') return 'Playlist';
+      return 'Queue';
+    }
+    return 'TamilTunes Radio';
   })();
 
   const navigate = useNavigate();
@@ -179,6 +187,7 @@ const FullScreenPlayer = ({ isOpen, onClose: onCloseProp, onToggleFavorite, isFa
   const squashedAlbum = squash(displayAlbum);
   const showAlbumChip =
     Boolean(displayAlbum) &&
+    !isCompilationAlbumName(displayAlbum) &&
     squashedAlbum !== squashedTitle &&
     !squashedTitle.includes(`from ${squashedAlbum}`);
   const titleLen = (meta.title || '').length;

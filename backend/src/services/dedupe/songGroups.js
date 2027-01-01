@@ -3,9 +3,9 @@
  * - Strips (From "...") film cues from title, while KEEPING remix/version/reprise/live/unplugged/instrumental tags distinct.
  * - Requires credited-artist-set overlap for ANY merge (same title with different artists NEVER merges).
  */
-// Self-contained compilation check (avoids pulling unshipped canonicalAlbum module/migration into master)
-const COMPILATION_NAME_RE = /\b(best\s+of|greatest\s+hits|super\s*hits|top\s+hits|jukebox|collection|anthology|mashup|mixtape|essentials|bangers|non-?stop|hits\s+of)\b/i;
-const isCompilationOrAnthology = ({ albumName = '' } = {}) => COMPILATION_NAME_RE.test(String(albumName || ''));
+import { isCompilationAlbumName } from '../music/songMetadata.js';
+
+const isCompilationOrAnthology = ({ albumName = '' } = {}) => isCompilationAlbumName(albumName);
 
 const FROM_CUE_RE = /\(\s*from\s+["']?[^)"']+["']?\s*\)|\[\s*from\s+["']?[^\]"']+["']?\s*\]|\s*-\s*from\s+["']?[^"']+["']?$/gi;
 const VARIANT_TAG_RE = /\b(remix|reprise|instrumental|live|unplugged|acoustic|karaoke|lo-?fi|slowed|reverb(?:ed)?|mashup|cover|dubstep|club\s*mix|dj\s*mix)\b/i;

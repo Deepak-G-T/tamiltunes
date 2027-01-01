@@ -313,6 +313,8 @@ model QueueState {
   repeat       String   @default("off")
   autoplay     Boolean  @default(true)
   mode         String   @default("radio")
+  contextType  String?  @map("context_type")
+  contextId    String?  @map("context_id")
   sourceLabel  String?  @map("source_label")
   deviceId     String?  @map("device_id")
   heard        Json     @default("[]") // no-repeat session memory: [{ k: variantKey, id }] (songs played, skipped or queued), shared by every device

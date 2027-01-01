@@ -16,6 +16,7 @@
  */
 
 import { createIdentitySet, collapseDuplicates, movieOf, sameSong } from './songIdentity';
+import { isCompilationAlbumName } from './songMetadata';
 
 export const REFILL_THRESHOLD = 5; // refill when fewer than this many songs remain (the radio keeps the queue well stocked)
 export const REFILL_BATCH = 50; // songs requested per refill (the panel then says "Added N similar songs")
@@ -112,18 +113,48 @@ export function playFromSearch(state, song, { fallback = [] } = {}) {
 }
 
 /**
+ * Strict album-isolation check used when starting an album-scoped queue.
+ * - Matches canonical albumId when both the context and song provide one.
+ * - Otherwise compares normalized album/movie name when present.
+ * - Never drops a track whose album/movie metadata is missing (safe for sparse tracks returned inside getAlbum).
+ */
+export function belongsToAlbumContext(song, { id = null, label = '' } = {}) {
+  if (!song) return false;
+  const ctxId = id != null && String(id).trim() ? String(id).trim().replace(/^album_/, '') : '';
+  const songId = song.albumId != null && String(song.albumId).trim() ? String(song.albumId).trim().replace(/^album_/, '') : '';
+  if (ctxId && songId) return songId === ctxId;
+
+  const ctxName = movieOf({ album: label });
+  if (!ctxName) return true;
+  const songAlbum = String(song.album || '').trim();
+  const songMovie = String(song.movie || '').trim();
+  if (!songAlbum && !songMovie) return true;
+  if (songAlbum && !isCompilationAlbumName(songAlbum) && movieOf({ album: songAlbum }) === ctxName) return true;
+  if (songMovie && !isCompilationAlbumName(songMovie) && movieOf({ movie: songMovie }) === ctxName) return true;
+  return false;
+}
+
+/**
  * The user played from a playlist or album: follow ITS order (shuffled if shuffle is on), not the radio.
+ * For `type === 'album'`, tracks with conflicting explicit albumId / movie identity are excluded so unrelated
+ * movie albums never mix inside an album-scoped queue.
  * @param {QueueState} state
  * @param {{ songs: Song[], index?: number, type?: string, id?: string, label?: string, rng?: () => number }} opts
  */
 export function playFromContext(state, { songs, index = 0, type = 'playlist', id = null, label = '', strictLanguage = null, rng = Math.random }) {
   if (!Array.isArray(songs) || !songs.length) return state;
-  const i = Math.min(Math.max(index, 0), songs.length - 1);
-  const song = songs[i];
-  const rest = state.shuffle ? shuffled(songs.filter((_, k) => k !== i), rng) : songs.slice(i + 1);
+  const safeIdx = Math.min(Math.max(index, 0), songs.length - 1);
+  const chosenSong = songs[safeIdx];
+  const scopedSongs = type === 'album' && (id || label)
+    ? songs.filter((s) => (s && chosenSong && s.id === chosenSong.id) || belongsToAlbumContext(s, { id, label }))
+    : songs;
+  const effectiveSongs = scopedSongs.length ? scopedSongs : [chosenSong];
+  const i = Math.max(0, effectiveSongs.findIndex((s) => s?.id === chosenSong?.id));
+  const song = effectiveSongs[i];
+  const rest = state.shuffle ? shuffled(effectiveSongs.filter((_, k) => k !== i), rng) : effectiveSongs.slice(i + 1);
   // Songs before the chosen one sit in history (not "played"), so Previous walks back through the list like a player does
   let history = pushHistory(state.history, state.current && state.current.id !== song.id ? state.current : null);
-  if (!state.shuffle) for (const s of songs.slice(0, i)) history = pushHistory(history, s);
+  if (!state.shuffle) for (const s of effectiveSongs.slice(0, i)) history = pushHistory(history, s);
   return {
     ...state,
     sessionId: state.sessionId || newSessionId(),
@@ -133,7 +164,7 @@ export function playFromContext(state, { songs, index = 0, type = 'playlist', id
     current: song,
     upcoming: [...userEntries(state), ...rest.map((s) => entry(s, 'context'))],
     mode: 'context',
-    context: { type, id, label, ...(strictLanguage ? { strictLanguage } : {}), songs },
+    context: { type, id, label, ...(strictLanguage ? { strictLanguage } : {}), songs: effectiveSongs },
     ended: false,
     offerRadio: false,
     refill: { pending: false, failures: 0, retryAt: 0 },
@@ -675,6 +706,8 @@ export function getSections(state) {
       label: state.mode === 'context' ? (state.context?.label ? `Next from ${state.context.label}` : 'Next in this list') : 'Next from radio',
       items: source,
     },
+    contextType: state.mode === 'context' ? (state.context?.type || null) : null,
+    contextLabel: state.mode === 'context' ? (state.context?.label || '') : '',
   };
 }
 

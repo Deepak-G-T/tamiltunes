@@ -81,7 +81,11 @@ const PlaylistDetail = () => {
     if (!playlist?.songs || playlist.songs.length === 0) return;
     const rawList = playlist.songs.map((ps) => ps.song || ps);
     const ordered = sortOrder === 'az' ? sortSongsAlphabetically(rawList) : rawList;
-    playSong(ordered[0], ordered);
+    playSong(ordered[0], ordered, {
+      type: 'playlist',
+      id: playlist.id,
+      label: playlist.name || 'Playlist',
+    });
   };
 
   const handleUpdate = async (e) => {
@@ -336,7 +340,11 @@ const PlaylistDetail = () => {
             return (
               <div
                 key={song.id || idx}
-                onClick={() => playSong(song, songsList)}
+                onClick={() => playSong(song, songsList, {
+                type: 'playlist',
+                id: playlist.id,
+                label: playlist.name || 'Playlist',
+              })}
                 className={`grid grid-cols-12 items-center px-4 py-3 rounded-md hover:bg-white/10 cursor-pointer group transition-colors ${
                   isThisSong ? 'bg-white/10 text-brand-400' : 'text-zinc-300'
                 }`}

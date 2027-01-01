@@ -87,7 +87,11 @@ const AlbumDetail = () => {
     if (isCurrentAlbumPlaying) {
       togglePlay();
     } else {
-      playSong(album.songs[0], album.songs);
+      playSong(album.songs[0], album.songs, {
+        type: 'album',
+        id: album.id,
+        label: album.name || album.title || 'Album',
+      });
     }
   };
 
@@ -160,7 +164,11 @@ const AlbumDetail = () => {
           return (
             <div
               key={song.id || idx}
-              onClick={() => playSong(song, album.songs)}
+              onClick={() => playSong(song, album.songs, {
+                type: 'album',
+                id: album.id,
+                label: album.name || album.title || 'Album',
+              })}
               className={`grid grid-cols-12 items-center px-4 py-3 rounded-md hover:bg-white/10 cursor-pointer group transition-colors ${
                 isThisSong ? 'bg-white/10 text-brand-400' : 'text-zinc-300'
               }`}

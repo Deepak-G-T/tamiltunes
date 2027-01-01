@@ -56,8 +56,12 @@ const QueueContent = ({ onClose, embedded = false }) => {
   const {
     queueSections, autoplay, setAutoplay, currentSong, isPlaying, offerRadio, continueWithRadio, startRadio, exhausted, refillError, retryMore, blockSong,
     jumpToUid, removeUids, moveUidsToQueue, reorderByUid, clearQueue, refreshRecommendations, removeCurrentSong,
-    playFromHistoryAt, saveQueueAsPlaylist, toggleStopAfter, sleepTimer, startSleepTimer, cancelSleepTimer, showToast,
+    playFromHistoryAt, saveQueueAsPlaylist, toggleStopAfter, sleepTimer, startSleepTimer, cancelSleepTimer, showToast, setQueueTabVisible,
   } = useQueue(); // steady: does not re-render on every tick of the song clock
+  useEffect(() => {
+    setQueueTabVisible?.(true);
+    return () => setQueueTabVisible?.(false);
+  }, [setQueueTabVisible]);
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
@@ -310,7 +314,11 @@ const QueueContent = ({ onClose, embedded = false }) => {
           {offerRadio && (
             <div className="flex-shrink-0 mx-4 mb-2 flex items-center gap-3 rounded-xl bg-white/5 p-3">
               <Radio className="w-5 h-5 flex-shrink-0" style={{ color: 'var(--theme-accent)' }} aria-hidden="true" />
-              <p className="flex-1 text-sm text-zinc-200">That list has finished. Keep going with similar songs?</p>
+              <p className="flex-1 text-sm text-zinc-200">
+                {queueSections?.contextType === 'album'
+                  ? 'No more songs in this album. Keep going with similar songs?'
+                  : 'That list has finished. Keep going with similar songs?'}
+              </p>
               <button type="button" onClick={continueWithRadio} style={{ backgroundColor: 'var(--theme-accent)', color: 'var(--theme-on-accent)' }} className="press px-3 py-1.5 rounded-full text-xs font-bold">Start radio</button>
             </div>
           )}

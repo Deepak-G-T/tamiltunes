@@ -113,14 +113,66 @@ describe('restoring the queue', () => {
   });
 
   it('restores a playlist queue with its source name, shuffle and repeat', () => {
-    let s = playFromContext(createQueueState(), { songs: [S('p1'), S('p2'), S('p3')], index: 0, label: 'My mix' });
+    let s = playFromContext(createQueueState(), { songs: [S('p1'), S('p2'), S('p3')], index: 0, type: 'playlist', id: 'pl_1', label: 'My mix' });
     s = { ...s, repeat: 'all', shuffle: true };
     const r = fromSaved(toSaved(s), byId('p1', 'p2', 'p3'));
     expect(r.state.mode).toBe('context');
+    expect(r.state.context.type).toBe('playlist');
+    expect(r.state.context.id).toBe('pl_1');
     expect(r.state.context.label).toBe('My mix');
     expect(r.state.context.songs.map((x) => x.id)).toEqual(['p1', 'p2', 'p3']);
     expect(r.state.repeat).toBe('all');
     expect(r.state.shuffle).toBe(true);
+  });
+
+  it('persists and restores album contextType and contextId while keeping album isolation', () => {
+    const v1 = { id: 'v1', title: 'Kaattumalli', album: 'Viduthalai', albumId: 'album_viduthalai', movie: 'Viduthalai' };
+    const v2 = { id: 'v2', title: 'Onnoda Nadandhaa', album: 'Viduthalai', albumId: 'album_viduthalai', movie: 'Viduthalai' };
+    const other = { id: 'm1', title: 'Vaathi Coming', album: 'Master', albumId: 'album_master', movie: 'Master' };
+    let s = playFromContext(createQueueState(), { songs: [v1, v2], index: 0, type: 'album', id: 'album_viduthalai', label: 'Viduthalai' });
+    s = { ...s, repeat: 'all', shuffle: false };
+    const saved = toSaved(s);
+    expect(saved.contextType).toBe('album');
+    expect(saved.contextId).toBe('album_viduthalai');
+
+    // Simulate a cross-album song sneaking into persisted upcoming context items
+    const tampered = { ...saved, items: [...saved.items, { id: 'm1', o: 'c' }] };
+    const r = fromSaved(tampered, { v1, v2, m1: other });
+    expect(r.state.mode).toBe('context');
+    expect(r.state.context.type).toBe('album');
+    expect(r.state.context.id).toBe('album_viduthalai');
+    expect(r.state.context.label).toBe('Viduthalai');
+    expect(r.state.repeat).toBe('all');
+    expect(r.state.upcoming.map((e) => e.song.id)).toEqual(['v2']);
+    expect(r.state.context.songs.map((x) => x.id)).toEqual(['v1', 'v2']);
+  });
+
+  it('persists and restores discovery context and stays backward compatible with legacy saved queues', () => {
+    const disc = playFromContext(createQueueState(), { songs: [S('d1'), S('d2')], index: 0, type: 'discovery', label: 'Romantic Rain', strictLanguage: 'tamil' });
+    const discSaved = toSaved(disc);
+    expect(discSaved.contextType).toBe('discovery');
+    const discRestored = fromSaved(discSaved, byId('d1', 'd2'));
+    expect(discRestored.state.context.type).toBe('discovery');
+    expect(discRestored.state.context.strictLanguage).toBe('tamil');
+    expect(discRestored.state.context.label).toBe('Romantic Rain');
+
+    // Legacy v1 payload without contextType/contextId falls back safely
+    const legacy = {
+      items: [{ id: 'p1', o: 'c' }, { id: 'p2', o: 'c' }],
+      currentIndex: 0,
+      mode: 'context',
+      sourceLabel: 'Old Mix',
+    };
+    const legacyRestored = fromSaved(legacy, byId('p1', 'p2'));
+    expect(legacyRestored.state.context.type).toBe('playlist');
+    expect(legacyRestored.state.context.id).toBeNull();
+    expect(legacyRestored.state.context.label).toBe('Old Mix');
+
+    // Invalid contextType/contextId are sanitized
+    const invalid = { ...legacy, contextType: 'evil_type', contextId: 'bad id with spaces!' };
+    const invalidRestored = fromSaved(invalid, byId('p1', 'p2'));
+    expect(invalidRestored.state.context.type).toBe('playlist');
+    expect(invalidRestored.state.context.id).toBeNull();
   });
 
   it('keeps only the last 50 history songs, and does not count the extra old ones as "no longer available"', () => {

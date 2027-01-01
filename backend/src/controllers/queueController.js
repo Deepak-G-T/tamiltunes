@@ -12,6 +12,7 @@ export const MAX_ITEMS = MAX_UPCOMING + MAX_HISTORY + 1; // upcoming + history +
 
 // Only ids and a few small settings are accepted. Titles, covers or stream URLs sent by a client are never stored or trusted.
 const songId = z.string().min(1).max(128).regex(/^[\w.:\-~]+$/, 'bad song id');
+const contextType = z.enum(['album', 'playlist', 'discovery', 'list']);
 export const queueSchema = z.object({
   items: z.array(z.object({ id: songId, o: z.enum(['u', 'r', 'c']) }).strict()).max(MAX_ITEMS),
   currentIndex: z.number().int().min(-1).max(MAX_ITEMS),
@@ -20,6 +21,8 @@ export const queueSchema = z.object({
   repeat: z.enum(['off', 'all', 'one']),
   autoplay: z.boolean(),
   mode: z.enum(['radio', 'context']),
+  contextType: contextType.nullish(),
+  contextId: songId.nullish(),
   sourceLabel: z.string().max(120).nullish(),
   deviceId: z.string().min(1).max(64).regex(/^[\w\-]+$/).nullish(),
   // Client persistence metadata (accepted and ignored/passed cleanly)
@@ -61,6 +64,8 @@ const presentState = (row) => ({
   repeat: row.repeat,
   autoplay: row.autoplay,
   mode: row.mode,
+  contextType: row.contextType ?? null,
+  contextId: row.contextId ?? null,
   sourceLabel: row.sourceLabel ?? null,
   deviceId: row.deviceId ?? null,
   updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt,
@@ -91,7 +96,10 @@ export const putQueue = async (req, res, next) => {
     const q = req.body;
     const row = await getQueueStore().put(req.user.id, {
       items: q.items, currentIndex: q.currentIndex, positionSec: q.positionSec, shuffle: q.shuffle, repeat: q.repeat,
-      autoplay: q.autoplay, mode: q.mode, sourceLabel: q.sourceLabel ?? null, deviceId: q.deviceId ?? null,
+      autoplay: q.autoplay, mode: q.mode,
+      contextType: q.contextType ?? null,
+      contextId: q.contextId ?? null,
+      sourceLabel: q.sourceLabel ?? null, deviceId: q.deviceId ?? null,
     });
     res.json({ success: true, updatedAt: presentState(row).updatedAt });
   } catch (err) { next(err); }

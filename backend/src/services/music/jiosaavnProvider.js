@@ -162,6 +162,11 @@ export class JioSaavnProvider extends MusicProvider {
 
     const playCount = parseInt(raw.play_count || raw.more_info?.play_count || 0, 10) || 0;
 
+    const rawAlbumId = raw.more_info?.album_id ?? raw.album_id ?? raw.albumid ?? null;
+    const albumId = rawAlbumId != null && String(rawAlbumId).trim()
+      ? (String(rawAlbumId).startsWith('album_') ? String(rawAlbumId).trim() : `album_${String(rawAlbumId).trim()}`)
+      : null;
+
     return {
       id: `saavn_${raw.id}`,
       providerId: meta.providerId,
@@ -175,6 +180,7 @@ export class JioSaavnProvider extends MusicProvider {
       lyricist: meta.lyricist,
       playCount,
       album: meta.album,
+      ...(albumId ? { albumId } : {}),
       movie: meta.movie,
       duration: duration > 0 ? duration : 210,
       ...(duration > 0 ? {} : { durationEstimated: true }), // 210 is a guess: identity checks treat it as unknown
@@ -658,11 +664,20 @@ export class JioSaavnProvider extends MusicProvider {
 
     if (!data) return null;
 
-    const songs = (data.songs || data.list || []).map((s) => this._formatSong(s)).filter(Boolean);
+    const canonicalAlbumId = `album_${data.id || rawId}`;
+    const canonicalAlbumName = decodeHtml(data.name || data.title);
+    const songs = (data.songs || data.list || [])
+      .map((s) => this._formatSong(s))
+      .filter(Boolean)
+      .map((s) => ({
+        ...s,
+        albumId: s.albumId || canonicalAlbumId,
+        album: s.album || canonicalAlbumName,
+      }));
     return {
-      id: `album_${data.id || rawId}`,
-      name: decodeHtml(data.name || data.title),
-      title: decodeHtml(data.name || data.title),
+      id: canonicalAlbumId,
+      name: canonicalAlbumName,
+      title: canonicalAlbumName,
       artist: decodeHtml(data.primary_artists || data.music || 'Various Artists'),
       year: normalizeReleaseYear(data.year),
       image: sanitizeImage(data.image),

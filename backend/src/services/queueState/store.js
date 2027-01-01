@@ -10,28 +10,46 @@ import { usingPostgres, getPrismaClient } from '../../prisma/client.js';
 
 const memory = new Map();
 
+const VALID_CONTEXT_TYPES = new Set(['album', 'playlist', 'discovery', 'list']);
+const normalizeContextType = (v) => (VALID_CONTEXT_TYPES.has(v) ? v : null);
+const normalizeContextId = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
 const memoryStore = {
   kind: 'memory',
-  async get(userId) { const r = memory.get(userId); return r ? { ...r } : null; },
+  async get(userId) { const r = memory.get(userId); return r ? toRow(r) : null; },
   async put(userId, state) {
-    const row = { ...state, updatedAt: new Date() };
+    const row = {
+      ...state,
+      contextType: normalizeContextType(state.contextType),
+      contextId: normalizeContextId(state.contextId),
+      updatedAt: new Date(),
+    };
     memory.set(userId, row);
-    return { ...row };
+    return toRow(row);
   },
   async remove(userId) { memory.delete(userId); },
 };
 
 const toRow = (r) => (r ? {
   items: r.items, currentIndex: r.currentIndex, positionSec: r.positionSec, shuffle: r.shuffle, repeat: r.repeat,
-  autoplay: r.autoplay, mode: r.mode, sourceLabel: r.sourceLabel, deviceId: r.deviceId, updatedAt: r.updatedAt,
+  autoplay: r.autoplay, mode: r.mode,
+  contextType: normalizeContextType(r.contextType),
+  contextId: normalizeContextId(r.contextId),
+  sourceLabel: r.sourceLabel, deviceId: r.deviceId, updatedAt: r.updatedAt,
 } : null);
 
-const createPrismaStore = (prisma) => ({
+export const createPrismaStore = (prisma) => ({
   kind: 'prisma',
   async get(userId) { return toRow(await prisma.queueState.findUnique({ where: { userId } })); },
   async put(userId, state) {
-    const data = { ...state, updatedAt: new Date() };
-    return toRow(await prisma.queueState.upsert({ where: { userId }, create: { userId, ...data }, update: data }));
+    const data = {
+      ...state,
+      contextType: normalizeContextType(state.contextType),
+      contextId: normalizeContextId(state.contextId),
+      updatedAt: new Date(),
+    };
+    const row = await prisma.queueState.upsert({ where: { userId }, create: { userId, ...data }, update: data });
+    return toRow(row);
   },
   async remove(userId) { await prisma.queueState.deleteMany({ where: { userId } }); },
 });

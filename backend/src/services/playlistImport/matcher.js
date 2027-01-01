@@ -178,6 +178,8 @@ function formatCandidate(song, score) {
     ? song.image
     : null;
   const language = song.language ? String(song.language).trim().toLowerCase() : detectLanguage(song);
+  const albumId = typeof song.albumId === 'string' && song.albumId.trim() ? song.albumId.trim() : null;
+  const movie = typeof song.movie === 'string' && song.movie.trim() ? song.movie.trim() : null;
   return {
     id: song.id,
     title: song.title,
@@ -185,6 +187,8 @@ function formatCandidate(song, score) {
     singers: Array.isArray(song.singers) ? song.singers.join(', ') : (song.singers || null),
     composer: song.composer || null,
     album: song.album || song.movie || '',
+    ...(albumId ? { albumId } : {}),
+    ...(movie ? { movie } : {}),
     image: verifiedImage,
     duration: song.duration || 0,
     language: language || undefined,

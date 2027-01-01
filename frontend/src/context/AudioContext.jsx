@@ -268,6 +268,11 @@ export const AudioProvider = ({ children }) => {
   const isFullScreenRef = useRef(false);
   useEffect(() => { isFullScreenRef.current = isFullScreen; }, [isFullScreen]);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
+  const [queueTabVisible, setQueueTabVisible] = useState(false);
+  const isQueueOpenRef = useRef(false);
+  const queueTabVisibleRef = useRef(false);
+  useEffect(() => { isQueueOpenRef.current = isQueueOpen; }, [isQueueOpen]);
+  useEffect(() => { queueTabVisibleRef.current = queueTabVisible; }, [queueTabVisible]);
   const [historyRecordedSongId, setHistoryRecordedSongId] = useState(null);
 
   // Engine is chosen by source + mode, NOT by the mere presence of a videoId: a JioSaavn song that
@@ -1739,7 +1744,18 @@ export const AudioProvider = ({ children }) => {
       updateQs(() => r.state);
       pause();
       if (r.state.offerRadio) {
-        showToast('That list has finished.', { label: 'Keep playing similar songs', onClick: () => continueWithRadio() });
+        const ctxType = r.state.context?.type;
+        const queueVisible = isQueueOpenRef.current || queueTabVisibleRef.current;
+        if (ctxType === 'album' && queueVisible) {
+          return;
+        }
+        const message =
+          ctxType === 'album'
+            ? 'This album has finished.'
+            : ctxType === 'playlist'
+              ? 'This playlist has finished.'
+              : 'That list has finished.';
+        showToast(message, { label: 'Keep playing similar songs', onClick: () => continueWithRadio() });
       }
       return;
     }
@@ -1976,8 +1992,8 @@ export const AudioProvider = ({ children }) => {
   });
   const stableActions = useMemo(() => Object.fromEntries(QUEUE_ACTIONS.map((name) => [name, (...args) => latestActions.current[name]?.(...args)])), []);
   const queueValue = useMemo(() => ({
-    ...stableActions, queueSections, autoplay: qs.autoplay, offerRadio: qs.offerRadio, exhausted: isExhausted(qs), refillError: refillFailedBanner(qs), currentSong, isPlaying, sleepTimer, showToast,
-  }), [stableActions, queueSections, qs.autoplay, qs.offerRadio, qs.exhaustedFor, qs.refill.error, qs.refill.pending, qs.upcoming.length, qs.current?.id, currentSong, isPlaying, sleepTimer, showToast]);
+    ...stableActions, setQueueTabVisible, queueSections, autoplay: qs.autoplay, offerRadio: qs.offerRadio, exhausted: isExhausted(qs), refillError: refillFailedBanner(qs), currentSong, isPlaying, sleepTimer, showToast,
+  }), [stableActions, setQueueTabVisible, queueSections, qs.autoplay, qs.offerRadio, qs.exhaustedFor, qs.refill.error, qs.refill.pending, qs.upcoming.length, qs.current?.id, currentSong, isPlaying, sleepTimer, showToast]);
 
   // ---- radio refill: keep the queue topped up so the music never stops ----
   useEffect(() => {
@@ -2356,7 +2372,7 @@ export const AudioProvider = ({ children }) => {
       <PlaybackTimeContext.Provider value={playbackTimeValue}>
         <QueueContext.Provider value={queueValue}>{children}</QueueContext.Provider>
       </PlaybackTimeContext.Provider>
-      <Toast toast={toast} isFullScreen={isFullScreen} isQueueOpen={isQueueOpen} onDismiss={() => setToast(null)} />
+      <Toast toast={toast} isFullScreen={isFullScreen} isQueueOpen={isQueueOpen} isQueueViewVisible={queueTabVisible} onDismiss={() => setToast(null)} />
       <DuplicateQueuePrompt prompt={dupPrompt} onChoose={resolveDuplicate} />
       <ContinueHerePrompt open={Boolean(syncPrompt)} onChoose={resolveSyncPrompt} />
     </AudioContext.Provider>
