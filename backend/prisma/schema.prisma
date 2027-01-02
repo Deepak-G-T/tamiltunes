@@ -99,6 +99,10 @@ model Song {
   playlistSongs    PlaylistSong[]
   favorites        Favorite[]
   listeningHistory ListeningHistory[]
+  albumTracks      AlbumTrack[]
+  artistCredits    SongArtistCredit[]
+  movieLinks       MovieSongLink[]
+  providerMappings ProviderTrackMapping[]
 
   @@index([composer])
   @@index([language, year])
@@ -170,6 +174,10 @@ model Album {
   year      String?
   createdAt DateTime @default(now())
 
+  tracks        AlbumTrack[]
+  artistCredits AlbumArtistCredit[]
+  aliases       AlbumAlias[]
+
   @@map("albums")
 }
 
@@ -179,6 +187,10 @@ model Artist {
   image     String?
   role      String?  @default("Artist")
   createdAt DateTime @default(now())
+
+  songCredits  SongArtistCredit[]
+  albumCredits AlbumArtistCredit[]
+  aliases      ArtistAlias[]
 
   @@map("artists")
 }
@@ -551,4 +563,223 @@ model MoodSession {
 
   @@index([userId, createdAt(sort: Desc)])
   @@map("mood_sessions")
+}
+
+// ==================================================
+// TamilTune 2.0 Phase 1 — Canonical Music Catalogue (Additive)
+// ==================================================
+
+model MetadataSource {
+  id              String   @id
+  name            String
+  sourceType      String   @map("source_type") // provider | editorial | community | derived
+  trustScore      Float    @default(0.5) @map("trust_score")
+  playbackCapable Boolean  @default(false) @map("playback_capable")
+  termsUrl        String?  @map("terms_url")
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  movies             Movie[]
+  albumTracks        AlbumTrack[]
+  songArtistCredits  SongArtistCredit[]
+  albumArtistCredits AlbumArtistCredit[]
+  movieSongLinks     MovieSongLink[]
+  artistAliases      ArtistAlias[]
+  albumAliases       AlbumAlias[]
+  movieAliases       MovieAlias[]
+  providerMappings   ProviderTrackMapping[]
+
+  @@map("metadata_sources")
+}
+
+model Movie {
+  id              String    @id @default(uuid())
+  title           String
+  normalizedTitle String    @map("normalized_title")
+  language        String    @default("tamil")
+  releaseYear     Int?      @map("release_year")
+  releaseDate     DateTime? @map("release_date")
+  datePrecision   String?   @map("date_precision") // year | month | day | decade
+  posterUrl       String?   @map("poster_url")
+  synopsis        String?
+  tmdbId          String?   @unique @map("tmdb_id")
+  sourceId        String?   @map("source_id")
+  confidence      Float     @default(0.5)
+  isVerified      Boolean   @default(false) @map("is_verified")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  source    MetadataSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  songLinks MovieSongLink[]
+  aliases   MovieAlias[]
+
+  @@index([normalizedTitle])
+  @@index([language, releaseYear(sort: Desc)])
+  @@map("movies")
+}
+
+model AlbumTrack {
+  id             String   @id @default(uuid())
+  albumId        String   @map("album_id")
+  songId         String   @map("song_id")
+  sourceId       String?  @map("source_id")
+  discNumber     Int      @default(1) @map("disc_number")
+  trackNumber    Int?     @map("track_number")
+  membershipType String   @default("original") @map("membership_type") // original | soundtrack | reissue | compilation | single
+  isPrimary      Boolean  @default(false) @map("is_primary")
+  confidence     Float    @default(0.5)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  album  Album           @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  song   Song            @relation(fields: [songId], references: [id], onDelete: Cascade)
+  source MetadataSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  @@unique([albumId, songId])
+  @@index([songId])
+  @@index([albumId, discNumber, trackNumber])
+  @@map("album_tracks")
+}
+
+model SongArtistCredit {
+  id          String  @id @default(uuid())
+  songId      String  @map("song_id")
+  artistId    String  @map("artist_id")
+  sourceId    String? @map("source_id")
+  role        String // singer | composer | music_director | lyricist | featured | performer
+  creditOrder Int     @default(0) @map("credit_order")
+  confidence  Float   @default(0.5)
+  isVerified  Boolean @default(false) @map("is_verified")
+
+  song   Song            @relation(fields: [songId], references: [id], onDelete: Cascade)
+  artist Artist          @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  source MetadataSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  @@unique([songId, artistId, role])
+  @@index([artistId, role])
+  @@index([songId, role, creditOrder])
+  @@map("song_artist_credits")
+}
+
+model AlbumArtistCredit {
+  id          String  @id @default(uuid())
+  albumId     String  @map("album_id")
+  artistId    String  @map("artist_id")
+  sourceId    String? @map("source_id")
+  role        String // composer | music_director | primary_artist | featured
+  creditOrder Int     @default(0) @map("credit_order")
+  confidence  Float   @default(0.5)
+  isVerified  Boolean @default(false) @map("is_verified")
+
+  album  Album           @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  artist Artist          @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  source MetadataSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  @@unique([albumId, artistId, role])
+  @@index([artistId, role])
+  @@map("album_artist_credits")
+}
+
+model MovieSongLink {
+  id         String  @id @default(uuid())
+  movieId    String  @map("movie_id")
+  songId     String  @map("song_id")
+  sourceId   String? @map("source_id")
+  linkType   String  @default("soundtrack") @map("link_type") // soundtrack | theme | background_score | promotional
+  isPrimary  Boolean @default(false) @map("is_primary")
+  confidence Float   @default(0.5)
+  isVerified Boolean @default(false) @map("is_verified")
+
+  movie  Movie           @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  song   Song            @relation(fields: [songId], references: [id], onDelete: Cascade)
+  source MetadataSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  @@unique([movieId, songId])
+  @@index([songId])
+  @@index([movieId, linkType])
+  @@map("movie_song_links")
+}
+
+model ArtistAlias {
+  id              String  @id @default(uuid())
+  artistId        String  @map("artist_id")
+  sourceId        String? @map("source_id")
+  alias           String
+  normalizedAlias String  @map("normalized_alias")
+  script          String  @default("en") // ta | en | tanglish
+
+  artist Artist          @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  source MetadataSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  @@unique([artistId, normalizedAlias])
+  @@index([normalizedAlias])
+  @@map("artist_aliases")
+}
+
+model AlbumAlias {
+  id              String  @id @default(uuid())
+  albumId         String  @map("album_id")
+  sourceId        String? @map("source_id")
+  alias           String
+  normalizedAlias String  @map("normalized_alias")
+  script          String  @default("en") // ta | en | tanglish
+
+  album  Album           @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  source MetadataSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  @@unique([albumId, normalizedAlias])
+  @@index([normalizedAlias])
+  @@map("album_aliases")
+}
+
+model MovieAlias {
+  id              String  @id @default(uuid())
+  movieId         String  @map("movie_id")
+  sourceId        String? @map("source_id")
+  alias           String
+  normalizedAlias String  @map("normalized_alias")
+  script          String  @default("en") // ta | en | tanglish
+
+  movie  Movie           @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  source MetadataSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  @@unique([movieId, normalizedAlias])
+  @@index([normalizedAlias])
+  @@map("movie_aliases")
+}
+
+model ProviderTrackMapping {
+  id              String   @id @default(uuid())
+  songId          String   @map("song_id")
+  sourceId        String   @map("source_id")
+  externalId      String   @map("external_id")
+  isrc            String?
+  matchConfidence Float    @default(0.5) @map("match_confidence")
+  isVerified      Boolean  @default(false) @map("is_verified")
+  lastCheckedAt   DateTime @default(now()) @map("last_checked_at")
+
+  song         Song                   @relation(fields: [songId], references: [id], onDelete: Cascade)
+  source       MetadataSource         @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  availability ProviderAvailability[]
+
+  @@unique([sourceId, externalId])
+  @@index([songId])
+  @@index([isrc])
+  @@map("provider_track_mappings")
+}
+
+model ProviderAvailability {
+  id             String    @id @default(uuid())
+  mappingId      String    @map("mapping_id")
+  regionCode     String    @map("region_code") // ISO-3166-1 e.g. IN
+  isStreamable   Boolean   @default(false) @map("is_streamable")
+  isDownloadable Boolean   @default(false) @map("is_downloadable")
+  reasonCode     String?   @map("reason_code")
+  checkedAt      DateTime  @default(now()) @map("checked_at")
+  expiresAt      DateTime? @map("expires_at")
+
+  mapping ProviderTrackMapping @relation(fields: [mappingId], references: [id], onDelete: Cascade)
+
+  @@unique([mappingId, regionCode])
+  @@index([regionCode, isStreamable])
+  @@map("provider_availability")
 }

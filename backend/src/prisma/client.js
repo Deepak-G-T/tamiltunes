@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { PrismaClient } from '@prisma/client';
 import { config } from '../config/env.js';
+import { assertTestDatabaseSafe, isTestExecution } from './testDbGuard.js';
 
 let prismaInstance;
 let isPostgresAvailable = false;
@@ -633,6 +634,18 @@ const fallbackDb = new InMemoryDb();
 // Verify PostgreSQL connection on boot (migrations are managed externally via render/cli)
 export const initDb = async () => {
   const isProduction = (config.nodeEnv === 'production' || process.env.NODE_ENV === 'production');
+
+  // P0-01: Never allow automated tests to connect to production or unverified remote databases.
+  if (!isProduction && isTestExecution(process.env, process.argv)) {
+    try {
+      assertTestDatabaseSafe(config.databaseUrl, { nodeEnv: process.env.NODE_ENV || 'test', argv: process.argv });
+    } catch (guardErr) {
+      console.warn(`[P0-01] ${guardErr.message}`);
+      console.warn('[P0-01] Using isolated IN-MEMORY LOCAL DATA STORE for tests.');
+      isPostgresAvailable = false;
+      return fallbackDb;
+    }
+  }
 
   if (prismaInstance) {
     try {

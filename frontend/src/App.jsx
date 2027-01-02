@@ -34,6 +34,9 @@ const Privacy = lazy(() => import('./pages/Privacy'));
 const Wrapped = lazy(() => import('./pages/Wrapped'));
 const Welcome = lazy(() => import('./pages/Welcome'));
 const Discovery = lazy(() => import('./pages/Discovery'));
+const Universe = lazy(() => import('./pages/Universe'));
+const MovieDetail = lazy(() => import('./pages/MovieDetail'));
+const SongDetail = lazy(() => import('./pages/SongDetail'));
 
 // Lazy-loaded Admin Section (non-admins never download this code)
 const AdminRoute = lazy(() => import('./components/auth/AdminRoute'));
@@ -98,6 +101,9 @@ function App() {
                   <Route path="search" element={<Search />} />
                   <Route path="album/:id" element={<AlbumDetail />} />
                   <Route path="artist/:id" element={<ArtistDetail />} />
+                  <Route path="movie/:id" element={<MovieDetail />} />
+                  <Route path="song/:id" element={<SongDetail />} />
+                  <Route path="universe" element={<Universe />} />
                   <Route path="playlist/:id" element={<PlaylistDetail />} />
                   <Route path="favorites" element={<Favorites />} />
                   <Route path="history" element={<History />} />

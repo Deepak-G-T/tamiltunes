@@ -34,6 +34,7 @@ import discoveryRoutes from './routes/discoveryRoutes.js';
 import { getDiscoveryAiHealth } from './controllers/discoveryController.js';
 import appUpdateRoutes from './routes/appUpdateRoutes.js';
 import importRoutes from './routes/importRoutes.js';
+import v2CatalogRoutes from './routes/v2CatalogRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -132,6 +133,7 @@ app.use('/api/auth', authRoutes);
 app.get('/api/discovery/ai-health', getDiscoveryAiHealth);
 // Protected resource routes gated by loginGate (enforces 401 when REQUIRE_LOGIN=true)
 app.use('/api/music', loginGate, musicRoutes);
+app.use('/api/v2', loginGate, v2CatalogRoutes);
 app.use('/api/playlists', loginGate, playlistRoutes);
 app.use('/api/favorites', loginGate, favoriteRoutes);
 app.use('/api/history', loginGate, historyRoutes);
